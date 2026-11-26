@@ -45,9 +45,11 @@ mkdir -p \
     "$STAGE_DIR/storage/logs" \
     "$STAGE_DIR/bootstrap/cache"
 
-# Copy embedded WP plugin zip & production .env template
+# Copy embedded WP plugin zip & production .env template with a unique generated APP_KEY
 cp "$DIST_DIR/techvizo-rmb-connect.zip" "$STAGE_DIR/storage/app/plugins/techvizo-rmb-connect.zip"
 cp "$PLATFORM_DIR/.env.example" "$STAGE_DIR/.env"
+FRESH_KEY="$(php -r 'echo "base64:".base64_encode(random_bytes(32));')"
+php -r '$f=$argv[1]; $k=$argv[2]; $c=file_get_contents($f); $c=preg_replace("/^APP_KEY=.*$/m","APP_KEY=".$k,$c,1); file_put_contents($f,$c);' "$STAGE_DIR/.env" "$FRESH_KEY"
 
 # Optimize production autoloader inside staging copy (no dev packages)
 echo "==> 4/4 Installing optimized production Composer vendor dependencies in staging..."

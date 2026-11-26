@@ -19,13 +19,23 @@ class HandleInertiaRequests extends Middleware
 
     public function share(Request $request): array
     {
+        if ($request->is('install') || $request->is('install/*')) {
+            return parent::share($request);
+        }
+
         $user = $request->user();
         $pendingRevocations = 0;
 
-        if ($user && $user->isAdmin() && Schema::hasTable('revocation_tasks')) {
-            $pendingRevocations = RevocationTask::query()
-                ->whereIn('status', [RevocationTask::STATUS_PENDING, RevocationTask::STATUS_FAILED])
-                ->count();
+        if ($user && $user->isAdmin()) {
+            try {
+                if (Schema::hasTable('revocation_tasks')) {
+                    $pendingRevocations = RevocationTask::query()
+                        ->whereIn('status', [RevocationTask::STATUS_PENDING, RevocationTask::STATUS_FAILED])
+                        ->count();
+                }
+            } catch (\Throwable) {
+                $pendingRevocations = 0;
+            }
         }
 
         return [

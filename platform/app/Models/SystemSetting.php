@@ -32,21 +32,25 @@ class SystemSetting extends Model
 
     public static function getValue(string $key, mixed $default = null): mixed
     {
-        if (! Schema::hasTable('system_settings')) {
-            return $default;
-        }
-
-        $record = Cache::remember("oneaccess.setting.{$key}", 300, function () use ($key): ?array {
-            $row = static::query()->find($key);
-            if (! $row) {
-                return null;
+        try {
+            if (! Schema::hasTable('system_settings')) {
+                return $default;
             }
 
-            return [
-                'value' => $row->value,
-                'is_encrypted' => (bool) $row->is_encrypted,
-            ];
-        });
+            $record = Cache::remember("oneaccess.setting.{$key}", 300, function () use ($key): ?array {
+                $row = static::query()->find($key);
+                if (! $row) {
+                    return null;
+                }
+
+                return [
+                    'value' => $row->value,
+                    'is_encrypted' => (bool) $row->is_encrypted,
+                ];
+            });
+        } catch (\Throwable) {
+            return $default;
+        }
 
         if (! is_array($record) || $record['value'] === null) {
             return $default;
