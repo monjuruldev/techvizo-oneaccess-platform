@@ -136,6 +136,21 @@ class SystemSettingsController extends Controller
         return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
     }
 
+    public function unlockGitHubUpdater(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        $this->githubUpdater->releaseStaleLock();
+
+        $this->audit->log('system', 'github.updater_unlocked', 'Super Administrator manually released GitHub updater lock.', [
+            'actor_id' => $actor->id,
+        ], 'warning', 'success', $request);
+
+        return back()->with('success', 'GitHub updater lock cleared. You may now run Check for Updates or Update Live Server Now.');
+    }
+
     public function rotateGitHubWebhookSecret(Request $request): RedirectResponse
     {
         /** @var User $actor */

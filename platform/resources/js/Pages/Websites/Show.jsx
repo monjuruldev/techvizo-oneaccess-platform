@@ -35,6 +35,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
     const [showEmployeesModal, setShowEmployeesModal] = useState(false);
     const [showGrant, setShowGrant] = useState(false);
     const [showEdit, setShowEdit] = useState(false);
+    const [showDisconnect, setShowDisconnect] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
 
     // Live instant modal filters
@@ -366,11 +367,15 @@ export default function WebsitesShow({ website, permissions, employees, projects
 
                             <button
                                 type="button"
-                                onClick={() => router.post(`/websites/${website.id}/disconnect`)}
+                                onClick={() => setShowDisconnect(true)}
                                 className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100"
                             >
                                 <Unplug className="h-4 w-4" aria-hidden="true" />
-                                <span>Disconnect &amp; Unlock WP Plugin</span>
+                                <span>
+                                    {website.connection_status === 'disconnected'
+                                        ? 'Retry Remote WP Unlock'
+                                        : 'Disconnect & Unlock WP Plugin'}
+                                </span>
                             </button>
 
                             <button
@@ -773,6 +778,30 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         <button type="submit" disabled={editForm.processing} className="min-h-[42px] rounded-xl bg-zinc-950 px-5 text-sm font-semibold text-white">Save Changes</button>
                     </div>
                 </form>
+            </ModalDialog>
+
+            {/* Disconnect & Unlock Confirmation Modal */}
+            <ModalDialog
+                open={showDisconnect}
+                onClose={() => setShowDisconnect(false)}
+                title={website.connection_status === 'disconnected' ? `Retry Remote Unlock on ${website.name}?` : `Disconnect ${website.name}?`}
+                description="This marks the site disconnected in OneAccess, revokes active one-click login tokens, and sends a signed unlock command to WordPress (via REST API and fallback query endpoint). If the site is behind a firewall, WordPress will also auto-unlock on its next Sync or heartbeat."
+                maxWidth="max-w-md"
+            >
+                <div className="flex justify-end gap-3 pt-2">
+                    <button type="button" autoFocus onClick={() => setShowDisconnect(false)} className="min-h-[42px] rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-700">Cancel</button>
+                    <button
+                        type="button"
+                        onClick={() =>
+                            router.post(`/websites/${website.id}/disconnect`, {}, {
+                                onSuccess: () => setShowDisconnect(false),
+                            })
+                        }
+                        className="min-h-[42px] rounded-xl bg-amber-600 px-4 text-sm font-semibold text-white hover:bg-amber-700"
+                    >
+                        {website.connection_status === 'disconnected' ? 'Retry Remote Unlock' : 'Disconnect & Unlock'}
+                    </button>
+                </div>
             </ModalDialog>
 
             {/* Delete Confirmation Modal */}

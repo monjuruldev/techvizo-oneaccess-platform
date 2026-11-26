@@ -144,7 +144,7 @@ class OneAccess_Activity {
             array(
                 'timeout'   => 4,
                 'blocking'  => true,
-                'sslverify' => ! empty( $settings['require_https'] ),
+                'sslverify' => OneAccess_Updater::platform_sslverify( $settings ),
                 'headers'   => $headers,
                 'body'      => $raw_body,
             )
@@ -166,6 +166,8 @@ class OneAccess_Activity {
             OneAccess_Storage::save_settings( $settings );
             self::$dirty = false;
             $ok          = true;
+        } elseif ( ! is_wp_error( $response ) && OneAccess_Updater::handle_remote_unlock_response( $settings, $secret, json_decode( wp_remote_retrieve_body( $response ), true ) ) ) {
+            self::$dirty = false;
         } else {
             $err_msg = is_wp_error( $response )
                 ? $response->get_error_message()

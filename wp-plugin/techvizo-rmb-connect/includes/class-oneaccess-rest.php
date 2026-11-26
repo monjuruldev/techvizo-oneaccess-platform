@@ -8,6 +8,67 @@ class OneAccess_REST {
 
     public function register() {
         add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+        add_action( 'init', array( $this, 'handle_query_api_fallback' ), 1 );
+    }
+
+    /**
+     * Query-string API fallback (`POST /?oneaccess_api=disconnect` etc.) for sites using Plain Permalinks
+     * or security plugins/WAF rules that block unauthenticated POST requests to `/wp-json/`.
+     */
+    public function handle_query_api_fallback() {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        if ( ! isset( $_GET['oneaccess_api'] ) ) {
+            return;
+        }
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $endpoint = sanitize_key( wp_unslash( $_GET['oneaccess_api'] ) );
+        $routes   = array(
+            'verify'     => array( 'method' => array( $this, 'handle_verify' ), 'allow_http' => false ),
+            'health'     => array( 'method' => array( $this, 'handle_health' ), 'allow_http' => false ),
+            'revoke'     => array( 'method' => array( $this, 'handle_revoke' ), 'allow_http' => true ),
+            'restore'    => array( 'method' => array( $this, 'handle_restore' ), 'allow_http' => false ),
+            'disconnect' => array( 'method' => array( $this, 'handle_disconnect' ), 'allow_http' => true ),
+        );
+
+        if ( ! isset( $routes[ $endpoint ] ) ) {
+            wp_send_json( array( 'message' => 'Unknown OneAccess API endpoint.' ), 404 );
+        }
+
+        $method    = strtoupper( $_SERVER['REQUEST_METHOD'] ?? 'GET' );
+        $raw_body  = file_get_contents( 'php://input' );
+        $site_key  = isset( $_SERVER['HTTP_X_ONEACCESS_SITE_KEY'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_ONEACCESS_SITE_KEY'] ) ) : '';
+        $timestamp = isset( $_SERVER['HTTP_X_ONEACCESS_TIMESTAMP'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_ONEACCESS_TIMESTAMP'] ) ) : '';
+        $nonce     = isset( $_SERVER['HTTP_X_ONEACCESS_NONCE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_ONEACCESS_NONCE'] ) ) : '';
+        $signature = isset( $_SERVER['HTTP_X_ONEACCESS_SIGNATURE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_ONEACCESS_SIGNATURE'] ) ) : '';
+
+        $verified = OneAccess_Crypto::verify_raw_rest_request(
+            $method,
+            '/wp-json/oneaccess/v1/' . $endpoint,
+            $site_key,
+            $timestamp,
+            $nonce,
+            $signature,
+            is_string( $raw_body ) ? $raw_body : '',
+            $routes[ $endpoint ]['allow_http']
+        );
+
+        if ( is_wp_error( $verified ) ) {
+            $err_data = $verified->get_error_data();
+            $status   = is_array( $err_data ) && ! empty( $err_data['status'] ) ? (int) $err_data['status'] : 401;
+            wp_send_json( array( 'code' => $verified->get_error_code(), 'message' => $verified->get_error_message() ), $status );
+        }
+
+        $req = new WP_REST_Request( $method, '/oneaccess/v1/' . $endpoint );
+        $req->set_body( is_string( $raw_body ) ? $raw_body : '' );
+        $req->set_header( 'Content-Type', 'application/json' );
+
+        $resp = call_user_func( $routes[ $endpoint ]['method'], $req );
+        if ( $resp instanceof WP_REST_Response ) {
+            wp_send_json( $resp->get_data(), $resp->get_status() );
+        }
+
+        wp_send_json( $resp, 200 );
     }
 
     public function register_routes() {
@@ -44,7 +105,7 @@ class OneAccess_REST {
                 'methods'             => WP_REST_Server::CREATABLE,
                 'callback'            => array( $this, 'handle_revoke' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
-                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/revoke' );
+                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/revoke', true );
                 },
             )
         );
@@ -68,7 +129,7 @@ class OneAccess_REST {
                 'methods'             => WP_REST_Server::CREATABLE,
                 'callback'            => array( $this, 'handle_disconnect' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
-                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/disconnect' );
+                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/disconnect', true );
                 },
             )
         );
@@ -205,17 +266,27 @@ class OneAccess_REST {
     }
 
     /**
+     * Unlock the plugin locally when authorized by the OneAccess central server.
+     */
+    public static function unlock_locally( $reason = 'Disconnected by OneAccess Administrator. Plugin deactivation/deletion is now unlocked.' ) {
+        $settings                  = OneAccess_Storage::get_settings();
+        $settings['connected']     = false;
+        $settings['last_error']    = '';
+        $settings['last_error_at'] = '';
+        OneAccess_Storage::set_site_secret( $settings, '' );
+        OneAccess_Storage::save_settings( $settings );
+        delete_transient( OneAccess_Updater::CACHE_KEY );
+        OneAccess_Updater::clear_wp_update_response();
+
+        OneAccess_Storage::log_event( 'site.disconnected', 'success', $reason );
+    }
+
+    /**
      * Only the central OneAccess platform (Admin / Super Admin) can invoke signed disconnect,
      * which unlocks plugin deactivation/deletion in WordPress.
      */
     public function handle_disconnect( WP_REST_Request $request ) {
-        $settings              = OneAccess_Storage::get_settings();
-        $settings['connected'] = false;
-        OneAccess_Storage::set_site_secret( $settings, '' );
-        OneAccess_Storage::save_settings( $settings );
-        delete_transient( OneAccess_Updater::CACHE_KEY );
-
-        OneAccess_Storage::log_event( 'site.disconnected', 'success', 'Disconnected by OneAccess Administrator. Plugin deactivation/deletion is now unlocked.' );
+        self::unlock_locally();
 
         return new WP_REST_Response( array( 'status' => 'disconnected' ), 200 );
     }
@@ -337,7 +408,7 @@ class OneAccess_REST {
             'php_version'       => PHP_VERSION,
             'plugin_version'    => ONEACCESS_CONNECT_VERSION,
             'woocommerce'       => class_exists( 'WooCommerce' ),
-            'is_https'          => is_ssl(),
+            'is_https'          => OneAccess_Crypto::is_https_request(),
             'managed_users'     => $managed_count,
             'installed_plugins' => $inventory['installed_plugins'],
             'installed_themes'  => $inventory['installed_themes'],

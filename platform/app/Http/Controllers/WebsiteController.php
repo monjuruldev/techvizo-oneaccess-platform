@@ -327,7 +327,7 @@ class WebsiteController extends Controller
         $name = $website->name;
         $url = $website->url;
 
-        if ($website->connection_status === Website::STATUS_CONNECTED) {
+        if ($website->connection_status !== Website::STATUS_DISCONNECTED) {
             $this->connector->disconnect($website, $actor);
         }
 
@@ -372,7 +372,7 @@ class WebsiteController extends Controller
 
         $result = $this->connector->disconnect($website, $actor);
 
-        return back()->with('warning', $result['message']);
+        return back()->with($result['remote_acknowledged'] ? 'success' : 'warning', $result['message']);
     }
 
     public function regenerateCredentials(Request $request, Website $website): RedirectResponse

@@ -16,6 +16,7 @@ use App\Services\SigningService;
 use App\Services\TotpService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 use ZipArchive;
@@ -818,5 +819,81 @@ class OneAccessPlatformTest extends TestCase
         $session->get('/security-audit?events_page=1&revocations_page=1')->assertOk();
         $session->get('/integrations?releases_page=1')->assertOk();
         $session->get("/employees/{$admin->id}?perm_page=1&logs_page=1")->assertOk();
+    }
+
+    public function test_disconnect_uses_query_api_fallback_when_wp_json_is_blocked(): void
+    {
+        $admin = $this->createUser(User::ROLE_ADMIN);
+        $site = $this->createWebsite(['url' => 'https://wp-fallback.example.com']);
+
+        Http::fake([
+            'https://wp-fallback.example.com/wp-json/oneaccess/v1/disconnect' => Http::response(['message' => 'HTTPS or REST blocked'], 403),
+            'https://wp-fallback.example.com/?rest_route=/oneaccess/v1/disconnect' => Http::response('Not found', 404),
+            'https://wp-fallback.example.com/?oneaccess_api=disconnect' => Http::response(['status' => 'disconnected', 'unlocked' => true], 200),
+        ]);
+
+        $this->actingAs($admin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$site->id}/disconnect")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $site->refresh();
+        $this->assertSame(Website::STATUS_DISCONNECTED, $site->connection_status);
+        $this->assertNull($site->last_error);
+    }
+
+    public function test_disconnected_website_receives_signed_unlock_on_heartbeat_sync_and_update_check(): void
+    {
+        $site = $this->createWebsite([
+            'connection_status' => Website::STATUS_DISCONNECTED,
+        ]);
+        $signer = app(SigningService::class);
+
+        $endpoints = [
+            ['/api/v1/plugin/heartbeat', ['wp_version' => '6.7', 'plugin_version' => '1.1.2']],
+            ['/api/v1/plugin/sync-logs', ['logs' => [['id' => 1, 'event' => 'auth.login', 'status' => 'success', 'message' => 'Test']]]],
+            ['/api/v1/plugin/update/check', ['current_version' => '1.1.2']],
+        ];
+
+        foreach ($endpoints as [$path, $payload]) {
+            $raw = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            $headers = $signer->buildRequestHeaders($site->site_key, $site->site_secret, 'POST', $path, $raw);
+
+            $response = $this->call('POST', $path, [], [], [], array_merge([
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT' => 'application/json',
+            ], collect($headers)->mapWithKeys(fn ($v, $k) => ['HTTP_'.strtoupper(str_replace('-', '_', $k)) => $v])->all()), $raw);
+
+            $response->assertStatus(410)
+                ->assertJson([
+                    'status' => 'disconnected',
+                    'action' => 'unlock',
+                ]);
+
+            $ts = (string) $response->json('ts');
+            $sig = (string) $response->json('unlock_sig');
+            $expected = hash_hmac('sha256', "unlock\n{$site->site_key}\n{$ts}", $site->site_secret);
+            $this->assertTrue(hash_equals($expected, $sig));
+        }
+
+        $this->assertSame(Website::STATUS_DISCONNECTED, $site->fresh()->connection_status);
+    }
+
+    public function test_super_admin_can_clear_stuck_github_updater_lock(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN);
+        $lock = Cache::lock('oneaccess.platform_update', 90);
+        $this->assertTrue($lock->get());
+
+        $this->actingAs($superAdmin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/settings/github/unlock')
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $newLock = Cache::lock('oneaccess.platform_update', 90);
+        $this->assertTrue($newLock->get());
+        $newLock->release();
     }
 }

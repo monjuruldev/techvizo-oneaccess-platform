@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Download, Globe, Loader2, Search, Server, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Download, Eye, Globe, Loader2, Search, Server, Trash2 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import ActivityLogModal from '@/Components/ActivityLogModal';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import StatusBadge from '@/Components/StatusBadge';
@@ -12,6 +13,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, activeWeb
     const user = auth?.user;
     const [selectedIds, setSelectedIds] = useState([]);
     const [showConfirmBulk, setShowConfirmBulk] = useState(false);
+    const [selectedLog, setSelectedLog] = useState(null);
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter(
         '/activity-logs',
@@ -275,7 +277,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, activeWeb
                                 </button>
                             </th>
                             <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left whitespace-nowrap">Actor / WP User</th>
-                            <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left whitespace-nowrap">Website</th>
+                            <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left whitespace-nowrap">Website / IP</th>
                             <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left whitespace-nowrap">
                                 <button type="button" onClick={() => toggleSort('event')} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-zinc-950">
                                     <span>Event</span>
@@ -336,13 +338,18 @@ export default function ActivityLogsIndex({ logs, employees, websites, activeWeb
                                     <td data-label="Actor" className="px-4 py-3 text-xs font-medium text-zinc-800">
                                         {log.actor?.name || log.metadata?.wp_actor_email || 'System'}
                                     </td>
-                                    <td data-label="Website" className="px-4 py-3 text-xs text-zinc-700">
+                                    <td data-label="Website / IP" className="px-4 py-3 text-xs text-zinc-700">
                                         {log.website ? (
                                             <Link href={`/websites/${log.website.id}`} className="font-medium text-zinc-900 hover:text-sky-700">
                                                 {log.website.name}
                                             </Link>
                                         ) : (
-                                            '—'
+                                            <span className="text-zinc-400">—</span>
+                                        )}
+                                        {log.ip_address && (
+                                            <div className="mt-0.5 font-mono text-[11px] text-zinc-500">
+                                                {log.ip_address}
+                                            </div>
                                         )}
                                     </td>
                                     <td data-label="Event" className="px-4 py-3 font-mono text-xs text-zinc-600 whitespace-nowrap">
@@ -355,8 +362,17 @@ export default function ActivityLogsIndex({ logs, employees, websites, activeWeb
                                         <StatusBadge status={log.status} />
                                     </td>
                                     <td data-label="Message" className="px-4 py-3 text-xs text-zinc-600">
-                                        <div>{log.message}</div>
-                                        {log.ip_address && <div className="mt-0.5 font-mono text-[11px] text-zinc-400">IP: {log.ip_address}</div>}
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedLog(log)}
+                                            className="group flex max-w-xs items-start gap-1.5 rounded-md text-left text-xs text-zinc-700 transition hover:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                                            title="Click to inspect full log message"
+                                        >
+                                            <Eye className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400 group-hover:text-sky-600" aria-hidden="true" />
+                                            <span className="line-clamp-2 break-words underline decoration-zinc-300 decoration-dotted underline-offset-2 group-hover:decoration-sky-500">
+                                                {log.message}
+                                            </span>
+                                        </button>
                                     </td>
                                 </tr>
                             ))
@@ -366,6 +382,9 @@ export default function ActivityLogsIndex({ logs, employees, websites, activeWeb
             </div>
 
             <Pagination paginator={logs} />
+
+            {/* Full Log Message & Details Modal */}
+            <ActivityLogModal log={selectedLog} onClose={() => setSelectedLog(null)} />
 
             {/* Confirm Bulk Delete Modal */}
             <ModalDialog

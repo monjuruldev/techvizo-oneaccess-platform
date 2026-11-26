@@ -147,6 +147,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::put('/settings/github', [SystemSettingsController::class, 'saveGitHubConfig'])->name('settings.github.save');
         Route::post('/settings/github/check', [SystemSettingsController::class, 'checkGitHubUpdate'])->name('settings.github.check');
         Route::post('/settings/github/update', [SystemSettingsController::class, 'runGitHubUpdate'])->name('settings.github.update');
+        Route::post('/settings/github/unlock', [SystemSettingsController::class, 'unlockGitHubUpdater'])->name('settings.github.unlock');
         Route::post('/settings/github/rotate-webhook', [SystemSettingsController::class, 'rotateGitHubWebhookSecret'])->name('settings.github.rotate-webhook');
     });
 });

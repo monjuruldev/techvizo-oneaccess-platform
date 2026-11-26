@@ -264,10 +264,19 @@ class WordPressConnectorService
      */
     public function disconnect(Website $website, ?User $actor = null): array
     {
-        $remoteResult = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/disconnect', [
-            'site_key' => $website->site_key,
-            'reason' => 'disconnected_by_admin',
-        ]);
+        try {
+            $remoteResult = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/disconnect', [
+                'site_key' => $website->site_key,
+                'reason' => 'disconnected_by_admin',
+            ], allowHttpFallback: true);
+        } catch (\Throwable $e) {
+            $remoteResult = [
+                'ok' => false,
+                'latency_ms' => 0,
+                'data' => [],
+                'error' => $e->getMessage(),
+            ];
+        }
 
         LoginToken::query()
             ->where('website_id', $website->id)
@@ -279,22 +288,25 @@ class WordPressConnectorService
 
         $website->forceFill([
             'connection_status' => Website::STATUS_DISCONNECTED,
-            'last_error' => $remoteResult['ok'] ? null : 'Disconnected locally; remote notice failed: '.$remoteResult['error'],
+            'last_error' => $remoteResult['ok'] ? null : 'Disconnected locally; remote notice pending WP sync: '.$remoteResult['error'],
         ])->save();
 
         $this->audit->log('website', 'website.disconnected', "Disconnected website {$website->name}.", [
             'actor_id' => $actor?->id,
             'website_id' => $website->id,
             'project_id' => $website->project_id,
-            'metadata' => ['remote_acknowledged' => $remoteResult['ok']],
+            'metadata' => [
+                'remote_acknowledged' => $remoteResult['ok'],
+                'remote_error' => $remoteResult['ok'] ? null : $remoteResult['error'],
+            ],
         ], 'warning', 'success');
 
         return [
             'ok' => true,
             'remote_acknowledged' => $remoteResult['ok'],
             'message' => $remoteResult['ok']
-                ? 'Website securely disconnected on both OneAccess and WordPress.'
-                : 'Website disconnected in OneAccess (remote WordPress site was unreachable).',
+                ? 'Website securely disconnected and unlocked on both OneAccess and WordPress.'
+                : 'Website disconnected in OneAccess (remote WordPress unlock failed: '.$remoteResult['error'].'). WordPress will auto-unlock on its next sync/heartbeat, or click "Retry Remote WP Unlock".',
         ];
     }
 
@@ -324,7 +336,7 @@ class WordPressConnectorService
             'employee_email' => $employee->email,
             'reason' => $reason,
             'disable_user' => true,
-        ]);
+        ], allowHttpFallback: true);
 
         $attempts = $task->attempts + 1;
 
@@ -492,10 +504,10 @@ class WordPressConnectorService
      * @param  array<string, mixed>  $payload
      * @return array{ok: bool, latency_ms: int, data: array<string, mixed>, error: string}
      */
-    private function sendSignedPost(Website $website, string $path, array $payload): array
+    private function sendSignedPost(Website $website, string $path, array $payload, bool $allowHttpFallback = false): array
     {
         $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
-        if ($requireHttps && ! str_starts_with(strtolower($website->url), 'https://')) {
+        if ($requireHttps && ! $allowHttpFallback && ! str_starts_with(strtolower($website->url), 'https://')) {
             return [
                 'ok' => false,
                 'latency_ms' => 0,
@@ -504,51 +516,93 @@ class WordPressConnectorService
             ];
         }
 
-        $timeout = max(5, min(60, SystemSetting::getInt('http_timeout_seconds', (int) config('oneaccess.security.http_timeout_seconds', 15))));
-        $rawBody = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        $headers = $this->signer->buildRequestHeaders($website->site_key, $website->site_secret, 'POST', $path, $rawBody);
-        $url = rtrim($website->url, '/').$path;
-
-        $start = microtime(true);
         try {
-            $response = Http::timeout($timeout)
-                ->withHeaders(array_merge($headers, [
-                    'Accept' => 'application/json',
-                    'User-Agent' => 'Techvizo-OneAccess/1.0',
-                ]))
-                ->withBody($rawBody, 'application/json')
-                ->post($url);
-
-            $latencyMs = (int) round((microtime(true) - $start) * 1000);
-
-            if ($response->successful()) {
-                $json = $response->json();
-
-                return [
-                    'ok' => true,
-                    'latency_ms' => $latencyMs,
-                    'data' => is_array($json) ? $json : [],
-                    'error' => '',
-                ];
-            }
-
-            $errorMsg = $response->json('message') ?? $response->json('error') ?? ('HTTP '.$response->status().' from WordPress plugin.');
-
-            return [
-                'ok' => false,
-                'latency_ms' => $latencyMs,
-                'data' => [],
-                'error' => (string) $errorMsg,
-            ];
+            $siteSecret = $website->site_secret;
         } catch (\Throwable $e) {
-            $latencyMs = (int) round((microtime(true) - $start) * 1000);
-
             return [
                 'ok' => false,
-                'latency_ms' => $latencyMs,
+                'latency_ms' => 0,
                 'data' => [],
-                'error' => 'Connection error: '.$e->getMessage(),
+                'error' => 'Site secret could not be decrypted: '.$e->getMessage(),
             ];
         }
+
+        if (! is_string($siteSecret) || $siteSecret === '') {
+            return [
+                'ok' => false,
+                'latency_ms' => 0,
+                'data' => [],
+                'error' => 'Website site secret is missing.',
+            ];
+        }
+
+        $timeout = max(5, min(60, SystemSetting::getInt('http_timeout_seconds', (int) config('oneaccess.security.http_timeout_seconds', 15))));
+        $rawBody = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $baseUrl = rtrim($website->url, '/');
+
+        $candidateUrls = [$baseUrl.$path];
+        if (preg_match('#^/wp-json(/oneaccess/v1/([a-z0-9_-]+))$#i', $path, $matches)) {
+            $candidateUrls[] = "{$baseUrl}/?rest_route={$matches[1]}";
+            $candidateUrls[] = "{$baseUrl}/?oneaccess_api={$matches[2]}";
+        }
+
+        $lastError = 'No response from WordPress plugin.';
+        $totalLatency = 0;
+
+        foreach ($candidateUrls as $index => $targetUrl) {
+            $headers = $this->signer->buildRequestHeaders($website->site_key, $siteSecret, 'POST', $path, $rawBody);
+            $start = microtime(true);
+
+            try {
+                $response = Http::timeout($timeout)
+                    ->withHeaders(array_merge($headers, [
+                        'Accept' => 'application/json',
+                        'User-Agent' => 'Techvizo-OneAccess/1.0',
+                    ]))
+                    ->withBody($rawBody, 'application/json')
+                    ->post($targetUrl);
+
+                $latencyMs = (int) round((microtime(true) - $start) * 1000);
+                $totalLatency = $latencyMs;
+                $json = $response->json();
+
+                if ($response->successful() && is_array($json)) {
+                    return [
+                        'ok' => true,
+                        'latency_ms' => $latencyMs,
+                        'data' => $json,
+                        'error' => '',
+                    ];
+                }
+
+                $errorMsg = (is_array($json) ? ($json['message'] ?? $json['error'] ?? null) : null)
+                    ?? ('HTTP '.$response->status().' from WordPress plugin.');
+                $lastError = (string) $errorMsg;
+
+                $shouldRetry = $index < (count($candidateUrls) - 1) && (
+                    in_array($response->status(), [301, 302, 307, 308, 401, 403, 404, 405, 500, 502, 503], true)
+                    || ! is_array($json)
+                );
+
+                if (! $shouldRetry) {
+                    return [
+                        'ok' => false,
+                        'latency_ms' => $latencyMs,
+                        'data' => [],
+                        'error' => $lastError,
+                    ];
+                }
+            } catch (\Throwable $e) {
+                $totalLatency = (int) round((microtime(true) - $start) * 1000);
+                $lastError = 'Connection error: '.$e->getMessage();
+            }
+        }
+
+        return [
+            'ok' => false,
+            'latency_ms' => $totalLatency,
+            'data' => [],
+            'error' => $lastError,
+        ];
     }
 }

@@ -132,7 +132,7 @@ class OneAccess_Updater {
             $endpoint,
             array(
                 'timeout'   => 12,
-                'sslverify' => ! empty( $settings['require_https'] ),
+                'sslverify' => self::platform_sslverify( $settings ),
                 'headers'   => $headers,
                 'body'      => $raw_body,
             )
@@ -147,6 +147,10 @@ class OneAccess_Updater {
 
         $status_code = wp_remote_retrieve_response_code( $response );
         $data        = json_decode( wp_remote_retrieve_body( $response ), true );
+
+        if ( self::handle_remote_unlock_response( $settings, OneAccess_Storage::get_site_secret(), $data ) ) {
+            return new WP_Error( 'site_disconnected', 'Disconnected and unlocked per OneAccess Administrator.' );
+        }
 
         if ( $status_code !== 200 || ! is_array( $data ) || empty( $data['version'] ) ) {
             $msg = is_array( $data ) && ! empty( $data['message'] ) ? $data['message'] : 'Update server returned HTTP ' . $status_code;
@@ -342,7 +346,7 @@ class OneAccess_Updater {
                 'wp_new_version'    => $inventory['wp_new_version'],
                 'plugin_version'    => ONEACCESS_CONNECT_VERSION,
                 'php_version'       => PHP_VERSION,
-                'is_https'          => is_ssl(),
+                'is_https'          => OneAccess_Crypto::is_https_request(),
                 'installed_plugins' => $inventory['installed_plugins'],
                 'installed_themes'  => $inventory['installed_themes'],
                 'recent_logs'       => OneAccess_Storage::export_recent_logs( 50 ),
@@ -362,7 +366,7 @@ class OneAccess_Updater {
             $endpoint,
             array(
                 'timeout'   => 12,
-                'sslverify' => ! empty( $settings['require_https'] ),
+                'sslverify' => self::platform_sslverify( $settings ),
                 'headers'   => $headers,
                 'body'      => $raw_body,
             )
@@ -381,6 +385,17 @@ class OneAccess_Updater {
         }
 
         $code = wp_remote_retrieve_response_code( $response );
+        $body = json_decode( wp_remote_retrieve_body( $response ), true );
+
+        if ( self::handle_remote_unlock_response( $settings, $secret, $body ) ) {
+            return array(
+                'ok'         => true,
+                'unlocked'   => true,
+                'latency_ms' => $latency_ms,
+                'message'    => 'Disconnected and unlocked per OneAccess Administrator.',
+            );
+        }
+
         if ( $code === 200 ) {
             $settings['connected']                 = true;
             $settings['last_heartbeat_at']         = gmdate( 'c' );
@@ -398,7 +413,6 @@ class OneAccess_Updater {
             );
         }
 
-        $body = json_decode( wp_remote_retrieve_body( $response ), true );
         $err  = is_array( $body ) && ! empty( $body['message'] ) ? $body['message'] : 'HTTP ' . $code;
         OneAccess_Storage::set_last_error( 'Heartbeat rejected: ' . $err );
         OneAccess_Storage::log_event( 'site.heartbeat_failed', 'failure', 'Heartbeat rejected: ' . $err );
@@ -408,5 +422,40 @@ class OneAccess_Updater {
             'latency_ms' => $latency_ms,
             'message'    => $err,
         );
+    }
+
+    /**
+     * Determine whether outbound HTTPS verification should be enforced when contacting the platform.
+     *
+     * @param array<string, mixed> $settings
+     * @return bool
+     */
+    public static function platform_sslverify( array $settings ) {
+        return ! empty( $settings['platform_url'] ) && stripos( (string) $settings['platform_url'], 'https://' ) === 0;
+    }
+
+    /**
+     * Handle a signed remote disconnect/unlock command returned from the platform.
+     *
+     * @param array<string, mixed> $settings
+     * @param string               $secret
+     * @param mixed                $data
+     * @return bool
+     */
+    public static function handle_remote_unlock_response( array $settings, $secret, $data ) {
+        if ( ! is_array( $data ) || ( $data['action'] ?? '' ) !== 'unlock' ) {
+            return false;
+        }
+
+        $site_key   = $settings['site_key'] ?? '';
+        $ts         = $data['ts'] ?? '';
+        $unlock_sig = $data['unlock_sig'] ?? '';
+
+        if ( ! OneAccess_Crypto::verify_unlock_signature( $site_key, $secret, $ts, $unlock_sig ) ) {
+            return false;
+        }
+
+        OneAccess_REST::unlock_locally( 'remote_platform_unlock' );
+        return true;
     }
 }

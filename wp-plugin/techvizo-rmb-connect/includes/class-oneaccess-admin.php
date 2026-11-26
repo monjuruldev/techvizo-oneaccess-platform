@@ -185,7 +185,7 @@ class OneAccess_Admin {
             $this->redirect_notice( 'error', $msg, 'connection' );
         }
 
-        $require_https = stripos( $platform_url, 'https://' ) === 0;
+        $platform_sslverify = stripos( $platform_url, 'https://' ) === 0;
 
         global $wp_version;
         $inventory = OneAccess_REST::collect_inventory( true );
@@ -201,7 +201,7 @@ class OneAccess_Admin {
             'wp_new_version'    => $inventory['wp_new_version'],
             'plugin_version'    => ONEACCESS_CONNECT_VERSION,
             'php_version'       => PHP_VERSION,
-            'is_https'          => is_ssl(),
+            'is_https'          => OneAccess_Crypto::is_https_request(),
             'installed_plugins' => $inventory['installed_plugins'],
             'installed_themes'  => $inventory['installed_themes'],
             'recent_logs'       => OneAccess_Storage::export_recent_logs( 50 ),
@@ -211,7 +211,7 @@ class OneAccess_Admin {
             $platform_url . '/api/v1/plugin/auto-connect',
             array(
                 'timeout'   => 20,
-                'sslverify' => $require_https,
+                'sslverify' => $platform_sslverify,
                 'headers'   => array(
                     'Content-Type' => 'application/json',
                     'Accept'       => 'application/json',
@@ -243,7 +243,7 @@ class OneAccess_Admin {
         $settings['platform_name']            = sanitize_text_field( (string) ( $body['platform_name'] ?? 'Techvizo/RMB OneAccess' ) );
         $settings['site_key']                 = sanitize_text_field( (string) $body['site_key'] );
         $settings['confirm_endpoint']         = esc_url_raw( (string) ( $body['confirm_endpoint'] ?? '' ) );
-        $settings['require_https']            = $require_https;
+        $settings['require_https']            = OneAccess_Crypto::is_https_request() || stripos( home_url(), 'https://' ) === 0;
         $settings['connected_at']             = gmdate( 'c' );
         $settings['last_heartbeat_at']        = gmdate( 'c' );
         $settings['installed_plugin_version'] = ONEACCESS_CONNECT_VERSION;
@@ -263,9 +263,13 @@ class OneAccess_Admin {
         check_admin_referer( 'oneaccess_test_conn_action', 'oneaccess_test_conn_nonce' );
 
         $result = OneAccess_Updater::send_heartbeat();
-        $msg    = $result['ok']
-            ? $result['message'] . ' (Plugins, themes & activity logs synced)'
-            : $result['message'];
+        if ( ! empty( $result['unlocked'] ) ) {
+            $msg = $result['message'];
+        } else {
+            $msg = $result['ok']
+                ? $result['message'] . ' (Plugins, themes & activity logs synced)'
+                : $result['message'];
+        }
 
         $this->redirect_notice( $result['ok'] ? 'success' : 'error', $msg, 'connection' );
     }
@@ -1020,7 +1024,7 @@ class OneAccess_Admin {
                 <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
                     <input type="hidden" name="action" value="oneaccess_test_connection">
                     <?php wp_nonce_field( 'oneaccess_test_conn_action', 'oneaccess_test_conn_nonce' ); ?>
-                    <button type="submit" class="oa-btn oa-btn-primary">Sync Inventory &amp; Logs Now</button>
+                    <button type="submit" class="oa-btn oa-btn-primary">Sync Inventory, Logs &amp; Check Lock Status</button>
                 </form>
             <?php endif; ?>
         </div>
@@ -1239,7 +1243,7 @@ class OneAccess_Admin {
                         <th>Status</th>
                         <th>Actor</th>
                         <th>IP</th>
-                        <th>Details</th>
+                        <th>Message</th>
                     </tr>
                 </thead>
                 <tbody id="oa-logs-tbody">
@@ -1269,6 +1273,58 @@ class OneAccess_Admin {
             ?>
         </div>
 
+        <dialog id="oa-log-modal" style="border:1px solid #e4e4e7;border-radius:16px;padding:0;max-width:520px;width:calc(100% - 32px);box-shadow:0 20px 50px rgba(9,9,11,0.18);">
+            <div style="padding:18px 20px;border-bottom:1px solid #f4f4f5;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                <div>
+                    <h3 id="oa-m-event" style="margin:0;font-size:15px;font-weight:700;color:#09090b;">Activity Log Details</h3>
+                    <div id="oa-m-time" style="font-size:12px;color:#71717a;margin-top:2px;"></div>
+                </div>
+                <button type="button" id="oa-m-close" class="oa-btn oa-btn-secondary oa-btn-sm">Close</button>
+            </div>
+            <div style="padding:18px 20px;font-size:12.5px;color:#27272a;">
+                <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;background:#fafafa;border:1px solid #e4e4e7;border-radius:12px;padding:12px;margin-bottom:14px;">
+                    <div><strong style="display:block;font-size:11px;color:#71717a;text-transform:uppercase;">Status</strong><span id="oa-m-status"></span></div>
+                    <div><strong style="display:block;font-size:11px;color:#71717a;text-transform:uppercase;">IP Address</strong><code id="oa-m-ip"></code></div>
+                    <div style="grid-column:span 2;"><strong style="display:block;font-size:11px;color:#71717a;text-transform:uppercase;">Actor</strong><span id="oa-m-actor"></span></div>
+                </div>
+                <div style="font-size:11px;font-weight:600;color:#71717a;text-transform:uppercase;margin-bottom:6px;">Full Message</div>
+                <div id="oa-m-message" style="background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:12px;white-space:pre-wrap;word-break:break-word;line-height:1.55;"></div>
+            </div>
+        </dialog>
+
+        <script>
+        (function() {
+            var dialog = document.getElementById('oa-log-modal');
+            var closeBtn = document.getElementById('oa-m-close');
+            var tbodyEl = document.getElementById('oa-logs-tbody');
+            if (dialog && tbodyEl) {
+                tbodyEl.addEventListener('click', function(e) {
+                    var btn = e.target.closest('[data-oa-log-msg]');
+                    if (!btn) return;
+                    document.getElementById('oa-m-event').textContent = btn.getAttribute('data-oa-log-event') || 'Activity Log';
+                    document.getElementById('oa-m-time').textContent = btn.getAttribute('data-oa-log-time') || '';
+                    document.getElementById('oa-m-status').textContent = btn.getAttribute('data-oa-log-status') || '';
+                    document.getElementById('oa-m-ip').textContent = btn.getAttribute('data-oa-log-ip') || '—';
+                    document.getElementById('oa-m-actor').textContent = btn.getAttribute('data-oa-log-actor') || '—';
+                    document.getElementById('oa-m-message').textContent = btn.getAttribute('data-oa-log-msg') || '';
+                    if (typeof dialog.showModal === 'function') {
+                        dialog.showModal();
+                    } else {
+                        dialog.setAttribute('open', 'open');
+                    }
+                });
+                if (closeBtn) {
+                    closeBtn.addEventListener('click', function() {
+                        if (typeof dialog.close === 'function') dialog.close();
+                        else dialog.removeAttribute('open');
+                    });
+                }
+                dialog.addEventListener('click', function(e) {
+                    if (e.target === dialog && typeof dialog.close === 'function') dialog.close();
+                });
+            }
+        })();
+        </script>
         <script>
         (function() {
             var form = document.getElementById('oa-logs-filter-form');
@@ -1559,7 +1615,8 @@ class OneAccess_Admin {
             }
             $html .= '</td>';
             $html .= '<td><code>' . esc_html( $row->ip_address ?: '—' ) . '</code></td>';
-            $html .= '<td>' . esc_html( $row->message ) . '</td>';
+            $actor_label = ( $row->employee_email ?: 'System' ) . ( ! empty( $row->wp_role ) ? ' (' . $row->wp_role . ')' : '' );
+            $html .= '<td><button type="button" data-oa-log-msg="' . esc_attr( (string) $row->message ) . '" data-oa-log-event="' . esc_attr( (string) $row->event ) . '" data-oa-log-time="' . esc_attr( (string) $row->created_at ) . '" data-oa-log-status="' . esc_attr( ucfirst( (string) $row->status ) ) . '" data-oa-log-ip="' . esc_attr( (string) ( $row->ip_address ?: '—' ) ) . '" data-oa-log-actor="' . esc_attr( $actor_label ) . '" style="all:unset;cursor:pointer;color:#18181b;text-decoration:underline dotted #a1a1aa;text-underline-offset:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:340px;" title="Click to read full message">' . esc_html( $row->message ) . '</button></td>';
             $html .= '</tr>';
         }
 

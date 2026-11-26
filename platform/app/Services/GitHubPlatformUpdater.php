@@ -81,9 +81,29 @@ class GitHubPlatformUpdater
             'latest_remote_sha' => $latestRemote,
             'latest_remote_short_sha' => $latestRemote ? substr((string) $latestRemote, 0, 7) : null,
             'update_available' => $updateAvailable,
+            'is_locked' => $this->isUpdateLocked(),
             'zip_extension_loaded' => class_exists(ZipArchive::class),
             'phar_extension_loaded' => class_exists(\PharData::class),
         ];
+    }
+
+    /**
+     * Check whether the platform update lock is currently held without disrupting an active run.
+     */
+    public function isUpdateLocked(): bool
+    {
+        try {
+            $probe = Cache::lock('oneaccess.platform_update', 5);
+            if ($probe->get()) {
+                $probe->release();
+
+                return false;
+            }
+
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**

@@ -49,11 +49,50 @@ class OneAccess_Crypto {
     }
 
     /**
+     * Accurately detect HTTPS behind reverse proxies, load balancers, and Cloudflare SSL.
+     *
+     * @return bool
+     */
+    public static function is_https_request() {
+        if ( function_exists( 'is_ssl' ) && is_ssl() ) {
+            return true;
+        }
+        if ( isset( $_SERVER['HTTP_X_FORWARDED_PROTO'] ) && strtolower( (string) $_SERVER['HTTP_X_FORWARDED_PROTO'] ) === 'https' ) {
+            return true;
+        }
+        if ( isset( $_SERVER['HTTP_X_FORWARDED_SSL'] ) && strtolower( (string) $_SERVER['HTTP_X_FORWARDED_SSL'] ) === 'on' ) {
+            return true;
+        }
+        if ( isset( $_SERVER['HTTP_CF_VISITOR'] ) && strpos( (string) $_SERVER['HTTP_CF_VISITOR'], '"scheme":"https"' ) !== false ) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
      * Verify signed REST request coming from the central OneAccess Laravel server.
      *
      * @return true|WP_Error
      */
-    public static function verify_rest_request( WP_REST_Request $request, $expected_path ) {
+    public static function verify_rest_request( WP_REST_Request $request, $expected_path, $allow_signed_over_http = false ) {
+        return self::verify_raw_rest_request(
+            (string) $request->get_method(),
+            (string) $expected_path,
+            (string) $request->get_header( 'x_oneaccess_site_key' ),
+            (string) $request->get_header( 'x_oneaccess_timestamp' ),
+            (string) $request->get_header( 'x_oneaccess_nonce' ),
+            (string) $request->get_header( 'x_oneaccess_signature' ),
+            (string) $request->get_body(),
+            $allow_signed_over_http
+        );
+    }
+
+    /**
+     * Verify raw HMAC-signed server-to-server request (shared by WP REST API and query fallback).
+     *
+     * @return true|WP_Error
+     */
+    public static function verify_raw_rest_request( $method, $expected_path, $site_key, $timestamp, $nonce, $signature, $raw_body = '', $allow_signed_over_http = false ) {
         $settings = OneAccess_Storage::get_settings();
         $secret   = OneAccess_Storage::get_site_secret();
 
@@ -61,21 +100,16 @@ class OneAccess_Crypto {
             return new WP_Error( 'oneaccess_not_configured', 'Techvizo/RMB Connect is not configured on this site.', array( 'status' => 401 ) );
         }
 
-        if ( ! empty( $settings['require_https'] ) && ! is_ssl() ) {
+        if ( ! $allow_signed_over_http && ! empty( $settings['require_https'] ) && ! self::is_https_request() ) {
             return new WP_Error( 'oneaccess_https_required', 'HTTPS is required for OneAccess requests.', array( 'status' => 403 ) );
         }
 
-        $site_key  = (string) $request->get_header( 'x_oneaccess_site_key' );
-        $timestamp = (string) $request->get_header( 'x_oneaccess_timestamp' );
-        $nonce     = (string) $request->get_header( 'x_oneaccess_nonce' );
-        $signature = (string) $request->get_header( 'x_oneaccess_signature' );
-
-        if ( ! hash_equals( $settings['site_key'], $site_key ) ) {
+        if ( ! hash_equals( (string) $settings['site_key'], (string) $site_key ) ) {
             OneAccess_Storage::log_event( 'rest.auth_failed', 'failure', 'Rejected REST request with mismatched site_key.' );
             return new WP_Error( 'oneaccess_bad_site_key', 'Site key mismatch.', array( 'status' => 401 ) );
         }
 
-        if ( $timestamp === '' || ! ctype_digit( $timestamp ) || $nonce === '' || $signature === '' ) {
+        if ( $timestamp === '' || ! ctype_digit( (string) $timestamp ) || $nonce === '' || $signature === '' ) {
             return new WP_Error( 'oneaccess_missing_headers', 'Missing authentication headers.', array( 'status' => 401 ) );
         }
 
@@ -85,22 +119,37 @@ class OneAccess_Crypto {
             return new WP_Error( 'oneaccess_timestamp_skew', 'Request timestamp outside allowed clock skew window.', array( 'status' => 401 ) );
         }
 
-        $raw_body = $request->get_body();
-        $expected = self::compute_request_signature( $secret, $request->get_method(), $expected_path, $timestamp, $nonce, $raw_body );
+        $expected = self::compute_request_signature( $secret, $method, $expected_path, $timestamp, $nonce, $raw_body );
 
-        if ( ! hash_equals( $expected, $signature ) ) {
+        if ( ! hash_equals( $expected, (string) $signature ) ) {
             OneAccess_Storage::log_event( 'rest.bad_signature', 'failure', 'Rejected REST request with invalid HMAC signature.' );
             return new WP_Error( 'oneaccess_bad_signature', 'Invalid HMAC signature.', array( 'status' => 401 ) );
         }
 
         // Atomic replay check on request nonce
-        $nonce_key = 'rest_' . hash( 'sha256', $nonce );
+        $nonce_key = 'rest_' . hash( 'sha256', (string) $nonce );
         if ( ! OneAccess_Storage::consume_jti( $nonce_key, time() + ( $skew * 3 ) ) ) {
             OneAccess_Storage::log_event( 'rest.replay_blocked', 'failure', 'Blocked replayed REST API nonce.' );
             return new WP_Error( 'oneaccess_replay', 'Replayed request nonce rejected.', array( 'status' => 401 ) );
         }
 
         return true;
+    }
+
+    /**
+     * Verify signed remote unlock proof returned by OneAccess when an Admin disconnects the site.
+     *
+     * @return bool
+     */
+    public static function verify_unlock_signature( $site_key, $secret, $ts, $sig, $clock_skew = 120 ) {
+        if ( $site_key === '' || $secret === '' || $sig === '' || ! ctype_digit( (string) $ts ) ) {
+            return false;
+        }
+        if ( abs( time() - (int) $ts ) > max( 30, (int) $clock_skew ) ) {
+            return false;
+        }
+        $expected = hash_hmac( 'sha256', "unlock\n{$site_key}\n{$ts}", (string) $secret );
+        return hash_equals( $expected, (string) $sig );
     }
 
     /**

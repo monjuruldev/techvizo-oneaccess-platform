@@ -343,6 +343,10 @@ class PluginCallbackController extends Controller
             return response()->json(['message' => 'Invalid request signature.'], 401);
         }
 
+        if (! $website->is_active || $website->connection_status === Website::STATUS_DISCONNECTED) {
+            return $this->signedUnlockResponse($website);
+        }
+
         $validated = $request->validate([
             'wp_version' => ['nullable', 'string', 'max:32'],
             'plugin_version' => ['nullable', 'string', 'max:32'],
@@ -379,6 +383,10 @@ class PluginCallbackController extends Controller
             return response()->json(['message' => 'Invalid request signature.'], 401);
         }
 
+        if (! $website->is_active || $website->connection_status === Website::STATUS_DISCONNECTED) {
+            return $this->signedUnlockResponse($website);
+        }
+
         $validated = $request->validate([
             'logs' => ['required', 'array', 'max:100'],
             'logs.*.id' => ['nullable', 'integer'],
@@ -410,6 +418,10 @@ class PluginCallbackController extends Controller
         $website = $this->authenticateSignedPluginRequest($request, '/api/v1/plugin/update/check');
         if (! $website) {
             return response()->json(['message' => 'Invalid request signature.'], 401);
+        }
+
+        if (! $website->is_active || $website->connection_status === Website::STATUS_DISCONNECTED) {
+            return $this->signedUnlockResponse($website);
         }
 
         $currentVersion = (string) $request->input('current_version', '0.0.0');
@@ -542,5 +554,22 @@ class PluginCallbackController extends Controller
         }
 
         return $website;
+    }
+
+    /**
+     * Return a cryptographically signed unlock instruction when WordPress polls a disconnected site.
+     */
+    private function signedUnlockResponse(Website $website): JsonResponse
+    {
+        $ts = (string) time();
+        $sig = hash_hmac('sha256', "unlock\n{$website->site_key}\n{$ts}", $website->site_secret);
+
+        return response()->json([
+            'status' => 'disconnected',
+            'action' => 'unlock',
+            'message' => 'This website was disconnected by an Administrator on OneAccess.',
+            'ts' => $ts,
+            'unlock_sig' => $sig,
+        ], 410);
     }
 }

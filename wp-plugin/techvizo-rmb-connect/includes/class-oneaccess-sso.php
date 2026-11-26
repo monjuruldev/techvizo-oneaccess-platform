@@ -44,7 +44,7 @@ class OneAccess_SSO {
             $this->fail_sso( 'not_connected', 'This WordPress site is not currently connected to OneAccess.' );
         }
 
-        if ( ! empty( $settings['require_https'] ) && ! is_ssl() ) {
+        if ( ! empty( $settings['require_https'] ) && ! OneAccess_Crypto::is_https_request() ) {
             $this->fail_sso( 'https_required', 'HTTPS is enforced by Techvizo/RMB Connect.' );
         }
 
@@ -112,7 +112,7 @@ class OneAccess_SSO {
         // Establish WordPress authenticated session
         wp_clear_auth_cookie();
         wp_set_current_user( $wp_user->ID, $wp_user->user_login );
-        wp_set_auth_cookie( $wp_user->ID, false, is_ssl() );
+        wp_set_auth_cookie( $wp_user->ID, false, OneAccess_Crypto::is_https_request() );
         do_action( 'wp_login', $wp_user->user_login, $wp_user );
         self::$in_sso_login = false;
 
@@ -275,7 +275,7 @@ class OneAccess_SSO {
             array(
                 'timeout'   => 6,
                 'blocking'  => true,
-                'sslverify' => ! empty( $settings['require_https'] ),
+                'sslverify' => OneAccess_Updater::platform_sslverify( $settings ),
                 'headers'   => $headers,
                 'body'      => $raw_body,
             )

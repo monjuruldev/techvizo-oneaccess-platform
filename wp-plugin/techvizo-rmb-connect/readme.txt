@@ -3,7 +3,7 @@ Contributors: techvizo
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.1.2
 License: Proprietary
 
 Secure connector plugin linking WordPress & WooCommerce client websites with the Techvizo/RMB OneAccess centralised platform.

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Head, router, useForm } from '@inertiajs/react';
-import { Check, Copy, Database, DownloadCloud, GitBranch, RefreshCw, Server, Shield, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Database, DownloadCloud, GitBranch, RefreshCw, Server, Shield, Trash2, Unlock } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import StatusBadge from '@/Components/StatusBadge';
@@ -55,6 +55,16 @@ export default function SystemSettingsIndex({ settings, github, githubStatus, di
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                        {githubStatus.is_locked && (
+                            <button
+                                type="button"
+                                onClick={() => router.post('/settings/github/unlock')}
+                                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 text-sm font-semibold text-amber-900 hover:bg-amber-100"
+                            >
+                                <Unlock className="h-4 w-4" aria-hidden="true" />
+                                <span>Reset Lock</span>
+                            </button>
+                        )}
                         <button
                             type="button"
                             onClick={() => router.post('/settings/github/check')}
@@ -73,6 +83,43 @@ export default function SystemSettingsIndex({ settings, github, githubStatus, di
                         </button>
                     </div>
                 </div>
+
+                {(githubStatus.is_locked || github.last_update_status === 'failure') && (
+                    <div
+                        role="alert"
+                        className={`mt-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+                            github.last_update_status === 'failure'
+                                ? 'border-rose-200 bg-rose-50 text-rose-900'
+                                : 'border-amber-200 bg-amber-50 text-amber-900'
+                        }`}
+                    >
+                        <div className="flex items-start gap-2.5">
+                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                            <div className="space-y-1">
+                                <p className="font-semibold">
+                                    {githubStatus.is_locked
+                                        ? 'Platform update lock is currently held (or left over from an interrupted request).'
+                                        : 'The previous live server update failed.'}
+                                </p>
+                                {github.last_update_output && (
+                                    <p className="font-mono text-[11px] opacity-90">
+                                        {String(github.last_update_output).split('\n').slice(-2).join(' ')}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => router.post('/settings/github/unlock')}
+                                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-current/25 bg-white px-3 text-xs font-semibold hover:bg-slate-50"
+                            >
+                                <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Clear Stuck Lock</span>
+                            </button>
+                        </div>
+                    </div>
+                )}
 
                 {/* Current vs Latest Commit Status Strip */}
                 <div className="mt-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
