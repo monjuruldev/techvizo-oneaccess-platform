@@ -957,7 +957,6 @@ class OneAccessPlatformTest extends TestCase
 
         $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
             ->post("/websites/{$site->id}/regenerate-credentials", [
-                'super_admin_email' => $superAdmin->email,
                 'super_admin_password' => 'SuperSecret!2026',
             ])
             ->assertRedirect()
@@ -1062,16 +1061,50 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame(Website::STATUS_DISCONNECTED, $site->fresh()->connection_status);
     }
 
-    public function test_wp_plugin_remote_disconnect_requires_super_admin_password_and_returns_signed_unlock(): void
+    public function test_wp_plugin_remote_disconnect_allows_super_admin_admin_and_assigned_site_or_project_employee_passwords(): void
     {
         $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['password' => 'OwnerPass!2026']);
         $regularAdmin = $this->createUser(User::ROLE_ADMIN, ['password' => 'AdminPass!2026']);
-        $site = $this->createWebsite();
+        $unassignedDev = $this->createUser(User::ROLE_DEVELOPER, ['password' => 'OutsiderPass!2026']);
+        $projectEmp = $this->createUser(User::ROLE_DEVELOPER, ['password' => 'ProjectEmpPass!2026']);
+        $siteEmp = $this->createUser(User::ROLE_DEVELOPER, ['password' => 'SiteEmpPass!2026']);
+        $inactiveEmp = $this->createUser(User::ROLE_DEVELOPER, ['password' => 'InactivePass!2026', 'is_active' => false]);
+
+        $project = Project::query()->create([
+            'name' => 'Alpha Client Project',
+            'code' => 'ALPHA-DISC',
+            'client_name' => 'Alpha Corp',
+            'status' => Project::STATUS_ACTIVE,
+        ]);
+        $project->members()->attach($projectEmp->id, ['role' => 'member']);
+
+        $site = $this->createWebsite(['project_id' => $project->id]);
+
+        WebsitePermission::query()->create([
+            'website_id' => $site->id,
+            'user_id' => $siteEmp->id,
+            'wp_role' => 'editor',
+            'is_active' => true,
+            'granted_by' => $superAdmin->id,
+        ]);
+        WebsitePermission::query()->create([
+            'website_id' => $site->id,
+            'user_id' => $inactiveEmp->id,
+            'wp_role' => 'editor',
+            'is_active' => true,
+            'granted_by' => $superAdmin->id,
+        ]);
+
         $signer = app(SigningService::class);
         $path = '/api/v1/plugin/remote-disconnect';
 
-        $callEndpoint = function (array $payload) use ($signer, $site, $path) {
-            $raw = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $callEndpoint = function (string $password) use ($signer, $site, $path) {
+            $raw = json_encode([
+                'site_key' => $site->site_key,
+                'password' => $password,
+                'wp_user_login' => 'wp_admin',
+                'wp_user_email' => 'wp@client.test',
+            ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
             $headers = $signer->buildRequestHeaders($site->site_key, $site->site_secret, 'POST', $path, $raw);
 
             return $this->call('POST', $path, [], [], [], array_merge([
@@ -1080,34 +1113,27 @@ class OneAccessPlatformTest extends TestCase
             ], collect($headers)->mapWithKeys(fn ($v, $k) => ['HTTP_'.strtoupper(str_replace('-', '_', $k)) => $v])->all()), $raw);
         };
 
-        // 1. Regular admin or wrong password is rejected (403) and keeps website connected
-        $callEndpoint([
-            'site_key' => $site->site_key,
-            'super_admin_password' => 'AdminPass!2026',
-            'wp_user_email' => 'wpadmin@client.test',
-        ])->assertStatus(403);
-
+        // 1. Unassigned employee or deactivated employee or wrong password is rejected (403)
+        $callEndpoint('OutsiderPass!2026')->assertStatus(403);
+        $callEndpoint('InactivePass!2026')->assertStatus(403);
         $this->assertSame(Website::STATUS_CONNECTED, $site->fresh()->connection_status);
 
-        // 2. Valid Super Admin password disconnects in OneAccess and returns signed unlock instruction
-        $okResp = $callEndpoint([
-            'site_key' => $site->site_key,
-            'super_admin_password' => 'OwnerPass!2026',
-            'super_admin_email' => $superAdmin->email,
-            'wp_user_login' => 'wp_owner',
-            'wp_user_email' => 'wpadmin@client.test',
-        ]);
-
-        $okResp->assertStatus(200)
-            ->assertJson([
-                'status' => 'disconnected',
-                'action' => 'unlock',
-            ]);
-
-        $ts = (string) $okResp->json('ts');
-        $sig = (string) $okResp->json('unlock_sig');
+        // 2. Active employee assigned to the website's project succeeds with password only
+        $projResp = $callEndpoint('ProjectEmpPass!2026');
+        $projResp->assertStatus(200)->assertJson(['status' => 'disconnected', 'action' => 'unlock']);
+        $ts = (string) $projResp->json('ts');
+        $sig = (string) $projResp->json('unlock_sig');
         $this->assertTrue(hash_equals(hash_hmac('sha256', "unlock\n{$site->site_key}\n{$ts}", $site->site_secret), $sig));
         $this->assertSame(Website::STATUS_DISCONNECTED, $site->fresh()->connection_status);
+
+        // 3. Employee directly assigned to the website, regular Admin, and Super Admin all succeed
+        foreach (['SiteEmpPass!2026', 'AdminPass!2026', 'OwnerPass!2026'] as $authorizedPass) {
+            $site->refresh()->forceFill(['connection_status' => Website::STATUS_CONNECTED])->save();
+            $resp = $callEndpoint($authorizedPass);
+            $resp->assertStatus(200)->assertJson(['status' => 'disconnected', 'action' => 'unlock']);
+            $this->assertSame(Website::STATUS_DISCONNECTED, $site->fresh()->connection_status);
+        }
+
         $this->assertDatabaseHas('activity_logs', [
             'website_id' => $site->id,
             'event' => 'website.disconnected_from_wp',

@@ -437,11 +437,11 @@ class OneAccess_Updater {
 
     /**
      * Request signed remote disconnect & unlock directly from OneAccess by verifying a
-     * OneAccess Super Administrator password.
+     * OneAccess password of a Super Admin, Admin, or an active employee assigned to this website/project.
      *
      * @return array{ok: bool, message: string}
      */
-    public static function request_remote_disconnect( $password, $email = '' ) {
+    public static function request_remote_disconnect( $password ) {
         $settings = OneAccess_Storage::get_settings();
         $secret   = OneAccess_Storage::get_site_secret();
 
@@ -455,7 +455,7 @@ class OneAccess_Updater {
         if ( trim( (string) $password ) === '' ) {
             return array(
                 'ok'      => false,
-                'message' => 'OneAccess Super Administrator password is required to disconnect.',
+                'message' => 'A valid OneAccess password is required to disconnect.',
             );
         }
 
@@ -464,11 +464,10 @@ class OneAccess_Updater {
         $endpoint = rtrim( $settings['platform_url'], '/' ) . $path;
         $raw_body = wp_json_encode(
             array(
-                'site_key'             => $settings['site_key'],
-                'super_admin_password' => (string) $password,
-                'super_admin_email'    => sanitize_email( (string) $email ),
-                'wp_user_login'        => $wp_user ? (string) $wp_user->user_login : '',
-                'wp_user_email'        => $wp_user ? (string) $wp_user->user_email : '',
+                'site_key'      => $settings['site_key'],
+                'password'      => (string) $password,
+                'wp_user_login' => $wp_user ? (string) $wp_user->user_login : '',
+                'wp_user_email' => $wp_user ? (string) $wp_user->user_email : '',
             )
         );
         $headers  = OneAccess_Crypto::build_request_headers(

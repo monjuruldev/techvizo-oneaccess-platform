@@ -24,7 +24,6 @@ class SuperAdminAuthorizer
 
         $validated = $request->validate([
             'super_admin_password' => ['required', 'string'],
-            'super_admin_email' => ['nullable', 'email'],
         ]);
 
         $throttleKey = "super-admin-auth:{$actor->id}:".($request->ip() ?? 'unknown');
@@ -37,10 +36,9 @@ class SuperAdminAuthorizer
         }
 
         $password = (string) $validated['super_admin_password'];
-        $email = isset($validated['super_admin_email']) ? trim((string) $validated['super_admin_email']) : null;
         $authorizer = $actor->isSuperAdmin()
             ? (Hash::check($password, (string) $actor->password) ? $actor : null)
-            : $this->findActiveSuperAdminByPassword($password, $email);
+            : $this->findActiveSuperAdminByPassword($password);
 
         if (! $authorizer) {
             RateLimiter::hit($throttleKey, 60);
@@ -63,13 +61,14 @@ class SuperAdminAuthorizer
     }
 
     /**
-     * Verify Super Administrator password submitted from the WordPress connector plugin disconnect dialog.
+     * Verify password submitted from the WordPress plugin Disconnect modal against active Super Admins,
+     * Admins, or active employees assigned directly to this website or its project.
      *
      * @return array{ok: bool, user?: User, status: int, message: string}
      */
-    public function authorizeFromPlugin(Website $website, Request $request, string $password, ?string $email = null): array
+    public function authorizeFromPlugin(Website $website, Request $request, string $password): array
     {
-        $throttleKey = "super-admin-wp-disconnect:{$website->id}:".($request->ip() ?? 'unknown');
+        $throttleKey = "wp-disconnect-auth:{$website->id}:".($request->ip() ?? 'unknown');
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             $seconds = RateLimiter::availableIn($throttleKey);
 
@@ -80,11 +79,11 @@ class SuperAdminAuthorizer
             ];
         }
 
-        $authorizer = $this->findActiveSuperAdminByPassword($password, $email ? trim($email) : null);
+        $authorizer = $this->findDisconnectAuthorizedUser($website, $password);
         if (! $authorizer) {
             RateLimiter::hit($throttleKey, 60);
 
-            $this->audit->log('security', 'security.wp_disconnect_password_failed', "Rejected WordPress-initiated disconnect on {$website->name}: invalid Super Administrator password.", [
+            $this->audit->log('security', 'security.wp_disconnect_password_failed', "Rejected WordPress-initiated disconnect on {$website->name}: invalid or unauthorized password.", [
                 'website_id' => $website->id,
                 'project_id' => $website->project_id,
                 'metadata' => ['wp_user_email' => $request->input('wp_user_email')],
@@ -93,7 +92,7 @@ class SuperAdminAuthorizer
             return [
                 'ok' => false,
                 'status' => 403,
-                'message' => 'Invalid Super Administrator password. Plugin remains locked.',
+                'message' => 'Invalid password, or that account is not assigned to this website or project.',
             ];
         }
 
@@ -107,23 +106,47 @@ class SuperAdminAuthorizer
         ];
     }
 
-    private function findActiveSuperAdminByPassword(string $password, ?string $email): ?User
+    private function findActiveSuperAdminByPassword(string $password): ?User
     {
         if ($password === '') {
             return null;
         }
 
-        $query = User::query()
+        $superAdmins = User::query()
             ->where('role', User::ROLE_SUPER_ADMIN)
-            ->where('is_active', true);
+            ->where('is_active', true)
+            ->get();
 
-        if ($email !== null && $email !== '') {
-            $query->where('email', $email);
-        }
-
-        foreach ($query->get() as $superAdmin) {
+        foreach ($superAdmins as $superAdmin) {
             if (Hash::check($password, (string) $superAdmin->password)) {
                 return $superAdmin;
+            }
+        }
+
+        return null;
+    }
+
+    private function findDisconnectAuthorizedUser(Website $website, string $password): ?User
+    {
+        if ($password === '') {
+            return null;
+        }
+
+        $candidates = User::query()
+            ->where('is_active', true)
+            ->where(function ($q) use ($website): void {
+                $q->whereIn('role', [User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN])
+                    ->orWhereHas('activeWebsitePermissions', fn ($pq) => $pq->where('website_id', $website->id));
+
+                if ($website->project_id) {
+                    $q->orWhereHas('projects', fn ($prq) => $prq->where('projects.id', $website->project_id));
+                }
+            })
+            ->get();
+
+        foreach ($candidates as $candidate) {
+            if (Hash::check($password, (string) $candidate->password)) {
+                return $candidate;
             }
         }
 

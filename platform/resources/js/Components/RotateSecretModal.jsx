@@ -1,5 +1,5 @@
 import { useEffect, useId } from 'react';
-import { useForm, usePage } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import { KeyRound, ShieldCheck } from 'lucide-react';
 import ModalDialog from '@/Components/ModalDialog';
 
@@ -12,14 +12,10 @@ export default function RotateSecretModal({
     safeNote = 'Your active connected websites will stay connected without interruption.',
     submitLabel = 'Confirm & Rotate Secret',
 }) {
-    const { auth } = usePage().props;
-    const isSuperAdmin = Boolean(auth?.user?.is_super_admin);
     const pwdId = useId();
-    const emailId = useId();
 
     const { data, setData, post, processing, errors, reset, clearErrors } = useForm({
         super_admin_password: '',
-        super_admin_email: '',
     });
 
     const handleClose = () => {
@@ -53,23 +49,6 @@ export default function RotateSecretModal({
                     </div>
                 )}
 
-                {!isSuperAdmin && (
-                    <div className="space-y-1.5">
-                        <label htmlFor={emailId} className="block text-xs font-semibold text-zinc-800">
-                            Authorizing Super Admin Email (Optional if single Super Admin)
-                        </label>
-                        <input
-                            id={emailId}
-                            type="email"
-                            autoComplete="username"
-                            placeholder="superadmin@company.com"
-                            value={data.super_admin_email}
-                            onChange={(e) => setData('super_admin_email', e.target.value)}
-                            className="min-h-[42px] w-full rounded-xl border border-zinc-300 px-3.5 text-sm"
-                        />
-                    </div>
-                )}
-
                 <div className="space-y-1.5">
                     <label htmlFor={pwdId} className="block text-sm font-semibold text-zinc-900">
                         Super Administrator Password <span className="text-rose-600">*</span>
@@ -80,7 +59,7 @@ export default function RotateSecretModal({
                         required
                         autoFocus
                         autoComplete="current-password"
-                        placeholder="Enter Super Admin password to authorize"
+                        placeholder="Enter Super Admin password"
                         value={data.super_admin_password}
                         onChange={(e) => setData('super_admin_password', e.target.value)}
                         className="min-h-[44px] w-full rounded-xl border border-zinc-300 px-3.5 text-sm"

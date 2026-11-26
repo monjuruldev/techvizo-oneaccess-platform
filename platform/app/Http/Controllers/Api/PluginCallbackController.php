@@ -354,8 +354,8 @@ class PluginCallbackController extends Controller
     }
 
     /**
-     * Authorize disconnecting a website directly from the WordPress plugin when a valid
-     * OneAccess Super Administrator password is provided.
+     * Authorize disconnecting a website directly from the WordPress plugin using the password of a
+     * Super Admin, Admin, or an active employee assigned to this website or its project.
      */
     public function remoteDisconnect(Request $request): JsonResponse
     {
@@ -365,18 +365,15 @@ class PluginCallbackController extends Controller
         }
 
         $validated = $request->validate([
-            'super_admin_password' => ['required', 'string', 'max:190'],
-            'super_admin_email' => ['nullable', 'email', 'max:190'],
+            'password' => ['required_without:super_admin_password', 'nullable', 'string', 'max:190'],
+            'super_admin_password' => ['required_without:password', 'nullable', 'string', 'max:190'],
             'wp_user_login' => ['nullable', 'string', 'max:80'],
             'wp_user_email' => ['nullable', 'email', 'max:190'],
         ]);
 
-        $auth = $this->superAdminAuth->authorizeFromPlugin(
-            $website,
-            $request,
-            (string) $validated['super_admin_password'],
-            $validated['super_admin_email'] ?? null
-        );
+        $submittedPassword = (string) ($validated['password'] ?? $validated['super_admin_password'] ?? '');
+
+        $auth = $this->superAdminAuth->authorizeFromPlugin($website, $request, $submittedPassword);
 
         if (! $auth['ok']) {
             return response()->json(['message' => $auth['message']], $auth['status']);

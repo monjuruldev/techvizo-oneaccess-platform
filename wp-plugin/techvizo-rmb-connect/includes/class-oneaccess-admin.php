@@ -284,10 +284,13 @@ class OneAccess_Admin {
         check_admin_referer( 'oneaccess_disconnect_site_action', 'oneaccess_disconnect_site_nonce' );
 
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-        $password = isset( $_POST['oa_super_admin_password'] ) ? wp_unslash( $_POST['oa_super_admin_password'] ) : '';
-        $email    = isset( $_POST['oa_super_admin_email'] ) ? sanitize_email( wp_unslash( $_POST['oa_super_admin_email'] ) ) : '';
+        $password = isset( $_POST['oa_disconnect_password'] )
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+            ? wp_unslash( $_POST['oa_disconnect_password'] )
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+            : ( isset( $_POST['oa_super_admin_password'] ) ? wp_unslash( $_POST['oa_super_admin_password'] ) : '' );
 
-        $result = OneAccess_Updater::request_remote_disconnect( $password, $email );
+        $result = OneAccess_Updater::request_remote_disconnect( $password );
         $this->redirect_notice( $result['ok'] ? 'success' : 'error', $result['message'], 'connection' );
     }
 
@@ -1107,50 +1110,36 @@ class OneAccess_Admin {
         <?php else : ?>
             <div class="oa-alert oa-alert-success" style="margin-bottom:18px;">
                 <span>
-                    <strong>Protected Connection Active:</strong> Managed by <strong><?php echo esc_html( $settings['platform_name'] ); ?></strong>. Plugin deactivation and removal remain locked inside WordPress until authorized with a OneAccess Super Administrator password.
+                    <strong>Protected Connection Active:</strong> Managed by <strong><?php echo esc_html( $settings['platform_name'] ); ?></strong>. Plugin deactivation and removal remain locked until authorized with a OneAccess password from a Super Admin, Admin, or an employee assigned to this website or project.
                 </span>
             </div>
 
-            <dialog id="oa-disconnect-modal" style="border:1px solid #e4e4e7;border-radius:16px;padding:0;max-width:440px;width:calc(100% - 32px);box-shadow:0 20px 50px rgba(9,9,11,0.18);">
+            <dialog id="oa-disconnect-modal" style="border:1px solid #e4e4e7;border-radius:16px;padding:0;max-width:420px;width:calc(100% - 32px);box-shadow:0 20px 50px rgba(9,9,11,0.18);">
                 <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
                     <input type="hidden" name="action" value="oneaccess_disconnect_site">
                     <?php wp_nonce_field( 'oneaccess_disconnect_site_action', 'oneaccess_disconnect_site_nonce' ); ?>
                     <div style="padding:18px 20px;border-bottom:1px solid #f4f4f5;display:flex;align-items:center;justify-content:space-between;gap:12px;">
                         <div>
                             <h3 style="margin:0;font-size:15px;font-weight:700;color:#09090b;">Disconnect Website from OneAccess?</h3>
-                            <div style="font-size:12px;color:#71717a;margin-top:2px;">Super Administrator authorization required</div>
+                            <div style="font-size:12px;color:#71717a;margin-top:2px;">Authorized OneAccess password required</div>
                         </div>
                         <button type="button" id="oa-disc-close" class="oa-btn oa-btn-secondary oa-btn-sm">Cancel</button>
                     </div>
                     <div style="padding:18px 20px;display:flex;flex-direction:column;gap:12px;">
                         <p style="margin:0;font-size:12.5px;color:#3f3f46;line-height:1.5;">
-                            Enter your <strong>OneAccess Super Administrator password</strong> to disconnect this website on both OneAccess and WordPress and unlock plugin deactivation.
+                            Enter the OneAccess password of a <strong>Super Admin</strong>, <strong>Admin</strong>, or <strong>employee assigned to this website or its project</strong> to disconnect and unlock plugin removal.
                         </p>
                         <div>
-                            <label for="oa_disc_email" style="display:block;font-size:12px;font-weight:600;color:#18181b;margin-bottom:5px;">
-                                Super Admin Email <span style="font-weight:400;color:#71717a;">(optional if single Super Admin)</span>
-                            </label>
-                            <input
-                                id="oa_disc_email"
-                                name="oa_super_admin_email"
-                                type="email"
-                                autocomplete="username"
-                                placeholder="superadmin@company.com"
-                                class="oa-input"
-                                style="width:100%;"
-                            >
-                        </div>
-                        <div>
                             <label for="oa_disc_pass" style="display:block;font-size:12px;font-weight:600;color:#18181b;margin-bottom:5px;">
-                                OneAccess Super Admin Password <span style="color:#dc2626;">*</span>
+                                OneAccess Password <span style="color:#dc2626;">*</span>
                             </label>
                             <input
                                 id="oa_disc_pass"
-                                name="oa_super_admin_password"
+                                name="oa_disconnect_password"
                                 type="password"
                                 required
                                 autocomplete="current-password"
-                                placeholder="Enter OneAccess Super Admin password"
+                                placeholder="Enter authorized OneAccess password"
                                 class="oa-input"
                                 style="width:100%;"
                             >
