@@ -6,8 +6,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class OneAccess_Updater {
 
-    const CACHE_KEY = 'oneaccess_connect_update_cache';
-    const CACHE_TTL = 21600; // 6 hours
+    const CACHE_KEY            = 'oneaccess_connect_update_cache';
+    const STATUS_TRANSIENT_KEY = 'oneaccess_connect_live_status';
+    const CACHE_TTL            = 21600; // 6 hours
 
     public function register() {
         add_filter( 'pre_set_site_transient_update_plugins', array( $this, 'inject_update' ) );
@@ -432,6 +433,69 @@ class OneAccess_Updater {
      */
     public static function platform_sslverify( array $settings ) {
         return ! empty( $settings['platform_url'] ) && stripos( (string) $settings['platform_url'], 'https://' ) === 0;
+    }
+
+    /**
+     * Lightweight live status check against OneAccess so removed or disconnected sites unlock immediately
+     * when opening WP Admin -> Plugins or Settings -> OneAccess Connect.
+     *
+     * @param bool $force Bypass the 10-second check throttle.
+     * @return bool True if still verified connected, false if unlocked or not connected.
+     */
+    public static function verify_live_unlock_if_needed( $force = false ) {
+        $settings = OneAccess_Storage::get_settings();
+        $secret   = OneAccess_Storage::get_site_secret();
+
+        if ( empty( $settings['connected'] ) || empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || empty( $secret ) ) {
+            return false;
+        }
+
+        if ( ! $force && get_transient( self::STATUS_TRANSIENT_KEY ) === 'connected' ) {
+            return true;
+        }
+
+        $path     = '/api/v1/plugin/status';
+        $endpoint = rtrim( $settings['platform_url'], '/' ) . $path;
+        $raw_body = wp_json_encode(
+            array(
+                'site_key'       => $settings['site_key'],
+                'plugin_version' => ONEACCESS_CONNECT_VERSION,
+            )
+        );
+        $headers  = OneAccess_Crypto::build_request_headers(
+            $settings['site_key'],
+            $secret,
+            'POST',
+            $path,
+            $raw_body
+        );
+
+        $response = wp_remote_post(
+            $endpoint,
+            array(
+                'timeout'   => 4,
+                'sslverify' => self::platform_sslverify( $settings ),
+                'headers'   => $headers,
+                'body'      => $raw_body,
+            )
+        );
+
+        if ( is_wp_error( $response ) ) {
+            return true;
+        }
+
+        $code = wp_remote_retrieve_response_code( $response );
+        $body = json_decode( wp_remote_retrieve_body( $response ), true );
+
+        if ( self::handle_remote_unlock_response( $settings, $secret, $body ) ) {
+            return false;
+        }
+
+        if ( $code === 200 ) {
+            set_transient( self::STATUS_TRANSIENT_KEY, 'connected', 10 );
+        }
+
+        return true;
     }
 
     /**

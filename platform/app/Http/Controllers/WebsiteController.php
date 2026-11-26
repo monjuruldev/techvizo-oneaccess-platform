@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\Project;
+use App\Models\SiteUnlockTombstone;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
@@ -329,18 +330,44 @@ class WebsiteController extends Controller
         $name = $website->name;
         $url = $website->url;
 
-        if ($website->connection_status !== Website::STATUS_DISCONNECTED) {
-            $this->connector->disconnect($website, $actor);
+        $disconnectResult = $this->connector->disconnect($website, $actor);
+
+        try {
+            $secret = $website->site_secret;
+            if (is_string($website->site_key) && $website->site_key !== '' && is_string($secret) && $secret !== '') {
+                SiteUnlockTombstone::query()
+                    ->where('expires_at', '<', now())
+                    ->delete();
+
+                SiteUnlockTombstone::query()->updateOrCreate(
+                    ['site_key' => $website->site_key],
+                    [
+                        'site_secret' => $secret,
+                        'expires_at' => now()->addDays(90),
+                    ]
+                );
+            }
+        } catch (\Throwable) {
+            // Best-effort tombstone persistence
         }
 
         $website->delete();
 
         $this->audit->log('website', 'website.deleted', "Removed client website {$name} ({$url}).", [
             'actor_id' => $actor->id,
-            'metadata' => ['name' => $name, 'url' => $url],
+            'metadata' => [
+                'name' => $name,
+                'url' => $url,
+                'remote_acknowledged' => $disconnectResult['remote_acknowledged'] ?? false,
+            ],
         ], 'warning', 'success', $request);
 
-        return redirect()->route('websites.index')->with('success', "Client website '{$name}' removed.");
+        return redirect()->route('websites.index')->with(
+            ! empty($disconnectResult['remote_acknowledged']) ? 'success' : 'warning',
+            ! empty($disconnectResult['remote_acknowledged'])
+                ? "Client website '{$name}' removed and unlocked cleanly in WordPress."
+                : "Client website '{$name}' removed from OneAccess (WordPress could not be reached right now and will auto-unlock on its next check)."
+        );
     }
 
     public function verify(Request $request, Website $website): RedirectResponse

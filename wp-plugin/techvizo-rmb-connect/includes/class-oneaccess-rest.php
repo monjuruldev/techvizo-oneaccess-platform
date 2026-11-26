@@ -8,7 +8,23 @@ class OneAccess_REST {
 
     public function register() {
         add_action( 'rest_api_init', array( $this, 'register_routes' ) );
-        add_action( 'init', array( $this, 'handle_query_api_fallback' ), 1 );
+        add_action( 'init', array( $this, 'handle_query_api_fallback' ), 0 );
+        add_action( 'wp_ajax_oneaccess_api', array( $this, 'handle_admin_ajax_api_fallback' ) );
+        add_action( 'wp_ajax_nopriv_oneaccess_api', array( $this, 'handle_admin_ajax_api_fallback' ) );
+    }
+
+    /**
+     * Admin-AJAX fallback (`/wp-admin/admin-ajax.php?action=oneaccess_api&endpoint=disconnect`)
+     * for WAFs or cache layers that block `/wp-json/` and home query parameters.
+     */
+    public function handle_admin_ajax_api_fallback() {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $endpoint = isset( $_REQUEST['endpoint'] ) ? sanitize_key( wp_unslash( $_REQUEST['endpoint'] ) ) : '';
+        if ( $endpoint === '' ) {
+            wp_send_json( array( 'message' => 'Missing OneAccess endpoint parameter.' ), 400 );
+        }
+
+        $this->dispatch_fallback_endpoint( $endpoint );
     }
 
     /**
@@ -23,9 +39,25 @@ class OneAccess_REST {
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         $endpoint = sanitize_key( wp_unslash( $_GET['oneaccess_api'] ) );
-        $routes   = array(
-            'verify'     => array( 'method' => array( $this, 'handle_verify' ), 'allow_http' => false ),
-            'health'     => array( 'method' => array( $this, 'handle_health' ), 'allow_http' => false ),
+        $this->dispatch_fallback_endpoint( $endpoint );
+    }
+
+    /**
+     * Authenticate and dispatch a fallback OneAccess API endpoint with no-cache headers.
+     *
+     * @param string $endpoint
+     */
+    private function dispatch_fallback_endpoint( $endpoint ) {
+        if ( function_exists( 'nocache_headers' ) ) {
+            nocache_headers();
+        }
+        if ( ! headers_sent() ) {
+            header( 'X-LiteSpeed-Cache-Control: no-cache' );
+        }
+
+        $routes = array(
+            'verify'        => array( 'method' => array( $this, 'handle_verify' ), 'allow_http' => false ),
+            'health'        => array( 'method' => array( $this, 'handle_health' ), 'allow_http' => false ),
             'revoke'        => array( 'method' => array( $this, 'handle_revoke' ), 'allow_http' => true ),
             'restore'       => array( 'method' => array( $this, 'handle_restore' ), 'allow_http' => false ),
             'rotate-secret' => array( 'method' => array( $this, 'handle_rotate_secret' ), 'allow_http' => true ),
@@ -320,11 +352,13 @@ class OneAccess_REST {
     public static function unlock_locally( $reason = 'Disconnected by OneAccess Administrator. Plugin deactivation/deletion is now unlocked.' ) {
         $settings                  = OneAccess_Storage::get_settings();
         $settings['connected']     = false;
+        $settings['site_key']      = '';
         $settings['last_error']    = '';
         $settings['last_error_at'] = '';
         OneAccess_Storage::set_site_secret( $settings, '' );
         OneAccess_Storage::save_settings( $settings );
         delete_transient( OneAccess_Updater::CACHE_KEY );
+        delete_transient( OneAccess_Updater::STATUS_TRANSIENT_KEY );
         OneAccess_Updater::clear_wp_update_response();
 
         OneAccess_Storage::log_event( 'site.disconnected', 'success', $reason );

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\LoginToken;
 use App\Models\PluginRelease;
+use App\Models\SiteUnlockTombstone;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
@@ -267,9 +268,9 @@ class PluginCallbackController extends Controller
      */
     public function confirmLogin(Request $request): JsonResponse
     {
-        $website = $this->authenticateSignedPluginRequest($request, '/api/v1/plugin/confirm-login');
-        if (! $website) {
-            return response()->json(['message' => 'Invalid request signature.'], 401);
+        $website = $this->resolveWebsiteOrUnlock($request, '/api/v1/plugin/confirm-login');
+        if ($website instanceof JsonResponse) {
+            return $website;
         }
 
         $validated = $request->validate([
@@ -334,17 +335,30 @@ class PluginCallbackController extends Controller
     }
 
     /**
+     * Lightweight connection status check polled by WP Admin / Plugins page to detect remote disconnects or deletions immediately.
+     */
+    public function statusCheck(Request $request): JsonResponse
+    {
+        $resolved = $this->resolveWebsiteOrUnlock($request, '/api/v1/plugin/status');
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        return response()->json([
+            'status' => 'connected',
+            'connection_status' => $resolved->connection_status,
+            'server_time' => time(),
+        ]);
+    }
+
+    /**
      * Signed heartbeat from WordPress connector plugin.
      */
     public function heartbeat(Request $request): JsonResponse
     {
-        $website = $this->authenticateSignedPluginRequest($request, '/api/v1/plugin/heartbeat');
-        if (! $website) {
-            return response()->json(['message' => 'Invalid request signature.'], 401);
-        }
-
-        if (! $website->is_active || $website->connection_status === Website::STATUS_DISCONNECTED) {
-            return $this->signedUnlockResponse($website);
+        $website = $this->resolveWebsiteOrUnlock($request, '/api/v1/plugin/heartbeat');
+        if ($website instanceof JsonResponse) {
+            return $website;
         }
 
         $validated = $request->validate([
@@ -378,13 +392,9 @@ class PluginCallbackController extends Controller
      */
     public function syncLogs(Request $request): JsonResponse
     {
-        $website = $this->authenticateSignedPluginRequest($request, '/api/v1/plugin/sync-logs');
-        if (! $website) {
-            return response()->json(['message' => 'Invalid request signature.'], 401);
-        }
-
-        if (! $website->is_active || $website->connection_status === Website::STATUS_DISCONNECTED) {
-            return $this->signedUnlockResponse($website);
+        $website = $this->resolveWebsiteOrUnlock($request, '/api/v1/plugin/sync-logs');
+        if ($website instanceof JsonResponse) {
+            return $website;
         }
 
         $validated = $request->validate([
@@ -415,13 +425,9 @@ class PluginCallbackController extends Controller
      */
     public function checkUpdate(Request $request): JsonResponse
     {
-        $website = $this->authenticateSignedPluginRequest($request, '/api/v1/plugin/update/check');
-        if (! $website) {
-            return response()->json(['message' => 'Invalid request signature.'], 401);
-        }
-
-        if (! $website->is_active || $website->connection_status === Website::STATUS_DISCONNECTED) {
-            return $this->signedUnlockResponse($website);
+        $website = $this->resolveWebsiteOrUnlock($request, '/api/v1/plugin/update/check');
+        if ($website instanceof JsonResponse) {
+            return $website;
         }
 
         $currentVersion = (string) $request->input('current_version', '0.0.0');
@@ -517,7 +523,7 @@ class PluginCallbackController extends Controller
         ]);
     }
 
-    private function authenticateSignedPluginRequest(Request $request, string $path): ?Website
+    private function resolveWebsiteOrUnlock(Request $request, string $path): Website|JsonResponse
     {
         $siteKey = (string) $request->header('X-OneAccess-Site-Key', '');
         $timestamp = (string) $request->header('X-OneAccess-Timestamp', '');
@@ -525,18 +531,50 @@ class PluginCallbackController extends Controller
         $signature = (string) $request->header('X-OneAccess-Signature', '');
 
         if ($siteKey === '' || $signature === '') {
-            return null;
+            return response()->json(['message' => 'Invalid request signature.'], 401);
         }
 
         $website = Website::query()->where('site_key', $siteKey)->first();
         if (! $website) {
+            $tombstone = SiteUnlockTombstone::query()
+                ->where('site_key', $siteKey)
+                ->where(function ($q): void {
+                    $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
+                })
+                ->first();
+
+            if ($tombstone) {
+                try {
+                    $tombSecret = $tombstone->site_secret;
+                    if (is_string($tombSecret) && $tombSecret !== '' && $this->signer->verifyIncomingRequest(
+                        $tombSecret,
+                        $request->method(),
+                        $path,
+                        $timestamp,
+                        $nonce,
+                        $signature,
+                        $request->getContent()
+                    )) {
+                        return $this->signedUnlockResponseFor($tombstone->site_key, $tombSecret);
+                    }
+                } catch (\Throwable) {
+                    // Fall through to 401
+                }
+            }
+
             $this->audit->log('security', 'plugin.unknown_site_key', "Rejected signed API call with unknown site_key {$siteKey}.", [], 'warning', 'failure', $request);
 
-            return null;
+            return response()->json(['message' => 'Invalid request signature.'], 401);
         }
 
-        $valid = $this->signer->verifyIncomingRequest(
-            $website->site_secret,
+        try {
+            $siteSecret = $website->site_secret;
+        } catch (\Throwable) {
+            return response()->json(['message' => 'Site secret unavailable.'], 401);
+        }
+
+        $valid = is_string($siteSecret) && $siteSecret !== '' && $this->signer->verifyIncomingRequest(
+            $siteSecret,
             $request->method(),
             $path,
             $timestamp,
@@ -550,24 +588,28 @@ class PluginCallbackController extends Controller
                 'website_id' => $website->id,
             ], 'critical', 'failure', $request);
 
-            return null;
+            return response()->json(['message' => 'Invalid request signature.'], 401);
+        }
+
+        if (! $website->is_active || $website->connection_status === Website::STATUS_DISCONNECTED) {
+            return $this->signedUnlockResponseFor($website->site_key, $siteSecret);
         }
 
         return $website;
     }
 
     /**
-     * Return a cryptographically signed unlock instruction when WordPress polls a disconnected site.
+     * Return a cryptographically signed unlock instruction when WordPress polls a disconnected or deleted site.
      */
-    private function signedUnlockResponse(Website $website): JsonResponse
+    private function signedUnlockResponseFor(string $siteKey, string $siteSecret): JsonResponse
     {
         $ts = (string) time();
-        $sig = hash_hmac('sha256', "unlock\n{$website->site_key}\n{$ts}", $website->site_secret);
+        $sig = hash_hmac('sha256', "unlock\n{$siteKey}\n{$ts}", $siteSecret);
 
         return response()->json([
             'status' => 'disconnected',
             'action' => 'unlock',
-            'message' => 'This website was disconnected by an Administrator on OneAccess.',
+            'message' => 'This website was disconnected or removed by an Administrator on OneAccess.',
             'ts' => $ts,
             'unlock_sig' => $sig,
         ], 410);

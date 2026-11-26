@@ -71,6 +71,8 @@ class OneAccess_Admin {
      * Block direct URL or bulk deactivation / deletion of Techvizo/RMB Connect while connected.
      */
     public function guard_plugin_deactivation_and_deletion() {
+        OneAccess_Updater::verify_live_unlock_if_needed( false );
+
         if ( ! self::is_locked_connected() ) {
             return;
         }
@@ -452,6 +454,10 @@ class OneAccess_Admin {
     public function render_page() {
         if ( ! current_user_can( 'manage_options' ) ) {
             return;
+        }
+
+        if ( self::is_locked_connected() ) {
+            OneAccess_Updater::verify_live_unlock_if_needed( true );
         }
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended

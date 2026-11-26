@@ -640,25 +640,26 @@ class WordPressConnectorService
 
         $candidateUrls = [$baseUrl.$path];
         if (preg_match('#^/wp-json(/oneaccess/v1/([a-z0-9_-]+))$#i', $path, $matches)) {
+            $slug = $matches[2];
             $candidateUrls[] = "{$baseUrl}/?rest_route={$matches[1]}";
-            $candidateUrls[] = "{$baseUrl}/?oneaccess_api={$matches[2]}";
+            $candidateUrls[] = "{$baseUrl}/?oneaccess_api={$slug}";
+            $candidateUrls[] = "{$baseUrl}/wp-admin/admin-ajax.php?action=oneaccess_api&endpoint={$slug}";
         }
 
         $lastError = 'No response from WordPress plugin.';
         $totalLatency = 0;
 
         foreach ($candidateUrls as $index => $targetUrl) {
-            $headers = $this->signer->buildRequestHeaders($website->site_key, $siteSecret, 'POST', $path, $rawBody);
+            $hopTimeout = $index === 0 ? $timeout : min($timeout, 8);
             $start = microtime(true);
 
             try {
-                $response = Http::timeout($timeout)
-                    ->withHeaders(array_merge($headers, [
-                        'Accept' => 'application/json',
-                        'User-Agent' => 'Techvizo-OneAccess/1.0',
-                    ]))
-                    ->withBody($rawBody, 'application/json')
-                    ->post($targetUrl);
+                $response = $this->postPreservingMethodOnRedirects(
+                    $targetUrl,
+                    fn (): array => $this->signer->buildRequestHeaders($website->site_key, $siteSecret, 'POST', $path, $rawBody),
+                    $rawBody,
+                    $hopTimeout
+                );
 
                 $latencyMs = (int) round((microtime(true) - $start) * 1000);
                 $totalLatency = $latencyMs;
@@ -678,7 +679,7 @@ class WordPressConnectorService
                 $lastError = (string) $errorMsg;
 
                 $shouldRetry = $index < (count($candidateUrls) - 1) && (
-                    in_array($response->status(), [301, 302, 307, 308, 401, 403, 404, 405, 500, 502, 503], true)
+                    in_array($response->status(), [301, 302, 303, 307, 308, 401, 403, 404, 405, 500, 502, 503], true)
                     || ! is_array($json)
                 );
 
@@ -702,5 +703,64 @@ class WordPressConnectorService
             'data' => [],
             'error' => $lastError,
         ];
+    }
+
+    /**
+     * Send an HTTP POST request and preserve the POST method + signed headers across 301/302/307/308 redirects.
+     *
+     * @param  callable(): array<string, string>  $headerBuilder
+     */
+    private function postPreservingMethodOnRedirects(string $url, callable $headerBuilder, string $rawBody, int $timeout): \Illuminate\Http\Client\Response
+    {
+        $currentUrl = $url;
+
+        for ($hop = 0; $hop < 3; $hop++) {
+            $headers = $headerBuilder();
+            $response = Http::timeout($timeout)
+                ->withoutRedirecting()
+                ->withHeaders(array_merge($headers, [
+                    'Accept' => 'application/json',
+                    'User-Agent' => 'Techvizo-OneAccess/1.0',
+                ]))
+                ->withBody($rawBody, 'application/json')
+                ->post($currentUrl);
+
+            $status = $response->status();
+            $location = trim((string) $response->header('Location'));
+
+            if ($hop < 2 && $location !== '' && in_array($status, [301, 302, 303, 307, 308], true)) {
+                $currentUrl = $this->resolveRedirectUrl($currentUrl, $location);
+                continue;
+            }
+
+            return $response;
+        }
+
+        throw new \RuntimeException('Exceeded redirect limit.');
+    }
+
+    private function resolveRedirectUrl(string $baseUrl, string $location): string
+    {
+        if (preg_match('#^https?://#i', $location)) {
+            return $location;
+        }
+
+        $parsed = parse_url($baseUrl);
+        $scheme = $parsed['scheme'] ?? 'https';
+        $host = $parsed['host'] ?? '';
+        $port = isset($parsed['port']) ? ':'.$parsed['port'] : '';
+
+        if (str_starts_with($location, '//')) {
+            return "{$scheme}:{$location}";
+        }
+
+        $origin = "{$scheme}://{$host}{$port}";
+        if (str_starts_with($location, '/')) {
+            return $origin.$location;
+        }
+
+        $basePath = rtrim(dirname($parsed['path'] ?? '/'), '/');
+
+        return "{$origin}{$basePath}/{$location}";
     }
 }

@@ -983,4 +983,82 @@ class OneAccessPlatformTest extends TestCase
         $this->assertNotSame('oa_ghwh_original_secret', SystemSetting::getValue('github_webhook_secret'));
         $this->assertSame(Website::STATUS_CONNECTED, $site->fresh()->connection_status);
     }
+
+    public function test_deleted_website_attempts_remote_disconnect_and_keeps_signed_unlock_tombstone(): void
+    {
+        $admin = $this->createUser(User::ROLE_ADMIN);
+        $site = $this->createWebsite(['url' => 'https://tombstone-test.example.com']);
+        $siteKey = $site->site_key;
+        $siteSecret = $site->site_secret;
+        $signer = app(SigningService::class);
+
+        // Simulate unreachable WordPress at the exact moment admin deletes the website
+        Http::fake([
+            'https://tombstone-test.example.com/*' => Http::response(['message' => 'Origin unreachable'], 503),
+        ]);
+
+        $this->actingAs($admin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/websites/{$site->id}")
+            ->assertRedirect('/websites')
+            ->assertSessionHas('warning');
+
+        $this->assertDatabaseMissing('websites', ['id' => $site->id]);
+        $this->assertDatabaseHas('site_unlock_tombstones', ['site_key' => $siteKey]);
+
+        // Even after deletion from websites table, WP polling /status or /heartbeat gets signed 410 unlock proof
+        foreach (['/api/v1/plugin/status', '/api/v1/plugin/heartbeat'] as $path) {
+            $raw = json_encode(['site_key' => $siteKey], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            $headers = $signer->buildRequestHeaders($siteKey, $siteSecret, 'POST', $path, $raw);
+
+            $resp = $this->call('POST', $path, [], [], [], array_merge([
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT' => 'application/json',
+            ], collect($headers)->mapWithKeys(fn ($v, $k) => ['HTTP_'.strtoupper(str_replace('-', '_', $k)) => $v])->all()), $raw);
+
+            $resp->assertStatus(410)
+                ->assertJson([
+                    'status' => 'disconnected',
+                    'action' => 'unlock',
+                ]);
+
+            $ts = (string) $resp->json('ts');
+            $sig = (string) $resp->json('unlock_sig');
+            $this->assertTrue(hash_equals(hash_hmac('sha256', "unlock\n{$siteKey}\n{$ts}", $siteSecret), $sig));
+        }
+    }
+
+    public function test_disconnect_follows_redirect_with_post_and_falls_back_to_admin_ajax(): void
+    {
+        $admin = $this->createUser(User::ROLE_ADMIN);
+        $site = $this->createWebsite(['url' => 'http://redirect-site.example.com']);
+        $visited = [];
+
+        Http::fake(function ($request) use (&$visited) {
+            $visited[] = [$request->method(), $request->url()];
+            $url = $request->url();
+
+            if ($url === 'http://redirect-site.example.com/wp-json/oneaccess/v1/disconnect') {
+                return Http::response('', 301, ['Location' => 'https://www.redirect-site.example.com/wp-json/oneaccess/v1/disconnect']);
+            }
+            if ($url === 'https://www.redirect-site.example.com/wp-json/oneaccess/v1/disconnect') {
+                return Http::response(['message' => 'REST disabled'], 403);
+            }
+            if (str_contains($url, 'wp-admin/admin-ajax.php?action=oneaccess_api&endpoint=disconnect')) {
+                return Http::response(['status' => 'disconnected'], 200);
+            }
+
+            return Http::response('Not found', 404);
+        });
+
+        $this->actingAs($admin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$site->id}/disconnect")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertContains(['POST', 'https://www.redirect-site.example.com/wp-json/oneaccess/v1/disconnect'], $visited);
+        $this->assertContains(['POST', 'http://redirect-site.example.com/wp-admin/admin-ajax.php?action=oneaccess_api&endpoint=disconnect'], $visited);
+        $this->assertSame(Website::STATUS_DISCONNECTED, $site->fresh()->connection_status);
+    }
 }
