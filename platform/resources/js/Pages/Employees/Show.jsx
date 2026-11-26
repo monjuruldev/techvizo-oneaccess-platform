@@ -1,0 +1,392 @@
+import { useState } from 'react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import { ArrowLeft, KeyRound, Pencil, ShieldOff, UserCheck, UserX } from 'lucide-react';
+import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import ModalDialog from '@/Components/ModalDialog';
+import PasswordInput from '@/Components/PasswordInput';
+import ResponsiveTable from '@/Components/ResponsiveTable';
+import StatusBadge from '@/Components/StatusBadge';
+
+export default function EmployeesShow({ employee, permissions, projects, revocations, logs, availableWebsites, availableProjects, roles, wpRoles }) {
+    const [showEdit, setShowEdit] = useState(false);
+    const [showOffboard, setShowOffboard] = useState(false);
+    const [showGrant, setShowGrant] = useState(false);
+
+    const editForm = useForm({
+        name: employee.name,
+        email: employee.email,
+        role: employee.role,
+        job_title: employee.job_title || '',
+        department: employee.department || '',
+        phone: employee.phone || '',
+        password: '',
+        password_confirmation: '',
+    });
+
+    const grantForm = useForm({
+        user_id: employee.id,
+        website_ids: [],
+        project_id: '',
+        wp_role: 'administrator',
+        expires_at: '',
+        notes: '',
+    });
+
+    const toggleSiteId = (id) => {
+        const exists = grantForm.data.website_ids.includes(id);
+        grantForm.setData(
+            'website_ids',
+            exists ? grantForm.data.website_ids.filter((x) => x !== id) : [...grantForm.data.website_ids, id]
+        );
+    };
+
+    const handleEdit = (e) => {
+        e.preventDefault();
+        editForm.put(`/employees/${employee.id}`, {
+            onSuccess: () => {
+                editForm.reset('password', 'password_confirmation');
+                setShowEdit(false);
+            },
+        });
+    };
+
+    const handleGrant = (e) => {
+        e.preventDefault();
+        grantForm.post('/permissions', {
+            onSuccess: () => {
+                grantForm.reset('website_ids', 'project_id', 'expires_at', 'notes');
+                setShowGrant(false);
+            },
+        });
+    };
+
+    return (
+        <AppLayout
+            title={employee.name}
+            subtitle={`${employee.email} • ${employee.role_label}`}
+            actions={
+                <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                        href="/employees"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                        <span>Back</span>
+                    </Link>
+
+                    <button
+                        type="button"
+                        onClick={() => setShowEdit(true)}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
+                        <span>Edit</span>
+                    </button>
+
+                    {employee.is_active ? (
+                        <button
+                            type="button"
+                            onClick={() => setShowOffboard(true)}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700"
+                        >
+                            <UserX className="h-4 w-4" aria-hidden="true" />
+                            <span>Deactivate &amp; Offboard</span>
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={() => router.post(`/employees/${employee.id}/activate`)}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
+                        >
+                            <UserCheck className="h-4 w-4" aria-hidden="true" />
+                            <span>Reactivate Account</span>
+                        </button>
+                    )}
+                </div>
+            }
+        >
+            <Head title={employee.name} />
+
+            <section className="grid gap-4 md:grid-cols-3">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs md:col-span-2">
+                    <div className="flex items-center justify-between">
+                        <h2 className="text-base font-bold text-slate-900">Employee Profile &amp; Security State</h2>
+                        <StatusBadge status={employee.is_active ? 'active' : 'inactive'} label={employee.is_active ? 'Active' : 'Deactivated / Offboarded'} />
+                    </div>
+                    <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+                        <div>
+                            <dt className="text-xs font-semibold text-slate-500">Platform Role</dt>
+                            <dd className="mt-0.5 font-medium text-slate-900">{employee.role_label}</dd>
+                        </div>
+                        <div>
+                            <dt className="text-xs font-semibold text-slate-500">Job Title / Department</dt>
+                            <dd className="mt-0.5 text-slate-800">{[employee.job_title, employee.department].filter(Boolean).join(' • ') || '—'}</dd>
+                        </div>
+                        <div>
+                            <dt className="text-xs font-semibold text-slate-500">Two-Factor Authentication</dt>
+                            <dd className="mt-0.5 font-medium text-slate-800">
+                                {employee.two_factor_enabled ? 'Enabled (TOTP)' : 'Not configured'}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-xs font-semibold text-slate-500">Last Central Login</dt>
+                            <dd className="mt-0.5 text-slate-700">
+                                {formatDateTime(employee.last_login_at)} {employee.last_login_ip ? `(${employee.last_login_ip})` : ''}
+                            </dd>
+                        </div>
+                    </dl>
+                </div>
+
+                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                    <div>
+                        <h2 className="text-base font-bold text-slate-900">Account Controls</h2>
+                        <p className="mt-1 text-xs text-slate-500">
+                            Assign client websites or perform break-glass 2FA reset if the employee lost their authenticator device.
+                        </p>
+                    </div>
+                    <div className="mt-4 space-y-2.5">
+                        {employee.is_active && (
+                            <button
+                                type="button"
+                                onClick={() => setShowGrant(true)}
+                                className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-3 text-xs font-semibold text-white hover:bg-sky-700"
+                            >
+                                <KeyRound className="h-4 w-4" aria-hidden="true" />
+                                <span>Assign Websites / Project</span>
+                            </button>
+                        )}
+                        {employee.two_factor_enabled && (
+                            <button
+                                type="button"
+                                onClick={() => router.post(`/employees/${employee.id}/reset-2fa`)}
+                                className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                            >
+                                <ShieldOff className="h-4 w-4" aria-hidden="true" />
+                                <span>Reset 2FA</span>
+                            </button>
+                        )}
+                    </div>
+                </div>
+            </section>
+
+            {/* Assigned Websites */}
+            <section className="space-y-3">
+                <h2 className="text-lg font-bold text-slate-900">Website Access Permissions</h2>
+                <ResponsiveTable
+                    caption="Employee website permissions"
+                    headers={['Website', 'Project', 'WP Role', 'Status', 'Expires', 'Actions']}
+                    isEmpty={permissions.length === 0}
+                    emptyText="No websites assigned to this employee."
+                >
+                    {permissions.map((perm) => (
+                        <tr key={perm.id}>
+                            <th scope="row" className="px-4 py-3 text-left font-medium">
+                                <Link href={`/websites/${perm.website_id}`} className="font-semibold text-slate-900 hover:text-sky-700">
+                                    {perm.website?.name || 'Website'}
+                                </Link>
+                                <div className="text-xs font-normal text-slate-500">{perm.website?.url}</div>
+                            </th>
+                            <td data-label="Project" className="px-4 py-3 text-xs text-slate-600">{perm.website?.project_name || '—'}</td>
+                            <td data-label="WP Role" className="px-4 py-3">
+                                <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">{perm.wp_role}</span>
+                            </td>
+                            <td data-label="Status" className="px-4 py-3"><StatusBadge status={perm.is_active ? 'active' : 'revoked'} /></td>
+                            <td data-label="Expires" className="px-4 py-3 text-xs text-slate-500">{perm.expires_at ? formatDateTime(perm.expires_at) : 'No expiry'}</td>
+                            <td data-label="Actions" className="px-4 py-3">
+                                {perm.is_active && (
+                                    <button
+                                        type="button"
+                                        onClick={() => router.post(`/permissions/${perm.id}/revoke`)}
+                                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                                    >
+                                        <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>Revoke</span>
+                                    </button>
+                                )}
+                            </td>
+                        </tr>
+                    ))}
+                </ResponsiveTable>
+            </section>
+
+            {/* Remote Revocation Audit */}
+            {revocations.length > 0 && (
+                <section className="space-y-3">
+                    <h2 className="text-lg font-bold text-slate-900">Remote WordPress Session Revocations</h2>
+                    <ResponsiveTable
+                        caption="Remote WordPress session revocation tasks"
+                        headers={['Website', 'Reason', 'Status', 'Attempts', 'Completed / Error']}
+                    >
+                        {revocations.map((task) => (
+                            <tr key={task.id}>
+                                <th scope="row" className="px-4 py-3 text-left font-medium text-slate-900">{task.website?.name || 'Website'}</th>
+                                <td data-label="Reason" className="px-4 py-3 font-mono text-xs text-slate-600">{task.reason}</td>
+                                <td data-label="Status" className="px-4 py-3"><StatusBadge status={task.status} /></td>
+                                <td data-label="Attempts" className="px-4 py-3 text-xs text-slate-700">{task.attempts}</td>
+                                <td data-label="Details" className="px-4 py-3 text-xs text-slate-600">
+                                    {task.completed_at ? formatDateTime(task.completed_at) : task.last_error || 'Queued for retry'}
+                                </td>
+                            </tr>
+                        ))}
+                    </ResponsiveTable>
+                </section>
+            )}
+
+            {/* Employee Login Activity */}
+            <section className="space-y-3">
+                <h2 className="text-lg font-bold text-slate-900">Employee Login &amp; Audit History</h2>
+                <ResponsiveTable
+                    caption="Employee login activity logs"
+                    headers={['Time', 'Website', 'Event', 'Status', 'IP', 'Message']}
+                    isEmpty={logs.length === 0}
+                    emptyText="No activity recorded for this employee yet."
+                >
+                    {logs.map((log) => (
+                        <tr key={log.id}>
+                            <th scope="row" className="px-4 py-3 text-left text-xs text-slate-500 whitespace-nowrap">{formatDateTime(log.created_at)}</th>
+                            <td data-label="Website" className="px-4 py-3 text-xs text-slate-800">{log.website?.name || '—'}</td>
+                            <td data-label="Event" className="px-4 py-3 font-mono text-xs text-slate-600">{log.event}</td>
+                            <td data-label="Status" className="px-4 py-3"><StatusBadge status={log.status} /></td>
+                            <td data-label="IP" className="px-4 py-3 font-mono text-xs text-slate-500">{log.ip_address || '—'}</td>
+                            <td data-label="Message" className="px-4 py-3 text-xs text-slate-600">{log.message}</td>
+                        </tr>
+                    ))}
+                </ResponsiveTable>
+            </section>
+
+            {/* Assign Websites Modal */}
+            <ModalDialog
+                open={showGrant}
+                onClose={() => setShowGrant(false)}
+                title={`Assign Website Access — ${employee.name}`}
+                description="Select individual websites or an entire client project and choose the permitted WordPress role."
+            >
+                <form onSubmit={handleGrant} className="space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                            <label htmlFor="eg-role" className="block text-sm font-semibold text-slate-800">Permitted WP Role *</label>
+                            <select id="eg-role" value={grantForm.data.wp_role} onChange={(e) => grantForm.setData('wp_role', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
+                                {Object.entries(wpRoles).map(([val, label]) => (
+                                    <option key={val} value={val}>{label}</option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <label htmlFor="eg-proj" className="block text-sm font-semibold text-slate-800">Or Assign Entire Project</label>
+                            <select id="eg-proj" value={grantForm.data.project_id} onChange={(e) => grantForm.setData('project_id', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
+                                <option value="">Select project (optional)…</option>
+                                {availableProjects.map((p) => (
+                                    <option key={p.id} value={p.id}>{p.name} ({p.client_name})</option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
+
+                    <fieldset className="space-y-2 rounded-xl border border-slate-200 p-3">
+                        <legend className="px-1 text-xs font-semibold text-slate-600 uppercase">Individual Client Websites</legend>
+                        <div className="max-h-48 space-y-1.5 overflow-y-auto">
+                            {availableWebsites.map((site) => (
+                                <label key={site.id} className="flex items-center gap-2.5 rounded-lg p-1.5 text-sm hover:bg-slate-50">
+                                    <input
+                                        type="checkbox"
+                                        checked={grantForm.data.website_ids.includes(site.id)}
+                                        onChange={() => toggleSiteId(site.id)}
+                                        className="h-4 w-4 accent-sky-600"
+                                    />
+                                    <span className="font-medium text-slate-900">{site.name}</span>
+                                    <span className="text-xs text-slate-500">({site.url})</span>
+                                </label>
+                            ))}
+                            {availableWebsites.length === 0 && <p className="text-xs text-slate-500">No active websites registered yet.</p>}
+                        </div>
+                    </fieldset>
+
+                    <div className="flex justify-end gap-3 border-t border-slate-200 pt-4">
+                        <button type="button" onClick={() => setShowGrant(false)} className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700">Cancel</button>
+                        <button type="submit" disabled={grantForm.processing} className="min-h-[42px] rounded-xl bg-sky-600 px-5 text-sm font-semibold text-white">Save Permissions</button>
+                    </div>
+                </form>
+            </ModalDialog>
+
+            {/* Edit Employee Modal */}
+            <ModalDialog open={showEdit} onClose={() => setShowEdit(false)} title={`Edit ${employee.name}`}>
+                <form onSubmit={handleEdit} className="space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                            <label htmlFor="ee-name" className="block text-sm font-semibold text-slate-800">Full Name *</label>
+                            <input id="ee-name" type="text" required value={editForm.data.name} onChange={(e) => editForm.setData('name', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5" />
+                        </div>
+                        <div className="space-y-1.5">
+                            <label htmlFor="ee-email" className="block text-sm font-semibold text-slate-800">Email *</label>
+                            <input id="ee-email" type="email" required value={editForm.data.email} onChange={(e) => editForm.setData('email', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5" />
+                        </div>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                            <label htmlFor="ee-role" className="block text-sm font-semibold text-slate-800">Platform Role</label>
+                            <select id="ee-role" value={editForm.data.role} onChange={(e) => editForm.setData('role', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
+                                {Object.entries(roles).map(([val, label]) => (
+                                    <option key={val} value={val}>{label}</option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <label htmlFor="ee-dept" className="block text-sm font-semibold text-slate-800">Department</label>
+                            <input id="ee-dept" type="text" value={editForm.data.department} onChange={(e) => editForm.setData('department', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5" />
+                        </div>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <PasswordInput
+                            id="ee-pass"
+                            name="password"
+                            label="New Password (optional)"
+                            autoComplete="new-password"
+                            value={editForm.data.password}
+                            onChange={(e) => editForm.setData('password', e.target.value)}
+                            error={editForm.errors.password}
+                        />
+                        <PasswordInput
+                            id="ee-pass-c"
+                            name="password_confirmation"
+                            label="Confirm New Password"
+                            autoComplete="new-password"
+                            value={editForm.data.password_confirmation}
+                            onChange={(e) => editForm.setData('password_confirmation', e.target.value)}
+                        />
+                    </div>
+                    <div className="flex justify-end gap-3 border-t border-slate-200 pt-4">
+                        <button type="button" onClick={() => setShowEdit(false)} className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700">Cancel</button>
+                        <button type="submit" disabled={editForm.processing} className="min-h-[42px] rounded-xl bg-sky-600 px-5 text-sm font-semibold text-white">Save Changes</button>
+                    </div>
+                </form>
+            </ModalDialog>
+
+            {/* Offboard Confirmation Modal (autofocus on Cancel) */}
+            <ModalDialog
+                open={showOffboard}
+                onClose={() => setShowOffboard(false)}
+                title={`Offboard & Revoke ${employee.name}?`}
+                description="This immediately deactivates their central OneAccess account, destroys active central sessions, invalidates unused login tokens, revokes all website permissions, and terminates active WordPress sessions across connected client websites."
+                maxWidth="max-w-lg"
+            >
+                <div className="flex justify-end gap-3 pt-2">
+                    <button
+                        type="button"
+                        autoFocus
+                        onClick={() => setShowOffboard(false)}
+                        className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => router.post(`/employees/${employee.id}/deactivate`, { reason: 'employee_offboarded' }, { onSuccess: () => setShowOffboard(false) })}
+                        className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700"
+                    >
+                        Confirm Immediate Offboarding
+                    </button>
+                </div>
+            </ModalDialog>
+        </AppLayout>
+    );
+}

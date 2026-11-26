@@ -1,0 +1,74 @@
+name: OneAccess CI & cPanel Deploy
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, openssl, pdo_mysql, pdo_sqlite, curl, zip, bcmath, xml, fileinfo
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: platform/package-lock.json
+
+      - name: Lint WordPress Connector Plugin
+        run: find wp-plugin/techvizo-rmb-connect -name "*.php" -print0 | xargs -0 -n1 php -l
+
+      - name: Install Laravel & Frontend Dependencies
+        working-directory: platform
+        run: |
+          composer install --prefer-dist --no-interaction --no-progress
+          npm ci
+          npm run build
+
+      - name: Run PHPUnit Test Suite
+        working-directory: platform
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php artisan test
+
+      - name: Package WordPress Connector Plugin
+        run: bash scripts/build-wp-plugin.sh
+
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Production Assets & WP Plugin
+        run: |
+          bash scripts/build-wp-plugin.sh
+          cd platform && npm ci && npm run build
+
+      - name: Deploy to Techvizo/RMB cPanel Server via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.CPANEL_SSH_HOST }}
+          username: ${{ secrets.CPANEL_SSH_USER }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_SSH_PORT }}
+          script: |
+            cd ${{ secrets.CPANEL_APP_DIR }}
+            git pull origin main
+            composer install --no-dev --optimize-autoloader --no-interaction
+            php artisan migrate --force
+            php artisan config:cache
+            php artisan route:cache
+            php artisan view:cache

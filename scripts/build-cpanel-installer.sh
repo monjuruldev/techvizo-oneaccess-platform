@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PLATFORM_DIR="$ROOT_DIR/platform"
+DIST_DIR="$ROOT_DIR/dist"
+STAGE_DIR="$ROOT_DIR/dist/.stage-oneaccess"
+ARCHIVE_PATH="$DIST_DIR/oneaccess-laravel-cpanel-installable.zip"
+
+echo "==> 1/4 Building WordPress Connector Plugin (.zip)..."
+bash "$ROOT_DIR/scripts/build-wp-plugin.sh"
+
+echo "==> 2/4 Building production React + Tailwind frontend assets..."
+(
+    cd "$PLATFORM_DIR"
+    npm run build
+)
+
+echo "==> 3/4 Preparing clean cPanel installable staging tree..."
+rm -rf "$STAGE_DIR" "$ARCHIVE_PATH"
+mkdir -p "$STAGE_DIR"
+
+# Copy Laravel application excluding dev/local artifacts
+rsync -a \
+    --exclude=".git" \
+    --exclude="node_modules" \
+    --exclude=".env" \
+    --exclude="database/*.sqlite" \
+    --exclude="storage/app/installed.lock" \
+    --exclude="storage/logs/*.log" \
+    --exclude="storage/framework/cache/data/*" \
+    --exclude="storage/framework/sessions/*" \
+    --exclude="storage/framework/views/*.php" \
+    --exclude="bootstrap/cache/*.php" \
+    --exclude=".phpunit.result.cache" \
+    --exclude="tests" \
+    "$PLATFORM_DIR/" "$STAGE_DIR/"
+
+# Ensure required writable directories exist with .gitkeep
+mkdir -p \
+    "$STAGE_DIR/storage/app/plugins" \
+    "$STAGE_DIR/storage/framework/cache/data" \
+    "$STAGE_DIR/storage/framework/sessions" \
+    "$STAGE_DIR/storage/framework/views" \
+    "$STAGE_DIR/storage/logs" \
+    "$STAGE_DIR/bootstrap/cache"
+
+# Copy embedded WP plugin zip & production .env template
+cp "$DIST_DIR/techvizo-rmb-connect.zip" "$STAGE_DIR/storage/app/plugins/techvizo-rmb-connect.zip"
+cp "$PLATFORM_DIR/.env.example" "$STAGE_DIR/.env"
+
+# Optimize production autoloader inside staging copy (no dev packages)
+echo "==> 4/4 Installing optimized production Composer vendor dependencies in staging..."
+(
+    cd "$STAGE_DIR"
+    composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
+)
+
+echo "==> Creating $ARCHIVE_PATH..."
+(
+    cd "$STAGE_DIR"
+    zip -rq "$ARCHIVE_PATH" . -x "*.DS_Store" "*__MACOSX*"
+)
+
+rm -rf "$STAGE_DIR"
+
+echo "==> Production cPanel Laravel installable archive ready:"
+ls -lh "$ARCHIVE_PATH"

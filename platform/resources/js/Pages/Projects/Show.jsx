@@ -1,0 +1,203 @@
+import { useState } from 'react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import { ArrowLeft, Trash2, UserPlus } from 'lucide-react';
+import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import ModalDialog from '@/Components/ModalDialog';
+import ResponsiveTable from '@/Components/ResponsiveTable';
+import StatusBadge from '@/Components/StatusBadge';
+
+export default function ProjectsShow({ project, employees, canEditProject }) {
+    const [showDelete, setShowDelete] = useState(false);
+
+    const memberForm = useForm({
+        user_id: '',
+        project_role: 'member',
+    });
+
+    const editForm = useForm({
+        name: project.name,
+        code: project.code,
+        client_name: project.client_name,
+        description: project.description || '',
+        status: project.status,
+    });
+
+    const addMember = (e) => {
+        e.preventDefault();
+        memberForm.post(`/projects/${project.id}/members`, {
+            onSuccess: () => memberForm.reset('user_id'),
+        });
+    };
+
+    const saveProject = (e) => {
+        e.preventDefault();
+        editForm.put(`/projects/${project.id}`);
+    };
+
+    return (
+        <AppLayout
+            title={project.name}
+            subtitle={`${project.client_name} • Code: ${project.code}`}
+            actions={
+                <div className="flex items-center gap-2">
+                    <Link href="/projects" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                        <span>Back</span>
+                    </Link>
+                    {canEditProject && (
+                        <button type="button" onClick={() => setShowDelete(true)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 text-sm font-semibold text-rose-700 hover:bg-rose-100">
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            <span>Delete</span>
+                        </button>
+                    )}
+                </div>
+            }
+        >
+            <Head title={project.name} />
+
+            <div className="grid gap-6 lg:grid-cols-3">
+                {/* Project Metadata */}
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
+                    <div className="mb-4 flex items-center justify-between">
+                        <h2 className="text-base font-bold text-slate-900">Project Details</h2>
+                        <StatusBadge status={project.status} />
+                    </div>
+
+                    {canEditProject ? (
+                        <form onSubmit={saveProject} className="space-y-4">
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <div className="space-y-1">
+                                    <label htmlFor="pe-name" className="block text-xs font-semibold text-slate-600">Project Name</label>
+                                    <input id="pe-name" type="text" required value={editForm.data.name} onChange={(e) => editForm.setData('name', e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                                </div>
+                                <div className="space-y-1">
+                                    <label htmlFor="pe-client" className="block text-xs font-semibold text-slate-600">Client Name</label>
+                                    <input id="pe-client" type="text" required value={editForm.data.client_name} onChange={(e) => editForm.setData('client_name', e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                                </div>
+                            </div>
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <div className="space-y-1">
+                                    <label htmlFor="pe-code" className="block text-xs font-semibold text-slate-600">Project Code</label>
+                                    <input id="pe-code" type="text" required value={editForm.data.code} onChange={(e) => editForm.setData('code', e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm" />
+                                </div>
+                                <div className="space-y-1">
+                                    <label htmlFor="pe-status" className="block text-xs font-semibold text-slate-600">Status</label>
+                                    <select id="pe-status" value={editForm.data.status} onChange={(e) => editForm.setData('status', e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                                        <option value="active">Active</option>
+                                        <option value="on_hold">On Hold</option>
+                                        <option value="archived">Archived</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div className="space-y-1">
+                                <label htmlFor="pe-desc" className="block text-xs font-semibold text-slate-600">Description</label>
+                                <textarea id="pe-desc" rows={2} value={editForm.data.description} onChange={(e) => editForm.setData('description', e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 text-sm" />
+                            </div>
+                            <button type="submit" disabled={editForm.processing} className="min-h-[40px] rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600">
+                                Save Project
+                            </button>
+                        </form>
+                    ) : (
+                        <p className="text-sm text-slate-600">{project.description || 'No description provided.'}</p>
+                    )}
+                </section>
+
+                {/* Assign Project Team Member */}
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                    <h2 className="text-base font-bold text-slate-900">Assign Employee to Project</h2>
+                    <p className="mt-1 text-xs text-slate-500">
+                        Project Managers assigned here can configure website access permissions for websites in this project.
+                    </p>
+                    <form onSubmit={addMember} className="mt-4 space-y-3">
+                        <div className="space-y-1">
+                            <label htmlFor="pm-emp" className="block text-xs font-semibold text-slate-600">Employee *</label>
+                            <select id="pm-emp" required value={memberForm.data.user_id} onChange={(e) => memberForm.setData('user_id', e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                                <option value="">Select employee…</option>
+                                {employees.map((e) => (
+                                    <option key={e.id} value={e.id}>{e.name} ({e.email})</option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="space-y-1">
+                            <label htmlFor="pm-role" className="block text-xs font-semibold text-slate-600">Project Role</label>
+                            <select id="pm-role" value={memberForm.data.project_role} onChange={(e) => memberForm.setData('project_role', e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                                <option value="member">Team Member</option>
+                                {canEditProject && <option value="manager">Project Manager</option>}
+                            </select>
+                        </div>
+                        <button type="submit" disabled={memberForm.processing} className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-semibold text-white hover:bg-sky-700">
+                            <UserPlus className="h-4 w-4" aria-hidden="true" />
+                            <span>Assign to Project</span>
+                        </button>
+                    </form>
+                </section>
+            </div>
+
+            {/* Project Websites */}
+            <section className="space-y-3">
+                <h2 className="text-lg font-bold text-slate-900">Websites in This Project ({project.websites.length})</h2>
+                <ResponsiveTable
+                    caption="Websites linked to this project"
+                    headers={['Website', 'Platform', 'Environment', 'Status', 'Last Connected']}
+                    isEmpty={project.websites.length === 0}
+                    emptyText="No websites are attached to this project yet. Link websites from the Client Websites page."
+                >
+                    {project.websites.map((site) => (
+                        <tr key={site.id}>
+                            <th scope="row" className="px-4 py-3 text-left font-medium">
+                                <Link href={`/websites/${site.id}`} className="font-semibold text-slate-900 hover:text-sky-700">{site.name}</Link>
+                                <div className="text-xs font-normal text-slate-500">{site.url}</div>
+                            </th>
+                            <td data-label="Platform" className="px-4 py-3 text-xs capitalize">{site.platform_type}</td>
+                            <td data-label="Environment" className="px-4 py-3 text-xs capitalize">{site.environment}</td>
+                            <td data-label="Status" className="px-4 py-3"><StatusBadge status={site.connection_status} /></td>
+                            <td data-label="Last Connected" className="px-4 py-3 text-xs text-slate-500">{formatDateTime(site.last_connected_at)}</td>
+                        </tr>
+                    ))}
+                </ResponsiveTable>
+            </section>
+
+            {/* Project Team */}
+            <section className="space-y-3">
+                <h2 className="text-lg font-bold text-slate-900">Project Team ({project.members.length})</h2>
+                <ResponsiveTable
+                    caption="Employees assigned to project"
+                    headers={['Employee', 'Platform Role', 'Project Role', 'Actions']}
+                    isEmpty={project.members.length === 0}
+                    emptyText="No team members assigned yet."
+                >
+                    {project.members.map((m) => (
+                        <tr key={m.id}>
+                            <th scope="row" className="px-4 py-3 text-left font-medium text-slate-900">
+                                <div>{m.name}</div>
+                                <div className="text-xs font-normal text-slate-500">{m.email}</div>
+                            </th>
+                            <td data-label="Platform Role" className="px-4 py-3 text-xs capitalize">{m.role.replace('_', ' ')}</td>
+                            <td data-label="Project Role" className="px-4 py-3">
+                                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${m.project_role === 'manager' ? 'bg-indigo-50 text-indigo-800' : 'bg-slate-100 text-slate-700'}`}>
+                                    {m.project_role === 'manager' ? 'Project Manager' : 'Member'}
+                                </span>
+                            </td>
+                            <td data-label="Actions" className="px-4 py-3">
+                                <button
+                                    type="button"
+                                    onClick={() => router.delete(`/projects/${project.id}/members/${m.id}`)}
+                                    className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                                >
+                                    Remove
+                                </button>
+                            </td>
+                        </tr>
+                    ))}
+                </ResponsiveTable>
+            </section>
+
+            <ModalDialog open={showDelete} onClose={() => setShowDelete(false)} title="Delete Project?" description="Attached websites will remain registered as unassigned websites." maxWidth="max-w-md">
+                <div className="flex justify-end gap-3 pt-2">
+                    <button type="button" autoFocus onClick={() => setShowDelete(false)} className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700">Cancel</button>
+                    <button type="button" onClick={() => router.delete(`/projects/${project.id}`)} className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white">Delete Project</button>
+                </div>
+            </ModalDialog>
+        </AppLayout>
+    );
+}

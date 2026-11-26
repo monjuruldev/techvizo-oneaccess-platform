@@ -1,0 +1,593 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\LoginToken;
+use App\Models\PluginRelease;
+use App\Models\Project;
+use App\Models\RevocationTask;
+use App\Models\SystemSetting;
+use App\Models\User;
+use App\Models\Website;
+use App\Models\WebsitePermission;
+use App\Services\SigningService;
+use App\Services\TotpService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+use ZipArchive;
+
+class OneAccessPlatformTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createUser(string $role, array $overrides = []): User
+    {
+        return User::query()->create(array_merge([
+            'name' => ucfirst($role).' User',
+            'email' => $role.'_'.uniqid().'@techvizo.com',
+            'password' => 'StrongPass123!',
+            'role' => $role,
+            'is_active' => true,
+        ], $overrides));
+    }
+
+    private function createWebsite(array $overrides = []): Website
+    {
+        $signer = app(SigningService::class);
+
+        return Website::query()->create(array_merge([
+            'name' => 'Client WP '.uniqid(),
+            'url' => 'https://client-'.uniqid().'.example.com',
+            'platform_type' => 'wordpress',
+            'environment' => 'production',
+            'site_key' => $signer->generateSiteKey(),
+            'site_secret' => $signer->generateSiteSecret(),
+            'connection_status' => Website::STATUS_CONNECTED,
+            'is_active' => true,
+            'is_https' => true,
+        ], $overrides));
+    }
+
+    public function test_developer_only_sees_assigned_websites_and_can_one_click_login(): void
+    {
+        $admin = $this->createUser(User::ROLE_ADMIN);
+        $dev = $this->createUser(User::ROLE_DEVELOPER);
+        $assignedSite = $this->createWebsite(['name' => 'Assigned Store']);
+        $unassignedSite = $this->createWebsite(['name' => 'Secret Client Site']);
+
+        WebsitePermission::query()->create([
+            'website_id' => $assignedSite->id,
+            'user_id' => $dev->id,
+            'wp_role' => 'shop_manager',
+            'is_active' => true,
+            'granted_by' => $admin->id,
+        ]);
+
+        // Dashboard only shows assigned website
+        $resp = $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/dashboard');
+
+        $resp->assertOk();
+        $resp->assertSee('Assigned Store');
+        $resp->assertDontSee('Secret Client Site');
+
+        // Authorized one-click login succeeds with POST handoff & no-store headers
+        $loginResp = $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$assignedSite->id}/login");
+
+        $loginResp->assertOk();
+        $loginResp->assertHeader('Referrer-Policy', 'no-referrer');
+        $loginResp->assertSee('oneaccess_token');
+        $loginResp->assertSee('shop_manager');
+
+        $this->assertDatabaseHas('login_tokens', [
+            'user_id' => $dev->id,
+            'website_id' => $assignedSite->id,
+            'wp_role' => 'shop_manager',
+            'status' => LoginToken::STATUS_ISSUED,
+        ]);
+
+        // Unauthorized website login is blocked and logged
+        $blockedResp = $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$unassignedSite->id}/login");
+
+        $blockedResp->assertRedirect();
+        $blockedResp->assertSessionHas('error');
+        $this->assertDatabaseHas('activity_logs', [
+            'actor_id' => $dev->id,
+            'website_id' => $unassignedSite->id,
+            'event' => 'sso.login.unauthorized',
+            'status' => 'failure',
+        ]);
+
+        // Developer blocked from admin sections
+        $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true])->get('/employees')->assertForbidden();
+        $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true])->get('/settings')->assertForbidden();
+        $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true])->get('/security-audit')->assertForbidden();
+    }
+
+    public function test_website_registration_pairing_and_signed_login_confirmation(): void
+    {
+        $admin = $this->createUser(User::ROLE_SUPER_ADMIN);
+        $dev = $this->createUser(User::ROLE_DEVELOPER);
+
+        $createResp = $this->actingAs($admin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/websites', [
+                'name' => 'Acme WooCommerce',
+                'url' => 'https://acme-shop.example.com/',
+                'platform_type' => 'woocommerce',
+                'environment' => 'production',
+            ]);
+
+        $createResp->assertRedirect();
+        $creds = session('credentials');
+        $this->assertNotEmpty($creds['site_key']);
+        $this->assertNotEmpty($creds['pairing_token']);
+
+        // WordPress plugin pairs once using one-time pairing token
+        $pairResp = $this->postJson('/api/v1/plugin/pair', [
+            'site_key' => $creds['site_key'],
+            'pairing_token' => $creds['pairing_token'],
+            'site_url' => 'https://acme-shop.example.com',
+            'wp_version' => '6.7.1',
+            'plugin_version' => '1.0.0',
+            'php_version' => '8.3.0',
+            'is_https' => true,
+        ]);
+
+        $pairResp->assertOk();
+        $pairResp->assertJsonPath('status', 'connected');
+
+        // Reusing the same pairing token is rejected
+        $pairReplay = $this->postJson('/api/v1/plugin/pair', [
+            'site_key' => $creds['site_key'],
+            'pairing_token' => $creds['pairing_token'],
+            'site_url' => 'https://acme-shop.example.com',
+        ]);
+        $pairReplay->assertStatus(401);
+
+        $website = Website::query()->where('site_key', $creds['site_key'])->firstOrFail();
+        $this->assertSame(Website::STATUS_CONNECTED, $website->connection_status);
+
+        // Grant dev access and issue login token
+        WebsitePermission::query()->create([
+            'website_id' => $website->id,
+            'user_id' => $dev->id,
+            'wp_role' => 'administrator',
+            'is_active' => true,
+            'granted_by' => $admin->id,
+        ]);
+
+        $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$website->id}/login")
+            ->assertOk();
+
+        $tokenRecord = LoginToken::query()->where('website_id', $website->id)->firstOrFail();
+
+        // WordPress plugin sends signed confirmation callback
+        $signer = app(SigningService::class);
+        $body = json_encode([
+            'jti' => $tokenRecord->jti,
+            'outcome' => 'consumed',
+            'wp_user_id' => 42,
+        ]);
+        $headers = $signer->buildRequestHeaders($website->site_key, $website->site_secret, 'POST', '/api/v1/plugin/confirm-login', $body);
+
+        $confirmResp = $this->call(
+            'POST',
+            '/api/v1/plugin/confirm-login',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars(array_merge($headers, [
+                'Content-Type' => 'application/json',
+                'Accept' => 'application/json',
+            ])),
+            $body
+        );
+
+        $confirmResp->assertOk();
+        $this->assertSame(LoginToken::STATUS_CONSUMED, $tokenRecord->fresh()->status);
+    }
+
+    public function test_employee_offboarding_revokes_permissions_tokens_and_remote_wp_sessions(): void
+    {
+        $admin = $this->createUser(User::ROLE_ADMIN);
+        $dev = $this->createUser(User::ROLE_DEVELOPER);
+        $onlineSite = $this->createWebsite(['url' => 'https://online.example.com']);
+        $offlineSite = $this->createWebsite(['url' => 'https://offline.example.com']);
+
+        WebsitePermission::query()->create([
+            'website_id' => $onlineSite->id,
+            'user_id' => $dev->id,
+            'wp_role' => 'administrator',
+            'is_active' => true,
+            'granted_by' => $admin->id,
+        ]);
+        WebsitePermission::query()->create([
+            'website_id' => $offlineSite->id,
+            'user_id' => $dev->id,
+            'wp_role' => 'editor',
+            'is_active' => true,
+            'granted_by' => $admin->id,
+        ]);
+
+        // Create an outstanding unused login token
+        $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$onlineSite->id}/login")
+            ->assertOk();
+
+        Http::fake([
+            'https://online.example.com/wp-json/oneaccess/v1/revoke' => Http::response(['status' => 'revoked', 'sessions_destroyed' => 2], 200),
+            'https://offline.example.com/wp-json/oneaccess/v1/revoke' => Http::response(['message' => 'Gateway timeout'], 504),
+        ]);
+
+        $resp = $this->actingAs($admin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/employees/{$dev->id}/deactivate", ['reason' => 'employee_offboarded']);
+
+        $resp->assertRedirect();
+
+        $this->assertFalse($dev->fresh()->is_active);
+        $this->assertSame(0, WebsitePermission::query()->where('user_id', $dev->id)->where('is_active', true)->count());
+        $this->assertSame(0, LoginToken::query()->where('user_id', $dev->id)->where('status', LoginToken::STATUS_ISSUED)->count());
+
+        $this->assertDatabaseHas('revocation_tasks', [
+            'user_id' => $dev->id,
+            'website_id' => $onlineSite->id,
+            'status' => RevocationTask::STATUS_COMPLETED,
+        ]);
+        $this->assertDatabaseHas('revocation_tasks', [
+            'user_id' => $dev->id,
+            'website_id' => $offlineSite->id,
+            'status' => RevocationTask::STATUS_PENDING,
+        ]);
+    }
+
+    public function test_project_manager_scope_and_two_factor_challenge(): void
+    {
+        $admin = $this->createUser(User::ROLE_SUPER_ADMIN);
+        $pm = $this->createUser(User::ROLE_PROJECT_MANAGER);
+        $dev = $this->createUser(User::ROLE_DEVELOPER);
+
+        $managedProject = Project::query()->create([
+            'name' => 'Managed Client',
+            'code' => 'MGD-1',
+            'client_name' => 'Managed Co',
+            'status' => 'active',
+        ]);
+        $otherProject = Project::query()->create([
+            'name' => 'Other Client',
+            'code' => 'OTH-2',
+            'client_name' => 'Other Co',
+            'status' => 'active',
+        ]);
+
+        $managedProject->users()->attach($pm->id, ['role' => 'manager']);
+
+        $managedSite = $this->createWebsite(['project_id' => $managedProject->id]);
+        $otherSite = $this->createWebsite(['project_id' => $otherProject->id]);
+
+        // PM can assign dev to managed project website
+        $this->actingAs($pm)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/permissions', [
+                'user_id' => $dev->id,
+                'website_ids' => [$managedSite->id],
+                'wp_role' => 'editor',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('website_permissions', [
+            'user_id' => $dev->id,
+            'website_id' => $managedSite->id,
+            'wp_role' => 'editor',
+            'is_active' => true,
+        ]);
+
+        // PM blocked from assigning unmanaged project website
+        $this->actingAs($pm)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/permissions', [
+                'user_id' => $dev->id,
+                'website_ids' => [$otherSite->id],
+                'wp_role' => 'editor',
+            ])
+            ->assertForbidden();
+
+        // Log out PM before testing Admin 2FA login challenge
+        $this->post('/logout')->assertRedirect('/login');
+
+        // 2FA login challenge blocks dashboard until verified
+        $totp = app(TotpService::class);
+        $secret = $totp->generateSecret();
+        $admin->forceFill([
+            'two_factor_secret' => $secret,
+            'two_factor_confirmed_at' => now(),
+        ])->save();
+
+        $loginResp = $this->post('/login', [
+            'email' => $admin->email,
+            'password' => 'StrongPass123!',
+        ]);
+        $loginResp->assertRedirect('/two-factor-challenge');
+
+        // Cannot bypass challenge to dashboard
+        $this->get('/dashboard')->assertRedirect('/two-factor-challenge');
+
+        // Valid TOTP code completes authentication
+        $code = $totp->generateCodeAtStep($secret, (int) floor(time() / 30));
+        $this->post('/two-factor-challenge', ['code' => $code])->assertRedirect('/dashboard');
+        $this->get('/dashboard')->assertOk();
+    }
+
+    public function test_activity_logs_csv_export_and_installer_lock_guard(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN);
+
+        $csvResp = $this->actingAs($superAdmin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/activity-logs/export');
+
+        $csvResp->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $csvResp->headers->get('Content-Type'));
+
+        // Verify installer step 1 loads when unlocked, and returns 404 when locked
+        $lockFile = config('oneaccess.installer_lock_path');
+        $hadLock = is_file($lockFile);
+        if ($hadLock) {
+            unlink($lockFile);
+        }
+
+        $this->get('/install')->assertOk()->assertSee('Server & Directory Requirements');
+
+        file_put_contents($lockFile, json_encode(['installed_at' => now()->toIso8601String()]));
+        $this->get('/install')->assertNotFound();
+
+        if (! $hadLock && is_file($lockFile)) {
+            unlink($lockFile);
+        }
+    }
+
+    public function test_laravel_signing_matches_wordpress_plugin_crypto_implementation(): void
+    {
+        $signer = app(SigningService::class);
+        $secret = $signer->generateSiteSecret();
+        $siteKey = $signer->generateSiteKey();
+
+        $payload = [
+            'ver' => 1,
+            'iss' => 'https://oneaccess.example.com',
+            'site_key' => $siteKey,
+            'jti' => $signer->generateJti(),
+            'iat' => time(),
+            'exp' => time() + 60,
+            'employee_id' => 12,
+            'employee_email' => 'dev@techvizo.com',
+            'employee_name' => 'Dev User',
+            'wp_role' => 'administrator',
+            'redirect_to' => '/wp-admin/',
+        ];
+
+        $signedToken = $signer->signLoginPayload($payload, $secret);
+
+        // Load WP plugin's OneAccess_Crypto class in isolation (with ABSPATH stubbed)
+        if (! defined('ABSPATH')) {
+            define('ABSPATH', '/tmp/');
+        }
+        require_once base_path('../wp-plugin/techvizo-rmb-connect/includes/class-oneaccess-crypto.php');
+
+        $wpDecoded = \OneAccess_Crypto::verify_sso_token($signedToken, $siteKey, $secret, 30);
+        $this->assertIsArray($wpDecoded);
+        $this->assertSame('dev@techvizo.com', $wpDecoded['employee_email']);
+        $this->assertSame('administrator', $wpDecoded['wp_role']);
+
+        // Also confirm REST HMAC canonical signature matches byte-for-byte
+        $body = '{"site_key":"'.$siteKey.'"}';
+        $laravelSig = $signer->computeRequestSignature($secret, 'POST', '/wp-json/oneaccess/v1/verify', '1760000000', 'nonce123', $body);
+        $wpSig = \OneAccess_Crypto::compute_request_signature($secret, 'POST', '/wp-json/oneaccess/v1/verify', '1760000000', 'nonce123', $body);
+        $this->assertSame($laravelSig, $wpSig);
+    }
+
+    public function test_auto_connect_syncs_plugins_themes_inventory_and_enforces_lock(): void
+    {
+        $dev = $this->createUser(User::ROLE_DEVELOPER);
+        $admin = $this->createUser(User::ROLE_SUPER_ADMIN);
+        SystemSetting::setValue('site_registration_key', 'oa_reg_test_secret_key', 'integration', true);
+
+        // Developer credentials cannot auto-connect a website
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'admin_email' => $dev->email,
+            'admin_password' => 'StrongPass123!',
+            'site_name' => 'Dev Blocked Site',
+            'site_url' => 'https://blocked.example.com',
+        ])->assertStatus(403);
+
+        // Valid Registration Key auto-registers site + syncs plugins, themes & core update
+        $connectResp = $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => 'oa_reg_test_secret_key',
+            'site_name' => 'Client Shop Live',
+            'site_url' => 'https://shop-live.example.com',
+            'platform_type' => 'woocommerce',
+            'wp_version' => '6.6.2',
+            'wp_new_version' => '6.7.1',
+            'plugin_version' => '1.0.0',
+            'php_version' => '8.3.0',
+            'is_https' => true,
+            'installed_plugins' => [
+                ['slug' => 'woocommerce/woocommerce.php', 'name' => 'WooCommerce', 'version' => '9.1.0', 'new_version' => '9.3.0', 'update_available' => true, 'is_active' => true, 'author' => 'Automattic'],
+                ['slug' => 'techvizo-rmb-connect/techvizo-rmb-connect.php', 'name' => 'Techvizo/RMB Connect', 'version' => '1.0.0', 'new_version' => null, 'update_available' => false, 'is_active' => true, 'author' => 'Techvizo/RMB'],
+            ],
+            'installed_themes' => [
+                ['slug' => 'storefront', 'name' => 'Storefront', 'version' => '4.5.0', 'new_version' => '4.6.0', 'update_available' => true, 'is_active' => true, 'author' => 'Automattic'],
+            ],
+        ]);
+
+        $connectResp->assertOk();
+        $connectResp->assertJsonPath('status', 'connected');
+
+        $site = Website::query()->where('url', 'https://shop-live.example.com')->firstOrFail();
+        $this->assertSame(Website::STATUS_CONNECTED, $site->connection_status);
+        $this->assertCount(2, $site->installed_plugins);
+        $this->assertCount(1, $site->installed_themes);
+        $this->assertSame(1, $site->plugins_updates_count);
+        $this->assertSame(1, $site->themes_updates_count);
+        $this->assertSame(3, $site->totalUpdatesCount()); // 1 plugin + 1 theme + 1 WP core
+
+        // Reconnect attempt while connected is blocked (409 Conflict)
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => 'oa_reg_test_secret_key',
+            'site_name' => 'Client Shop Live',
+            'site_url' => 'https://shop-live.example.com',
+        ])->assertStatus(409);
+
+        // Once Admin disconnects, reconnecting works again
+        Http::fake(['*' => Http::response(['status' => 'disconnected'], 200)]);
+        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$site->id}/disconnect")->assertRedirect();
+
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'admin_email' => $admin->email,
+            'admin_password' => 'StrongPass123!',
+            'site_name' => 'Client Shop Live',
+            'site_url' => 'https://shop-live.example.com',
+        ])->assertOk();
+    }
+
+    public function test_plugin_update_release_publish_and_signed_download(): void
+    {
+        $tmpActivePath = sys_get_temp_dir().'/oneaccess_test_active_'.uniqid().'.zip';
+        config(['oneaccess.plugin_zip_path' => $tmpActivePath]);
+
+        $admin = $this->createUser(User::ROLE_SUPER_ADMIN);
+        $site = $this->createWebsite(['plugin_version' => '1.0.0']);
+
+        // Build a valid test ZIP archive containing the required entrypoint
+        $tmpZip = sys_get_temp_dir().'/oneaccess_test_release_'.uniqid().'.zip';
+        $zip = new ZipArchive();
+        $zip->open($tmpZip, ZipArchive::CREATE);
+        $zip->addFromString('techvizo-rmb-connect/techvizo-rmb-connect.php', "<?php\n/* Version: 1.2.0 */\n");
+        $zip->close();
+
+        $upload = new UploadedFile($tmpZip, 'techvizo-rmb-connect.zip', 'application/zip', null, true);
+
+        $publishResp = $this->actingAs($admin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/integrations/releases', [
+                'version' => '1.2.0',
+                'plugin_zip' => $upload,
+                'requires_wp' => '6.0',
+                'tested_up_to' => '6.7',
+                'requires_php' => '7.4',
+                'changelog' => '- Added inventory sync and connection lock',
+                'activate_now' => true,
+            ]);
+
+        $publishResp->assertRedirect();
+        $release = PluginRelease::query()->where('version', '1.2.0')->firstOrFail();
+        $this->assertTrue($release->is_active);
+
+        // Signed WordPress update check receives new version & signed download URL
+        $signer = app(SigningService::class);
+        $body = json_encode(['current_version' => '1.0.0', 'wp_version' => '6.7', 'php_version' => '8.3']);
+        $headers = $signer->buildRequestHeaders($site->site_key, $site->site_secret, 'POST', '/api/v1/plugin/update/check', $body);
+
+        $checkResp = $this->call(
+            'POST',
+            '/api/v1/plugin/update/check',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars(array_merge($headers, ['Content-Type' => 'application/json', 'Accept' => 'application/json'])),
+            $body
+        );
+
+        $checkResp->assertOk();
+        $checkResp->assertJsonPath('update_available', true);
+        $checkResp->assertJsonPath('version', '1.2.0');
+        $downloadUrl = $checkResp->json('download_url');
+        $this->assertNotEmpty($downloadUrl);
+
+        // Valid signed download succeeds and increments download_count
+        $parsed = parse_url($downloadUrl);
+        $dlResp = $this->get($parsed['path'].'?'.$parsed['query']);
+        $dlResp->assertOk();
+        $this->assertSame(1, $release->fresh()->download_count);
+
+        // Tampered signature is rejected (403)
+        $this->get($parsed['path'].'?'.$parsed['query'].'x')->assertStatus(403);
+
+        // Cleanup temporary test zip files
+        @unlink($tmpZip);
+        @unlink($tmpActivePath);
+        @unlink($release->absoluteFilePath());
+    }
+
+    public function test_github_platform_update_check_and_webhook_signature_validation(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN);
+        $dev = $this->createUser(User::ROLE_DEVELOPER);
+
+        // Non-SuperAdmin cannot modify GitHub update settings
+        $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/settings/github', [
+                'github_repo' => 'monjuruldev/techvizo-oneaccess-platform',
+                'github_branch' => 'main',
+                'github_auto_deploy_webhook' => true,
+            ])->assertForbidden();
+
+        // SuperAdmin configures private GitHub repository & encrypted PAT
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/settings/github', [
+                'github_repo' => 'monjuruldev/techvizo-oneaccess-platform',
+                'github_branch' => 'main',
+                'github_token' => 'github_pat_test_secret_token',
+                'github_auto_deploy_webhook' => true,
+            ])->assertRedirect();
+
+        Http::fake([
+            'https://api.github.com/repos/monjuruldev/techvizo-oneaccess-platform/commits*' => Http::response([
+                [
+                    'sha' => 'abcdef1234567890abcdef1234567890abcdef12',
+                    'commit' => [
+                        'message' => 'Release v1.1.0 with GitHub updater',
+                        'author' => ['name' => 'Techvizo', 'date' => '2026-11-26T12:00:00Z'],
+                        'committer' => ['date' => '2026-11-26T12:00:00Z'],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/settings/github/check')
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame('abcdef1234567890abcdef1234567890abcdef12', SystemSetting::getValue('github_latest_sha'));
+
+        // Webhook rejects invalid HMAC signature
+        SystemSetting::setValue('github_webhook_secret', 'test_wh_secret_123', 'github', true);
+        $payload = json_encode(['zen' => 'Keep it logically awesome.']);
+        $this->call('POST', '/api/v1/system/github-webhook', [], [], [], $this->transformHeadersToServerVars([
+            'Content-Type' => 'application/json',
+            'X-GitHub-Event' => 'ping',
+            'X-Hub-Signature-256' => 'sha256=invalidsignature',
+        ]), $payload)->assertStatus(401);
+
+        // Webhook accepts valid signed ping
+        $validSig = 'sha256='.hash_hmac('sha256', $payload, 'test_wh_secret_123');
+        $this->call('POST', '/api/v1/system/github-webhook', [], [], [], $this->transformHeadersToServerVars([
+            'Content-Type' => 'application/json',
+            'X-GitHub-Event' => 'ping',
+            'X-Hub-Signature-256' => $validSig,
+        ]), $payload)->assertOk()->assertJsonPath('status', 'pong');
+    }
+}

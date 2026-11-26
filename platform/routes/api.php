@@ -1,0 +1,18 @@
+<?php
+
+use App\Http\Controllers\Api\GitHubWebhookController;
+use App\Http\Controllers\Api\PluginCallbackController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1/plugin')->middleware('throttle:plugin-api')->group(function (): void {
+    Route::post('/pair', [PluginCallbackController::class, 'pair'])->name('api.plugin.pair');
+    Route::post('/auto-connect', [PluginCallbackController::class, 'autoConnect'])->name('api.plugin.auto-connect');
+    Route::post('/confirm-login', [PluginCallbackController::class, 'confirmLogin'])->name('api.plugin.confirm-login');
+    Route::post('/heartbeat', [PluginCallbackController::class, 'heartbeat'])->name('api.plugin.heartbeat');
+    Route::post('/update/check', [PluginCallbackController::class, 'checkUpdate'])->name('api.plugin.update.check');
+    Route::get('/update/download/{release}', [PluginCallbackController::class, 'downloadUpdate'])->name('api.plugin.update.download');
+});
+
+Route::post('/v1/system/github-webhook', [GitHubWebhookController::class, 'handle'])
+    ->middleware('throttle:plugin-api')
+    ->name('api.system.github-webhook');

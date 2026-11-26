@@ -1,0 +1,298 @@
+<?php
+
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+class OneAccess_Updater {
+
+    const CACHE_KEY = 'oneaccess_connect_update_cache';
+    const CACHE_TTL = 21600; // 6 hours
+
+    public function register() {
+        add_filter( 'pre_set_site_transient_update_plugins', array( $this, 'inject_update' ) );
+        add_filter( 'plugins_api', array( $this, 'plugin_info' ), 20, 3 );
+        add_filter( 'upgrader_source_selection', array( $this, 'normalize_source_dir' ), 10, 4 );
+        add_action( 'upgrader_process_complete', array( $this, 'after_upgrade' ), 10, 2 );
+    }
+
+    /**
+     * Poll the central OneAccess platform for the latest signed release metadata.
+     *
+     * @param bool $force Bypass transient cache.
+     * @return array|WP_Error
+     */
+    public static function check_now( $force = false ) {
+        if ( ! $force ) {
+            $cached = get_transient( self::CACHE_KEY );
+            if ( is_array( $cached ) ) {
+                return $cached;
+            }
+        }
+
+        $settings = OneAccess_Storage::get_settings();
+        $secret   = OneAccess_Storage::get_site_secret();
+
+        if ( empty( $settings['connected'] ) || empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || empty( $secret ) ) {
+            return new WP_Error( 'not_connected', 'Connect this website to OneAccess first to check for plugin updates.' );
+        }
+
+        global $wp_version;
+        $path     = '/api/v1/plugin/update/check';
+        $endpoint = rtrim( $settings['platform_url'], '/' ) . $path;
+        $raw_body = wp_json_encode(
+            array(
+                'current_version' => ONEACCESS_CONNECT_VERSION,
+                'wp_version'      => $wp_version,
+                'php_version'     => PHP_VERSION,
+            )
+        );
+
+        $headers = OneAccess_Crypto::build_request_headers(
+            $settings['site_key'],
+            $secret,
+            'POST',
+            $path,
+            $raw_body
+        );
+
+        $response = wp_remote_post(
+            $endpoint,
+            array(
+                'timeout'   => 12,
+                'sslverify' => ! empty( $settings['require_https'] ),
+                'headers'   => $headers,
+                'body'      => $raw_body,
+            )
+        );
+
+        if ( is_wp_error( $response ) ) {
+            OneAccess_Storage::log_event( 'plugin.update_check_failed', 'failure', 'Update check failed: ' . $response->get_error_message() );
+            return $response;
+        }
+
+        $status_code = wp_remote_retrieve_response_code( $response );
+        $data        = json_decode( wp_remote_retrieve_body( $response ), true );
+
+        if ( $status_code !== 200 || ! is_array( $data ) || empty( $data['version'] ) ) {
+            $msg = is_array( $data ) && ! empty( $data['message'] ) ? $data['message'] : 'Update server returned HTTP ' . $status_code;
+            OneAccess_Storage::log_event( 'plugin.update_check_failed', 'failure', $msg );
+            return new WP_Error( 'update_check_failed', $msg );
+        }
+
+        $data['checked_at'] = gmdate( 'c' );
+        set_transient( self::CACHE_KEY, $data, self::CACHE_TTL );
+
+        $settings['last_update_check_at'] = $data['checked_at'];
+        OneAccess_Storage::save_settings( $settings );
+
+        if ( $force ) {
+            OneAccess_Storage::log_event(
+                'plugin.update_checked',
+                'success',
+                ! empty( $data['update_available'] )
+                    ? 'Update available: v' . $data['version'] . ' (installed v' . ONEACCESS_CONNECT_VERSION . ').'
+                    : 'Plugin is up to date (v' . ONEACCESS_CONNECT_VERSION . ').'
+            );
+        }
+
+        return $data;
+    }
+
+    /**
+     * Inject update info into WordPress native plugin updater transient.
+     */
+    public function inject_update( $transient ) {
+        if ( ! is_object( $transient ) || empty( $transient->checked ) ) {
+            return $transient;
+        }
+
+        $remote = self::check_now( false );
+        if ( is_wp_error( $remote ) || ! is_array( $remote ) ) {
+            return $transient;
+        }
+
+        $plugin_file = ONEACCESS_CONNECT_BASENAME;
+        $item        = (object) array(
+            'id'           => 'oneaccess/techvizo-rmb-connect',
+            'slug'         => 'techvizo-rmb-connect',
+            'plugin'       => $plugin_file,
+            'new_version'  => (string) $remote['version'],
+            'url'          => (string) ( OneAccess_Storage::get_settings()['platform_url'] ?? '' ),
+            'package'      => (string) ( $remote['download_url'] ?? '' ),
+            'requires'     => (string) ( $remote['requires'] ?? '6.0' ),
+            'tested'       => (string) ( $remote['tested'] ?? '6.7' ),
+            'requires_php' => (string) ( $remote['requires_php'] ?? '7.4' ),
+        );
+
+        if ( ! empty( $remote['update_available'] ) && version_compare( ONEACCESS_CONNECT_VERSION, $remote['version'], '<' ) ) {
+            $transient->response[ $plugin_file ] = $item;
+            unset( $transient->no_update[ $plugin_file ] );
+        } else {
+            $transient->no_update[ $plugin_file ] = $item;
+            unset( $transient->response[ $plugin_file ] );
+        }
+
+        return $transient;
+    }
+
+    /**
+     * Populate the native WordPress "View version details" modal.
+     */
+    public function plugin_info( $result, $action, $args ) {
+        if ( $action !== 'plugin_information' || empty( $args->slug ) || $args->slug !== 'techvizo-rmb-connect' ) {
+            return $result;
+        }
+
+        $remote = self::check_now( false );
+        if ( is_wp_error( $remote ) || ! is_array( $remote ) ) {
+            return $result;
+        }
+
+        $changelog_html = nl2br( esc_html( (string) ( $remote['changelog'] ?? 'See OneAccess Integration Settings for release notes.' ) ) );
+
+        return (object) array(
+            'name'          => 'Techvizo/RMB Connect (OneAccess)',
+            'slug'          => 'techvizo-rmb-connect',
+            'version'       => (string) $remote['version'],
+            'author'        => 'Techvizo/RMB',
+            'requires'      => (string) ( $remote['requires'] ?? '6.0' ),
+            'tested'        => (string) ( $remote['tested'] ?? '6.7' ),
+            'requires_php'  => (string) ( $remote['requires_php'] ?? '7.4' ),
+            'last_updated'  => (string) ( $remote['last_updated'] ?? '' ),
+            'download_link' => (string) ( $remote['download_url'] ?? '' ),
+            'sections'      => array(
+                'description' => 'Official WordPress & WooCommerce connector plugin for the Techvizo/RMB OneAccess centralised access platform.',
+                'changelog'   => '<h4>Version ' . esc_html( (string) $remote['version'] ) . '</h4><p>' . $changelog_html . '</p>',
+            ),
+        );
+    }
+
+    /**
+     * Ensure extracted upgrade folder is named techvizo-rmb-connect so WordPress replaces the plugin cleanly.
+     */
+    public function normalize_source_dir( $source, $remote_source, $upgrader, $hook_extra = array() ) {
+        if ( empty( $hook_extra['plugin'] ) || $hook_extra['plugin'] !== ONEACCESS_CONNECT_BASENAME ) {
+            return $source;
+        }
+
+        $desired = trailingslashit( $remote_source ) . 'techvizo-rmb-connect/';
+        if ( trailingslashit( $source ) === $desired ) {
+            return $source;
+        }
+
+        global $wp_filesystem;
+        if ( $wp_filesystem && $wp_filesystem->move( $source, $desired, true ) ) {
+            return $desired;
+        }
+
+        return $source;
+    }
+
+    /**
+     * After upgrading, clear cached update info and notify OneAccess with the new version.
+     */
+    public function after_upgrade( $upgrader, $options ) {
+        if ( empty( $options['action'] ) || $options['action'] !== 'update' || empty( $options['type'] ) || $options['type'] !== 'plugin' ) {
+            return;
+        }
+
+        $plugins = isset( $options['plugins'] ) && is_array( $options['plugins'] ) ? $options['plugins'] : array();
+        if ( ! in_array( ONEACCESS_CONNECT_BASENAME, $plugins, true ) ) {
+            return;
+        }
+
+        delete_transient( self::CACHE_KEY );
+        OneAccess_Storage::log_event( 'plugin.upgraded', 'success', 'Upgraded Techvizo/RMB Connect plugin via OneAccess updater.' );
+        self::send_heartbeat();
+    }
+
+    /**
+     * Send a live signed heartbeat to OneAccess and return latency + result.
+     *
+     * @return array{ok: bool, latency_ms: int, message: string}
+     */
+    public static function send_heartbeat() {
+        $settings = OneAccess_Storage::get_settings();
+        $secret   = OneAccess_Storage::get_site_secret();
+
+        if ( empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || empty( $secret ) ) {
+            return array(
+                'ok'         => false,
+                'latency_ms' => 0,
+                'message'    => 'Missing Platform URL, Site Key, or Site Secret.',
+            );
+        }
+
+        global $wp_version;
+        $path      = '/api/v1/plugin/heartbeat';
+        $endpoint  = rtrim( $settings['platform_url'], '/' ) . $path;
+        $inventory = OneAccess_REST::collect_inventory( true );
+        $raw_body  = wp_json_encode(
+            array(
+                'wp_version'        => $wp_version,
+                'wp_new_version'    => $inventory['wp_new_version'],
+                'plugin_version'    => ONEACCESS_CONNECT_VERSION,
+                'php_version'       => PHP_VERSION,
+                'is_https'          => is_ssl(),
+                'installed_plugins' => $inventory['installed_plugins'],
+                'installed_themes'  => $inventory['installed_themes'],
+            )
+        );
+
+        $headers = OneAccess_Crypto::build_request_headers(
+            $settings['site_key'],
+            $secret,
+            'POST',
+            $path,
+            $raw_body
+        );
+
+        $start    = microtime( true );
+        $response = wp_remote_post(
+            $endpoint,
+            array(
+                'timeout'   => 12,
+                'sslverify' => ! empty( $settings['require_https'] ),
+                'headers'   => $headers,
+                'body'      => $raw_body,
+            )
+        );
+        $latency_ms = (int) round( ( microtime( true ) - $start ) * 1000 );
+
+        if ( is_wp_error( $response ) ) {
+            OneAccess_Storage::log_event( 'site.heartbeat_failed', 'failure', 'Heartbeat error: ' . $response->get_error_message() );
+            return array(
+                'ok'         => false,
+                'latency_ms' => $latency_ms,
+                'message'    => $response->get_error_message(),
+            );
+        }
+
+        $code = wp_remote_retrieve_response_code( $response );
+        if ( $code === 200 ) {
+            $settings['connected']                 = true;
+            $settings['last_heartbeat_at']         = gmdate( 'c' );
+            $settings['last_heartbeat_latency_ms'] = $latency_ms;
+            OneAccess_Storage::save_settings( $settings );
+
+            OneAccess_Storage::log_event( 'site.heartbeat_ok', 'success', 'Verified signed connection heartbeat with OneAccess (' . $latency_ms . 'ms).' );
+
+            return array(
+                'ok'         => true,
+                'latency_ms' => $latency_ms,
+                'message'    => 'Connection verified with OneAccess (' . $latency_ms . 'ms).',
+            );
+        }
+
+        $body = json_decode( wp_remote_retrieve_body( $response ), true );
+        $err  = is_array( $body ) && ! empty( $body['message'] ) ? $body['message'] : 'HTTP ' . $code;
+        OneAccess_Storage::log_event( 'site.heartbeat_failed', 'failure', 'Heartbeat rejected: ' . $err );
+
+        return array(
+            'ok'         => false,
+            'latency_ms' => $latency_ms,
+            'message'    => $err,
+        );
+    }
+}

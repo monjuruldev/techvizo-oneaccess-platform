@@ -1,0 +1,428 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\ActivityLog;
+use App\Models\Project;
+use App\Models\SystemSetting;
+use App\Models\User;
+use App\Models\Website;
+use App\Services\AuditLogger;
+use App\Services\SigningService;
+use App\Services\WordPressConnectorService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class WebsiteController extends Controller
+{
+    public function __construct(
+        private readonly SigningService $signer,
+        private readonly WordPressConnectorService $connector,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    public function index(Request $request): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $search = trim((string) $request->query('search', ''));
+        $status = (string) $request->query('status', '');
+        $platform = (string) $request->query('platform', '');
+        $projectId = (string) $request->query('project_id', '');
+
+        $query = $user->viewableWebsitesQuery()
+            ->with(['project:id,name,code,client_name'])
+            ->withCount(['activePermissions as assigned_employees_count']);
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search): void {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('url', 'like', "%{$search}%")
+                    ->orWhere('site_key', 'like', "%{$search}%");
+            });
+        }
+
+        if ($status !== '') {
+            $query->where('connection_status', $status);
+        }
+
+        if ($platform !== '') {
+            $query->where('platform_type', $platform);
+        }
+
+        if ($projectId !== '') {
+            $query->where('project_id', (int) $projectId);
+        }
+
+        $permissionsMap = $user->activeWebsitePermissions()->get()->keyBy('website_id');
+
+        $websites = $query->orderByDesc('created_at')->paginate(20)->withQueryString()
+            ->through(function (Website $site) use ($user, $permissionsMap): array {
+                $perm = $permissionsMap->get($site->id);
+
+                return [
+                    'id' => $site->id,
+                    'name' => $site->name,
+                    'url' => $site->url,
+                    'admin_path' => $site->admin_path,
+                    'platform_type' => $site->platform_type,
+                    'environment' => $site->environment,
+                    'site_key' => $site->site_key,
+                    'connection_status' => $site->connection_status,
+                    'is_active' => $site->is_active,
+                    'is_https' => $site->is_https,
+                    'wp_version' => $site->wp_version,
+                    'wp_new_version' => $site->wp_new_version,
+                    'plugin_version' => $site->plugin_version,
+                    'php_version' => $site->php_version,
+                    'plugins_count' => is_array($site->installed_plugins) ? count($site->installed_plugins) : 0,
+                    'themes_count' => is_array($site->installed_themes) ? count($site->installed_themes) : 0,
+                    'plugins_updates_count' => (int) $site->plugins_updates_count,
+                    'themes_updates_count' => (int) $site->themes_updates_count,
+                    'total_updates_count' => $site->totalUpdatesCount(),
+                    'last_connected_at' => $site->last_connected_at?->toIso8601String(),
+                    'last_health_check_at' => $site->last_health_check_at?->toIso8601String(),
+                    'last_health_latency_ms' => $site->last_health_latency_ms,
+                    'last_error' => $site->last_error,
+                    'assigned_employees_count' => $site->assigned_employees_count,
+                    'project' => $site->project?->only(['id', 'name', 'code', 'client_name']),
+                    'wp_role' => $perm?->wp_role ?? ($user->isAdmin() ? 'administrator' : null),
+                    'can_login' => $user->permittedWpRoleFor($site) !== null,
+                    'can_manage' => $user->canManageWebsite($site),
+                ];
+            });
+
+        $projects = Project::query()
+            ->when(! $user->isAdmin(), fn ($q) => $q->whereIn('id', $user->projects()->pluck('projects.id')))
+            ->orderBy('name')
+            ->get(['id', 'name', 'code', 'client_name']);
+
+        return Inertia::render('Websites/Index', [
+            'websites' => $websites,
+            'projects' => $projects,
+            'filters' => [
+                'search' => $search,
+                'status' => $status,
+                'platform' => $platform,
+                'project_id' => $projectId,
+            ],
+            'platforms' => config('oneaccess.platforms'),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'url' => [
+                'required',
+                'url',
+                'max:255',
+                function (string $attribute, mixed $value, \Closure $fail) use ($requireHttps): void {
+                    $normalized = rtrim(trim((string) $value), '/');
+                    if ($requireHttps && ! str_starts_with(strtolower($normalized), 'https://')) {
+                        $fail('HTTPS-only security policy requires the website URL to begin with https://.');
+                    }
+                    if (Website::query()->where('url', $normalized)->exists()) {
+                        $fail('This website URL is already registered in OneAccess.');
+                    }
+                },
+            ],
+            'project_id' => ['nullable', 'exists:projects,id'],
+            'platform_type' => ['required', Rule::in(array_keys(config('oneaccess.platforms')))],
+            'environment' => ['required', Rule::in(['production', 'staging', 'development'])],
+            'admin_path' => ['nullable', 'string', 'max:120'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $siteKey = $this->signer->generateSiteKey();
+        $siteSecret = $this->signer->generateSiteSecret();
+        $pairingToken = $this->signer->generatePairingToken();
+        $pairingTtl = (int) config('oneaccess.security.pairing_ttl_minutes', 30);
+
+        $website = Website::query()->create([
+            'project_id' => ($validated['project_id'] ?? null) ?: null,
+            'name' => $validated['name'],
+            'url' => $validated['url'],
+            'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
+            'platform_type' => $validated['platform_type'],
+            'environment' => $validated['environment'],
+            'site_key' => $siteKey,
+            'site_secret' => $siteSecret,
+            'pairing_token_hash' => hash('sha256', $pairingToken),
+            'pairing_token_expires_at' => now()->addMinutes($pairingTtl),
+            'connection_status' => Website::STATUS_PENDING,
+            'is_active' => true,
+            'is_https' => str_starts_with(strtolower(trim($validated['url'])), 'https://'),
+            'notes' => $validated['notes'] ?? null,
+            'created_by' => $actor->id,
+        ]);
+
+        $this->audit->log('website', 'website.created', "Registered client website {$website->name} ({$website->url}).", [
+            'actor_id' => $actor->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+        ], 'info', 'success', $request);
+
+        return redirect()->route('websites.show', $website)
+            ->with('success', "Client website '{$website->name}' registered. Install Techvizo/RMB Connect on WordPress and apply the credentials below.")
+            ->with('credentials', [
+                'website_id' => $website->id,
+                'website_name' => $website->name,
+                'platform_url' => rtrim((string) config('app.url'), '/'),
+                'site_key' => $siteKey,
+                'site_secret' => $siteSecret,
+                'pairing_token' => $pairingToken,
+                'pairing_expires_at' => $website->pairing_token_expires_at?->toIso8601String(),
+            ]);
+    }
+
+    public function show(Request $request, Website $website): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->viewableWebsitesQuery()->where('id', $website->id)->exists(), 403);
+
+        $website->load(['project:id,name,code,client_name', 'creator:id,name,email']);
+
+        $permissions = $website->permissions()
+            ->with(['user:id,name,email,role,job_title,is_active', 'granter:id,name'])
+            ->orderByDesc('is_active')
+            ->orderBy('created_at', 'desc')
+            ->get()
+            ->map(fn ($p) => [
+                'id' => $p->id,
+                'user_id' => $p->user_id,
+                'user' => $p->user?->only(['id', 'name', 'email', 'role', 'job_title', 'is_active']),
+                'wp_role' => $p->wp_role,
+                'is_active' => $p->is_active,
+                'expires_at' => $p->expires_at?->toIso8601String(),
+                'revoked_at' => $p->revoked_at?->toIso8601String(),
+                'granted_by' => $p->granter?->name,
+                'notes' => $p->notes,
+            ]);
+
+        $logs = ActivityLog::query()
+            ->where('website_id', $website->id)
+            ->with(['actor:id,name,email', 'targetUser:id,name,email'])
+            ->latest('created_at')
+            ->limit(40)
+            ->get()
+            ->map(fn (ActivityLog $l) => [
+                'id' => $l->id,
+                'category' => $l->category,
+                'event' => $l->event,
+                'severity' => $l->severity,
+                'status' => $l->status,
+                'message' => $l->message,
+                'actor' => $l->actor?->only(['id', 'name', 'email']),
+                'target_user' => $l->targetUser?->only(['id', 'name', 'email']),
+                'ip_address' => $l->ip_address,
+                'created_at' => $l->created_at?->toIso8601String(),
+            ]);
+
+        $employees = $user->canManageWebsite($website)
+            ? User::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'email', 'role'])
+            : collect();
+
+        $projects = $user->isAdmin()
+            ? Project::query()->orderBy('name')->get(['id', 'name', 'code', 'client_name'])
+            : collect();
+
+        return Inertia::render('Websites/Show', [
+            'website' => [
+                'id' => $website->id,
+                'project_id' => $website->project_id,
+                'project' => $website->project?->only(['id', 'name', 'code', 'client_name']),
+                'name' => $website->name,
+                'url' => $website->url,
+                'admin_path' => $website->admin_path,
+                'platform_type' => $website->platform_type,
+                'environment' => $website->environment,
+                'site_key' => $website->site_key,
+                'connection_status' => $website->connection_status,
+                'is_active' => $website->is_active,
+                'is_https' => $website->is_https,
+                'wp_version' => $website->wp_version,
+                'wp_new_version' => $website->wp_new_version,
+                'plugin_version' => $website->plugin_version,
+                'php_version' => $website->php_version,
+                'installed_plugins' => $website->installed_plugins ?? [],
+                'installed_themes' => $website->installed_themes ?? [],
+                'plugins_updates_count' => (int) $website->plugins_updates_count,
+                'themes_updates_count' => (int) $website->themes_updates_count,
+                'total_updates_count' => $website->totalUpdatesCount(),
+                'inventory_synced_at' => $website->inventory_synced_at?->toIso8601String(),
+                'last_connected_at' => $website->last_connected_at?->toIso8601String(),
+                'last_health_check_at' => $website->last_health_check_at?->toIso8601String(),
+                'last_health_latency_ms' => $website->last_health_latency_ms,
+                'last_error' => $website->last_error,
+                'notes' => $website->notes,
+                'created_at' => $website->created_at?->toIso8601String(),
+                'can_login' => $user->permittedWpRoleFor($website) !== null,
+                'can_manage' => $user->canManageWebsite($website),
+            ],
+            'permissions' => $permissions,
+            'logs' => $logs,
+            'employees' => $employees,
+            'projects' => $projects,
+            'wpRoles' => config('oneaccess.wp_roles'),
+            'platforms' => config('oneaccess.platforms'),
+        ]);
+    }
+
+    public function update(Request $request, Website $website): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'url' => [
+                'required',
+                'url',
+                'max:255',
+                function (string $attribute, mixed $value, \Closure $fail) use ($requireHttps, $website): void {
+                    $normalized = rtrim(trim((string) $value), '/');
+                    if ($requireHttps && ! str_starts_with(strtolower($normalized), 'https://')) {
+                        $fail('HTTPS-only security policy requires the website URL to begin with https://.');
+                    }
+                    if (Website::query()->where('url', $normalized)->where('id', '!=', $website->id)->exists()) {
+                        $fail('Another registered website already uses this URL.');
+                    }
+                },
+            ],
+            'project_id' => ['nullable', 'exists:projects,id'],
+            'platform_type' => ['required', Rule::in(array_keys(config('oneaccess.platforms')))],
+            'environment' => ['required', Rule::in(['production', 'staging', 'development'])],
+            'admin_path' => ['nullable', 'string', 'max:120'],
+            'is_active' => ['boolean'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $website->update([
+            'name' => $validated['name'],
+            'url' => $validated['url'],
+            'project_id' => ($validated['project_id'] ?? null) ?: null,
+            'platform_type' => $validated['platform_type'],
+            'environment' => $validated['environment'],
+            'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
+            'is_active' => (bool) ($validated['is_active'] ?? $website->is_active),
+            'is_https' => str_starts_with(strtolower(trim($validated['url'])), 'https://'),
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        $this->audit->log('website', 'website.updated', "Updated website {$website->name}.", [
+            'actor_id' => $actor->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+        ], 'info', 'success', $request);
+
+        return back()->with('success', 'Website configuration updated.');
+    }
+
+    public function destroy(Request $request, Website $website): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        $name = $website->name;
+        $url = $website->url;
+
+        if ($website->connection_status === Website::STATUS_CONNECTED) {
+            $this->connector->disconnect($website, $actor);
+        }
+
+        $website->delete();
+
+        $this->audit->log('website', 'website.deleted', "Removed client website {$name} ({$url}).", [
+            'actor_id' => $actor->id,
+            'metadata' => ['name' => $name, 'url' => $url],
+        ], 'warning', 'success', $request);
+
+        return redirect()->route('websites.index')->with('success', "Client website '{$name}' removed.");
+    }
+
+    public function verify(Request $request, Website $website): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        $result = $this->connector->verifyConnection($website, $actor);
+
+        return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
+    }
+
+    public function healthCheck(Request $request, Website $website): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->canManageWebsite($website), 403);
+
+        $forceRefresh = $request->boolean('force_refresh', false);
+        $result = $this->connector->checkHealth($website, $actor, $forceRefresh);
+
+        return back()->with($result['ok'] ? 'success' : 'error', "Health & inventory sync: {$result['message']}");
+    }
+
+    public function disconnect(Request $request, Website $website): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        $result = $this->connector->disconnect($website, $actor);
+
+        return back()->with('warning', $result['message']);
+    }
+
+    public function regenerateCredentials(Request $request, Website $website): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        $newSecret = $this->signer->generateSiteSecret();
+        $pairingToken = $this->signer->generatePairingToken();
+        $pairingTtl = (int) config('oneaccess.security.pairing_ttl_minutes', 30);
+
+        $website->forceFill([
+            'site_secret' => $newSecret,
+            'pairing_token_hash' => hash('sha256', $pairingToken),
+            'pairing_token_expires_at' => now()->addMinutes($pairingTtl),
+            'connection_status' => Website::STATUS_PENDING,
+        ])->save();
+
+        $this->audit->log('security', 'website.credentials_rotated', "Rotated integration credentials for {$website->name}.", [
+            'actor_id' => $actor->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+        ], 'warning', 'success', $request);
+
+        return back()
+            ->with('success', 'Integration credentials rotated. Update Techvizo/RMB Connect on WordPress and re-verify.')
+            ->with('credentials', [
+                'website_id' => $website->id,
+                'website_name' => $website->name,
+                'platform_url' => rtrim((string) config('app.url'), '/'),
+                'site_key' => $website->site_key,
+                'site_secret' => $newSecret,
+                'pairing_token' => $pairingToken,
+                'pairing_expires_at' => $website->pairing_token_expires_at?->toIso8601String(),
+            ]);
+    }
+}

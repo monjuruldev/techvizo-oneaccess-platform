@@ -1,0 +1,170 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\ActivityLog;
+use App\Models\User;
+use App\Models\Website;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class ActivityLogController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $filters = $this->extractFilters($request);
+        $query = $this->buildFilteredQuery($user, $filters);
+
+        $logs = $query->paginate(30)->withQueryString()
+            ->through(fn (ActivityLog $l) => [
+                'id' => $l->id,
+                'category' => $l->category,
+                'event' => $l->event,
+                'severity' => $l->severity,
+                'status' => $l->status,
+                'message' => $l->message,
+                'actor' => $l->actor?->only(['id', 'name', 'email']),
+                'target_user' => $l->targetUser?->only(['id', 'name', 'email']),
+                'website' => $l->website?->only(['id', 'name', 'url']),
+                'ip_address' => $l->ip_address,
+                'metadata' => $l->metadata,
+                'created_at' => $l->created_at?->toIso8601String(),
+            ]);
+
+        $employees = $user->isAdmin()
+            ? User::query()->orderBy('name')->get(['id', 'name', 'email'])
+            : collect([$user->only(['id', 'name', 'email'])]);
+
+        $websites = $user->viewableWebsitesQuery()->orderBy('name')->get(['id', 'name', 'url']);
+
+        return Inertia::render('ActivityLogs/Index', [
+            'logs' => $logs,
+            'employees' => $employees,
+            'websites' => $websites,
+            'filters' => $filters,
+        ]);
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->isAdmin() || $user->isProjectManager(), 403);
+
+        $filters = $this->extractFilters($request);
+        $query = $this->buildFilteredQuery($user, $filters);
+        $filename = 'oneaccess-activity-logs-'.now()->format('Ymd-His').'.csv';
+
+        return response()->streamDownload(function () use ($query): void {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, ['ID', 'Timestamp', 'Category', 'Event', 'Severity', 'Status', 'Actor', 'Target Employee', 'Website', 'IP Address', 'Message']);
+
+            $query->chunk(500, function ($rows) use ($out): void {
+                foreach ($rows as $row) {
+                    fputcsv($out, [
+                        $row->id,
+                        $row->created_at?->toIso8601String(),
+                        $row->category,
+                        $row->event,
+                        $row->severity,
+                        $row->status,
+                        $row->actor ? "{$row->actor->name} <{$row->actor->email}>" : 'System',
+                        $row->targetUser ? "{$row->targetUser->name} <{$row->targetUser->email}>" : '',
+                        $row->website?->name ?? '',
+                        $row->ip_address ?? '',
+                        $row->message,
+                    ]);
+                }
+            });
+
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function extractFilters(Request $request): array
+    {
+        return [
+            'search' => trim((string) $request->query('search', '')),
+            'employee_id' => (string) $request->query('employee_id', ''),
+            'website_id' => (string) $request->query('website_id', ''),
+            'category' => (string) $request->query('category', ''),
+            'status' => (string) $request->query('status', ''),
+            'severity' => (string) $request->query('severity', ''),
+            'date_from' => (string) $request->query('date_from', ''),
+            'date_to' => (string) $request->query('date_to', ''),
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $filters
+     */
+    private function buildFilteredQuery(User $user, array $filters): Builder
+    {
+        $query = ActivityLog::query()
+            ->with(['actor:id,name,email', 'targetUser:id,name,email', 'website:id,name,url'])
+            ->latest('created_at');
+
+        if ($user->isDeveloper()) {
+            $query->where(function (Builder $q) use ($user): void {
+                $q->where('actor_id', $user->id)->orWhere('target_user_id', $user->id);
+            });
+        } elseif ($user->isProjectManager()) {
+            $siteIds = $user->viewableWebsitesQuery()->pluck('id');
+            $query->where(function (Builder $q) use ($user, $siteIds): void {
+                $q->where('actor_id', $user->id)->orWhereIn('website_id', $siteIds);
+            });
+        }
+
+        if ($filters['search'] !== '') {
+            $s = $filters['search'];
+            $query->where(function (Builder $q) use ($s): void {
+                $q->where('message', 'like', "%{$s}%")
+                    ->orWhere('event', 'like', "%{$s}%")
+                    ->orWhere('ip_address', 'like', "%{$s}%");
+            });
+        }
+
+        if ($filters['employee_id'] !== '') {
+            $empId = (int) $filters['employee_id'];
+            $query->where(function (Builder $q) use ($empId): void {
+                $q->where('actor_id', $empId)->orWhere('target_user_id', $empId);
+            });
+        }
+
+        if ($filters['website_id'] !== '') {
+            $query->where('website_id', (int) $filters['website_id']);
+        }
+
+        if ($filters['category'] !== '') {
+            $query->where('category', $filters['category']);
+        }
+
+        if ($filters['status'] !== '') {
+            $query->where('status', $filters['status']);
+        }
+
+        if ($filters['severity'] !== '') {
+            $query->where('severity', $filters['severity']);
+        }
+
+        if ($filters['date_from'] !== '') {
+            $query->whereDate('created_at', '>=', $filters['date_from']);
+        }
+
+        if ($filters['date_to'] !== '') {
+            $query->whereDate('created_at', '<=', $filters['date_to']);
+        }
+
+        return $query;
+    }
+}

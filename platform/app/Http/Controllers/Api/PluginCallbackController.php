@@ -1,0 +1,502 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\LoginToken;
+use App\Models\PluginRelease;
+use App\Models\SystemSetting;
+use App\Models\User;
+use App\Models\Website;
+use App\Services\AuditLogger;
+use App\Services\SigningService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+
+class PluginCallbackController extends Controller
+{
+    public function __construct(
+        private readonly SigningService $signer,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /**
+     * One-time secure pairing called by the WordPress plugin when an administrator enters
+     * the Site Key + Pairing Token in WP Admin -> Settings -> Techvizo/RMB Connect.
+     */
+    public function pair(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'site_key' => ['required', 'string', 'max:64'],
+            'pairing_token' => ['required', 'string', 'max:120'],
+            'site_url' => ['required', 'url', 'max:255'],
+            'wp_version' => ['nullable', 'string', 'max:32'],
+            'plugin_version' => ['nullable', 'string', 'max:32'],
+            'php_version' => ['nullable', 'string', 'max:32'],
+            'is_https' => ['nullable', 'boolean'],
+        ]);
+
+        $website = Website::query()->where('site_key', $validated['site_key'])->first();
+
+        if (! $website || ! $website->pairing_token_hash || ! $website->pairing_token_expires_at || $website->pairing_token_expires_at->isPast()) {
+            $this->audit->log('security', 'plugin.pair_rejected', 'Rejected invalid or expired WordPress plugin pairing request.', [
+                'website_id' => $website?->id,
+                'metadata' => ['site_key' => $validated['site_key'], 'site_url' => $validated['site_url']],
+            ], 'warning', 'failure', $request);
+
+            return response()->json(['message' => 'Invalid or expired pairing credentials.'], 401);
+        }
+
+        $candidateHash = hash('sha256', $validated['pairing_token']);
+        if (! hash_equals($website->pairing_token_hash, $candidateHash)) {
+            $this->audit->log('security', 'plugin.pair_rejected', "Pairing token mismatch for {$website->name}.", [
+                'website_id' => $website->id,
+            ], 'warning', 'failure', $request);
+
+            return response()->json(['message' => 'Pairing token mismatch.'], 401);
+        }
+
+        // Verify normalized domain matches registered website URL
+        $registeredHost = strtolower((string) parse_url($website->url, PHP_URL_HOST));
+        $incomingHost = strtolower((string) parse_url($validated['site_url'], PHP_URL_HOST));
+        if ($registeredHost === '' || $registeredHost !== $incomingHost) {
+            $this->audit->log('security', 'plugin.pair_host_mismatch', "Pairing host mismatch for {$website->name} ({$incomingHost} vs {$registeredHost}).", [
+                'website_id' => $website->id,
+            ], 'critical', 'failure', $request);
+
+            return response()->json(['message' => 'WordPress site host does not match registered website URL.'], 403);
+        }
+
+        // Consume single-use pairing token and mark connected
+        $website->forceFill([
+            'pairing_token_hash' => null,
+            'pairing_token_expires_at' => null,
+            'connection_status' => Website::STATUS_CONNECTED,
+            'last_connected_at' => now(),
+            'last_health_check_at' => now(),
+            'last_error' => null,
+            'wp_version' => $validated['wp_version'] ?? $website->wp_version,
+            'plugin_version' => $validated['plugin_version'] ?? $website->plugin_version,
+            'php_version' => $validated['php_version'] ?? $website->php_version,
+            'is_https' => (bool) ($validated['is_https'] ?? str_starts_with(strtolower($validated['site_url']), 'https://')),
+        ]);
+        $website->applyInventoryPayload($request->only(['installed_plugins', 'installed_themes', 'wp_new_version']));
+        $website->save();
+
+        $this->audit->log('website', 'website.paired', "WordPress site {$website->name} paired via Techvizo/RMB Connect.", [
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => [
+                'wp_version' => $website->wp_version,
+                'plugin_version' => $website->plugin_version,
+            ],
+        ], 'info', 'success', $request);
+
+        return response()->json([
+            'status' => 'connected',
+            'site_key' => $website->site_key,
+            'site_secret' => $website->site_secret,
+            'platform_url' => rtrim((string) config('app.url'), '/'),
+            'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
+            'confirm_endpoint' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
+        ]);
+    }
+
+    /**
+     * One-click auto-connect & website registration called directly from the WordPress plugin.
+     * Requires either the central Agency Registration Key OR Super Admin / Admin credentials.
+     * Once connected, only an Admin / Super Admin in OneAccess can disconnect the website.
+     */
+    public function autoConnect(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'api_key' => ['nullable', 'string', 'max:512'],
+            'registration_key' => ['nullable', 'string', 'max:512'],
+            'admin_email' => ['nullable', 'email', 'max:190'],
+            'admin_password' => ['nullable', 'string', 'max:190'],
+            'site_name' => ['required', 'string', 'max:150'],
+            'site_url' => ['required', 'url', 'max:255'],
+            'admin_path' => ['nullable', 'string', 'max:120'],
+            'platform_type' => ['nullable', 'in:wordpress,woocommerce'],
+            'wp_version' => ['nullable', 'string', 'max:32'],
+            'plugin_version' => ['nullable', 'string', 'max:32'],
+            'php_version' => ['nullable', 'string', 'max:32'],
+            'is_https' => ['nullable', 'boolean'],
+        ]);
+
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
+        $normalizedUrl = rtrim(trim($validated['site_url']), '/');
+        if ($requireHttps && ! str_starts_with(strtolower($normalizedUrl), 'https://')) {
+            return response()->json(['message' => 'HTTPS-only security policy requires an https:// WordPress URL.'], 403);
+        }
+
+        $actor = null;
+        $authorized = false;
+        $authMethod = 'none';
+
+        $incomingKey = trim((string) ($validated['api_key'] ?? $validated['registration_key'] ?? ''));
+        if (str_starts_with($incomingKey, 'oa_api_')) {
+            $decodedJson = $this->signer->base64UrlDecode(substr($incomingKey, 7));
+            $decoded = is_string($decodedJson) ? json_decode($decodedJson, true) : null;
+            if (is_array($decoded) && ! empty($decoded['key'])) {
+                $incomingKey = trim((string) $decoded['key']);
+            }
+        }
+
+        if ($incomingKey !== '') {
+            $storedKey = (string) SystemSetting::getValue('site_registration_key', '');
+            if ($storedKey !== '' && hash_equals($storedKey, $incomingKey)) {
+                $authorized = true;
+                $authMethod = 'api_key';
+            }
+        } elseif (! empty($validated['admin_email']) && ! empty($validated['admin_password'])) {
+            $candidate = User::query()
+                ->where('email', strtolower(trim($validated['admin_email'])))
+                ->where('is_active', true)
+                ->first();
+
+            if ($candidate && $candidate->isAdmin() && Hash::check($validated['admin_password'], $candidate->password)) {
+                $authorized = true;
+                $actor = $candidate;
+                $authMethod = 'admin_credentials';
+            }
+        }
+
+        if (! $authorized) {
+            $this->audit->log('security', 'plugin.auto_connect_rejected', "Rejected unauthorized WordPress auto-connect attempt from {$normalizedUrl}.", [
+                'metadata' => ['site_url' => $normalizedUrl],
+            ], 'warning', 'failure', $request);
+
+            return response()->json([
+                'message' => 'Authentication failed. Provide a valid Agency Registration Key or Administrator / Super Administrator credentials.',
+            ], 403);
+        }
+
+        $existing = Website::query()->where('url', $normalizedUrl)->first();
+        if ($existing && $existing->connection_status === Website::STATUS_CONNECTED) {
+            $this->audit->log('security', 'plugin.auto_connect_conflict', "Blocked reconnect attempt for already-connected site {$existing->name}.", [
+                'actor_id' => $actor?->id,
+                'website_id' => $existing->id,
+            ], 'warning', 'failure', $request);
+
+            return response()->json([
+                'message' => 'This website is already connected and locked in OneAccess. An Administrator or Super Administrator must disconnect it in OneAccess first.',
+            ], 409);
+        }
+
+        $siteKey = $existing ? $existing->site_key : $this->signer->generateSiteKey();
+        $siteSecret = $this->signer->generateSiteSecret();
+
+        if ($existing) {
+            $existing->forceFill([
+                'name' => $validated['site_name'],
+                'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
+                'platform_type' => $validated['platform_type'] ?? $existing->platform_type,
+                'site_secret' => $siteSecret,
+                'pairing_token_hash' => null,
+                'pairing_token_expires_at' => null,
+                'connection_status' => Website::STATUS_CONNECTED,
+                'is_active' => true,
+                'last_connected_at' => now(),
+                'last_health_check_at' => now(),
+                'last_error' => null,
+                'wp_version' => $validated['wp_version'] ?? $existing->wp_version,
+                'plugin_version' => $validated['plugin_version'] ?? $existing->plugin_version,
+                'php_version' => $validated['php_version'] ?? $existing->php_version,
+                'is_https' => (bool) ($validated['is_https'] ?? str_starts_with(strtolower($normalizedUrl), 'https://')),
+            ])->save();
+            $website = $existing;
+        } else {
+            $website = Website::query()->create([
+                'name' => $validated['site_name'],
+                'url' => $normalizedUrl,
+                'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
+                'platform_type' => $validated['platform_type'] ?? Website::PLATFORM_WORDPRESS,
+                'environment' => 'production',
+                'site_key' => $siteKey,
+                'site_secret' => $siteSecret,
+                'connection_status' => Website::STATUS_CONNECTED,
+                'is_active' => true,
+                'last_connected_at' => now(),
+                'last_health_check_at' => now(),
+                'wp_version' => $validated['wp_version'] ?? null,
+                'plugin_version' => $validated['plugin_version'] ?? null,
+                'php_version' => $validated['php_version'] ?? null,
+                'is_https' => (bool) ($validated['is_https'] ?? str_starts_with(strtolower($normalizedUrl), 'https://')),
+                'created_by' => $actor?->id,
+            ]);
+        }
+
+        $website->applyInventoryPayload($request->only(['installed_plugins', 'installed_themes', 'wp_new_version']));
+        $website->save();
+
+        $this->audit->log('website', 'website.auto_connected', "WordPress site {$website->name} ({$website->url}) auto-registered and connected via {$authMethod}.", [
+            'actor_id' => $actor?->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => [
+                'auth_method' => $authMethod,
+                'wp_version' => $website->wp_version,
+                'plugin_version' => $website->plugin_version,
+            ],
+        ], 'info', 'success', $request);
+
+        return response()->json([
+            'status' => 'connected',
+            'website_id' => $website->id,
+            'site_key' => $website->site_key,
+            'site_secret' => $siteSecret,
+            'platform_url' => rtrim((string) config('app.url'), '/'),
+            'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
+            'confirm_endpoint' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
+        ]);
+    }
+
+    /**
+     * Signed callback invoked by the WordPress plugin when an SSO token is consumed or rejected.
+     */
+    public function confirmLogin(Request $request): JsonResponse
+    {
+        $website = $this->authenticateSignedPluginRequest($request, '/api/v1/plugin/confirm-login');
+        if (! $website) {
+            return response()->json(['message' => 'Invalid request signature.'], 401);
+        }
+
+        $validated = $request->validate([
+            'jti' => ['required', 'string', 'max:64'],
+            'outcome' => ['required', 'in:consumed,rejected'],
+            'reason' => ['nullable', 'string', 'max:255'],
+            'wp_user_id' => ['nullable', 'integer'],
+            'client_ip' => ['nullable', 'string', 'max:45'],
+        ]);
+
+        $token = LoginToken::query()
+            ->where('jti', $validated['jti'])
+            ->where('website_id', $website->id)
+            ->first();
+
+        if (! $token) {
+            $this->audit->log('security', 'sso.callback_unknown_jti', "Plugin reported unknown token JTI on {$website->name}.", [
+                'website_id' => $website->id,
+                'metadata' => ['jti' => $validated['jti'], 'outcome' => $validated['outcome']],
+            ], 'warning', 'failure', $request);
+
+            return response()->json(['message' => 'Token record not found.'], 404);
+        }
+
+        if ($validated['outcome'] === 'consumed') {
+            $token->forceFill([
+                'status' => LoginToken::STATUS_CONSUMED,
+                'consumed_at' => now(),
+            ])->save();
+
+            $website->forceFill(['last_connected_at' => now()])->save();
+
+            $this->audit->log('sso', 'sso.login.confirmed', "WordPress session established for user #{$token->user_id} on {$website->name} ({$token->wp_role}).", [
+                'actor_id' => $token->user_id,
+                'target_user_id' => $token->user_id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+                'ip_address' => $validated['client_ip'] ?? $request->ip(),
+                'metadata' => [
+                    'jti' => $token->jti,
+                    'wp_user_id' => $validated['wp_user_id'] ?? null,
+                    'wp_role' => $token->wp_role,
+                ],
+            ], 'info', 'success', $request);
+        } else {
+            $token->forceFill(['status' => LoginToken::STATUS_REJECTED])->save();
+
+            $this->audit->log('security', 'sso.login.rejected', "WordPress plugin rejected login token on {$website->name}: ".($validated['reason'] ?? 'unknown reason'), [
+                'actor_id' => $token->user_id,
+                'target_user_id' => $token->user_id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+                'ip_address' => $validated['client_ip'] ?? $request->ip(),
+                'metadata' => [
+                    'jti' => $token->jti,
+                    'reason' => $validated['reason'] ?? null,
+                ],
+            ], 'warning', 'failure', $request);
+        }
+
+        return response()->json(['acknowledged' => true]);
+    }
+
+    /**
+     * Signed heartbeat from WordPress connector plugin.
+     */
+    public function heartbeat(Request $request): JsonResponse
+    {
+        $website = $this->authenticateSignedPluginRequest($request, '/api/v1/plugin/heartbeat');
+        if (! $website) {
+            return response()->json(['message' => 'Invalid request signature.'], 401);
+        }
+
+        $validated = $request->validate([
+            'wp_version' => ['nullable', 'string', 'max:32'],
+            'plugin_version' => ['nullable', 'string', 'max:32'],
+            'php_version' => ['nullable', 'string', 'max:32'],
+            'is_https' => ['nullable', 'boolean'],
+        ]);
+
+        $website->forceFill([
+            'connection_status' => Website::STATUS_CONNECTED,
+            'last_connected_at' => now(),
+            'last_health_check_at' => now(),
+            'last_error' => null,
+            'wp_version' => $validated['wp_version'] ?? $website->wp_version,
+            'plugin_version' => $validated['plugin_version'] ?? $website->plugin_version,
+            'php_version' => $validated['php_version'] ?? $website->php_version,
+            'is_https' => isset($validated['is_https']) ? (bool) $validated['is_https'] : $website->is_https,
+        ]);
+        $website->applyInventoryPayload($request->only(['installed_plugins', 'installed_themes', 'wp_new_version']));
+        $website->save();
+
+        return response()->json(['status' => 'ok', 'server_time' => time()]);
+    }
+
+    /**
+     * Signed update check endpoint polled by Techvizo/RMB Connect on WordPress.
+     */
+    public function checkUpdate(Request $request): JsonResponse
+    {
+        $website = $this->authenticateSignedPluginRequest($request, '/api/v1/plugin/update/check');
+        if (! $website) {
+            return response()->json(['message' => 'Invalid request signature.'], 401);
+        }
+
+        $currentVersion = (string) $request->input('current_version', '0.0.0');
+        if ($currentVersion !== '' && $currentVersion !== '0.0.0') {
+            $website->forceFill([
+                'plugin_version' => mb_substr($currentVersion, 0, 32),
+                'wp_version' => $request->input('wp_version') ? mb_substr((string) $request->input('wp_version'), 0, 32) : $website->wp_version,
+                'php_version' => $request->input('php_version') ? mb_substr((string) $request->input('php_version'), 0, 32) : $website->php_version,
+                'last_connected_at' => now(),
+            ])->save();
+        }
+
+        $release = PluginRelease::currentActive();
+        if (! $release || ! is_file($release->absoluteFilePath())) {
+            return response()->json([
+                'update_available' => false,
+                'version' => $currentVersion,
+                'message' => 'No active plugin release published.',
+            ]);
+        }
+
+        $updateAvailable = version_compare($currentVersion, $release->version, '<');
+        $expires = time() + 600; // 10-minute signed download URL
+        $sigPayload = "download\n{$release->id}\n{$website->site_key}\n{$expires}";
+        $sig = hash_hmac('sha256', $sigPayload, $website->site_secret);
+
+        $downloadUrl = rtrim((string) config('app.url'), '/')."/api/v1/plugin/update/download/{$release->id}?"
+            .http_build_query([
+                'site_key' => $website->site_key,
+                'expires' => $expires,
+                'sig' => $sig,
+            ]);
+
+        return response()->json([
+            'slug' => 'techvizo-rmb-connect',
+            'plugin' => 'techvizo-rmb-connect/techvizo-rmb-connect.php',
+            'name' => 'Techvizo/RMB Connect (OneAccess)',
+            'version' => $release->version,
+            'current_version' => $currentVersion,
+            'update_available' => $updateAvailable,
+            'download_url' => $downloadUrl,
+            'sha256' => $release->sha256,
+            'requires' => $release->requires_wp,
+            'tested' => $release->tested_up_to,
+            'requires_php' => $release->requires_php,
+            'changelog' => $release->changelog,
+            'last_updated' => $release->published_at?->toIso8601String(),
+        ]);
+    }
+
+    /**
+     * Time-limited HMAC-signed plugin ZIP download endpoint used by WordPress native Plugin Upgrader.
+     */
+    public function downloadUpdate(Request $request, PluginRelease $release): BinaryFileResponse|JsonResponse
+    {
+        $siteKey = (string) $request->query('site_key', '');
+        $expires = (string) $request->query('expires', '');
+        $sig = (string) $request->query('sig', '');
+
+        if ($siteKey === '' || $sig === '' || ! ctype_digit($expires) || time() > (int) $expires) {
+            return response()->json(['message' => 'Download link is invalid or expired.'], 403);
+        }
+
+        $website = Website::query()->where('site_key', $siteKey)->where('is_active', true)->first();
+        if (! $website) {
+            return response()->json(['message' => 'Unknown or inactive website.'], 403);
+        }
+
+        $expected = hash_hmac('sha256', "download\n{$release->id}\n{$website->site_key}\n{$expires}", $website->site_secret);
+        if (! hash_equals($expected, $sig)) {
+            $this->audit->log('security', 'plugin.update_download_rejected', "Rejected invalid update download signature for {$website->name}.", [
+                'website_id' => $website->id,
+            ], 'warning', 'failure', $request);
+
+            return response()->json(['message' => 'Invalid download signature.'], 403);
+        }
+
+        $path = $release->absoluteFilePath();
+        if (! is_file($path)) {
+            return response()->json(['message' => 'Release archive missing on server.'], 404);
+        }
+
+        $release->increment('download_count');
+
+        $this->audit->log('website', 'plugin.update_downloaded', "WordPress site {$website->name} downloaded Techvizo/RMB Connect v{$release->version}.", [
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => ['version' => $release->version],
+        ], 'info', 'success', $request);
+
+        return response()->download($path, "techvizo-rmb-connect-{$release->version}.zip", [
+            'Content-Type' => 'application/zip',
+        ]);
+    }
+
+    private function authenticateSignedPluginRequest(Request $request, string $path): ?Website
+    {
+        $siteKey = (string) $request->header('X-OneAccess-Site-Key', '');
+        $timestamp = (string) $request->header('X-OneAccess-Timestamp', '');
+        $nonce = (string) $request->header('X-OneAccess-Nonce', '');
+        $signature = (string) $request->header('X-OneAccess-Signature', '');
+
+        if ($siteKey === '' || $signature === '') {
+            return null;
+        }
+
+        $website = Website::query()->where('site_key', $siteKey)->first();
+        if (! $website) {
+            $this->audit->log('security', 'plugin.unknown_site_key', "Rejected signed API call with unknown site_key {$siteKey}.", [], 'warning', 'failure', $request);
+
+            return null;
+        }
+
+        $valid = $this->signer->verifyIncomingRequest(
+            $website->site_secret,
+            $request->method(),
+            $path,
+            $timestamp,
+            $nonce,
+            $signature,
+            $request->getContent()
+        );
+
+        if (! $valid) {
+            $this->audit->log('security', 'plugin.invalid_signature', "Rejected API call with invalid/replayed HMAC signature for {$website->name}.", [
+                'website_id' => $website->id,
+            ], 'critical', 'failure', $request);
+
+            return null;
+        }
+
+        return $website;
+    }
+}

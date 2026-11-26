@@ -1,0 +1,179 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\ActivityLog;
+use App\Models\LoginToken;
+use App\Models\RevocationTask;
+use App\Models\User;
+use App\Models\Website;
+use App\Services\AuditLogger;
+use App\Services\WordPressConnectorService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class SecurityAuditController extends Controller
+{
+    public function __construct(
+        private readonly WordPressConnectorService $connector,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    public function index(Request $request): Response
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        $activeUsersCount = User::query()->where('is_active', true)->count();
+        $twoFactorEnabledCount = User::query()->where('is_active', true)->whereNotNull('two_factor_confirmed_at')->count();
+        $totalWebsites = Website::query()->count();
+        $httpsWebsites = Website::query()->where('is_https', true)->count();
+
+        $failedEvents24h = ActivityLog::query()
+            ->where('created_at', '>=', now()->subDay())
+            ->where(function ($q): void {
+                $q->where('status', 'failure')->orWhereIn('severity', ['warning', 'critical']);
+            })
+            ->count();
+
+        $rejectedTokens7d = LoginToken::query()
+            ->where('created_at', '>=', now()->subDays(7))
+            ->whereIn('status', [LoginToken::STATUS_REJECTED, LoginToken::STATUS_REVOKED])
+            ->count();
+
+        $securityEvents = ActivityLog::query()
+            ->where(function ($q): void {
+                $q->whereIn('category', ['security', 'revocation', 'auth'])
+                    ->orWhere('status', 'failure')
+                    ->orWhereIn('severity', ['warning', 'critical']);
+            })
+            ->with(['actor:id,name,email', 'targetUser:id,name,email', 'website:id,name,url'])
+            ->latest('created_at')
+            ->limit(40)
+            ->get()
+            ->map(fn (ActivityLog $l) => [
+                'id' => $l->id,
+                'category' => $l->category,
+                'event' => $l->event,
+                'severity' => $l->severity,
+                'status' => $l->status,
+                'message' => $l->message,
+                'actor' => $l->actor?->only(['id', 'name', 'email']),
+                'target_user' => $l->targetUser?->only(['id', 'name', 'email']),
+                'website' => $l->website?->only(['id', 'name', 'url']),
+                'ip_address' => $l->ip_address,
+                'created_at' => $l->created_at?->toIso8601String(),
+            ]);
+
+        $revocationTasks = RevocationTask::query()
+            ->with(['user:id,name,email,is_active', 'website:id,name,url,connection_status', 'triggeredBy:id,name'])
+            ->orderByRaw("CASE WHEN status = 'failed' THEN 0 WHEN status = 'pending' THEN 1 ELSE 2 END")
+            ->latest('updated_at')
+            ->limit(30)
+            ->get()
+            ->map(fn (RevocationTask $t) => [
+                'id' => $t->id,
+                'user' => $t->user?->only(['id', 'name', 'email', 'is_active']),
+                'website' => $t->website?->only(['id', 'name', 'url', 'connection_status']),
+                'triggered_by' => $t->triggeredBy?->name,
+                'reason' => $t->reason,
+                'status' => $t->status,
+                'attempts' => $t->attempts,
+                'max_attempts' => $t->max_attempts,
+                'last_error' => $t->last_error,
+                'last_attempt_at' => $t->last_attempt_at?->toIso8601String(),
+                'next_retry_at' => $t->next_retry_at?->toIso8601String(),
+                'completed_at' => $t->completed_at?->toIso8601String(),
+            ]);
+
+        $activeSessions = [];
+        if (config('session.driver') === 'database') {
+            $sessionRows = DB::table(config('session.table', 'sessions'))
+                ->whereNotNull('user_id')
+                ->orderByDesc('last_activity')
+                ->limit(30)
+                ->get();
+
+            $usersById = User::query()
+                ->whereIn('id', $sessionRows->pluck('user_id')->unique())
+                ->get(['id', 'name', 'email', 'role'])
+                ->keyBy('id');
+
+            $currentSessionId = $request->session()->getId();
+
+            foreach ($sessionRows as $row) {
+                $u = $usersById->get($row->user_id);
+                $activeSessions[] = [
+                    'id' => $row->id,
+                    'is_current' => $row->id === $currentSessionId,
+                    'user' => $u ? ['id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'role' => $u->role] : null,
+                    'ip_address' => $row->ip_address,
+                    'user_agent' => mb_substr((string) $row->user_agent, 0, 120),
+                    'last_activity' => date('c', (int) $row->last_activity),
+                ];
+            }
+        }
+
+        return Inertia::render('SecurityAudit/Index', [
+            'metrics' => [
+                'active_users' => $activeUsersCount,
+                'two_factor_enabled' => $twoFactorEnabledCount,
+                'two_factor_percent' => $activeUsersCount > 0 ? (int) round(($twoFactorEnabledCount / $activeUsersCount) * 100) : 0,
+                'total_websites' => $totalWebsites,
+                'https_websites' => $httpsWebsites,
+                'failed_events_24h' => $failedEvents24h,
+                'rejected_tokens_7d' => $rejectedTokens7d,
+                'pending_revocations' => RevocationTask::query()->whereIn('status', [RevocationTask::STATUS_PENDING, RevocationTask::STATUS_FAILED])->count(),
+            ],
+            'securityEvents' => $securityEvents,
+            'revocationTasks' => $revocationTasks,
+            'activeSessions' => $activeSessions,
+        ]);
+    }
+
+    public function retryRevocation(Request $request, RevocationTask $task): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        $task->load(['user', 'website']);
+        $updated = $this->connector->revokeEmployeeOnWebsite($task->user, $task->website, $task->reason, $actor, $task);
+
+        return back()->with(
+            $updated->status === RevocationTask::STATUS_COMPLETED ? 'success' : 'error',
+            $updated->status === RevocationTask::STATUS_COMPLETED
+                ? "Revocation completed for {$task->user->email} on {$task->website->name}."
+                : "Retry failed: {$updated->last_error}"
+        );
+    }
+
+    public function terminateSession(Request $request, string $sessionId): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        if ($sessionId === $request->session()->getId()) {
+            return back()->with('error', 'Use Sign Out to terminate your own current session.');
+        }
+
+        if (config('session.driver') === 'database') {
+            $session = DB::table(config('session.table', 'sessions'))->where('id', $sessionId)->first();
+            if ($session) {
+                DB::table(config('session.table', 'sessions'))->where('id', $sessionId)->delete();
+                $this->audit->log('security', 'session.terminated', 'Administrator force-terminated an active central platform session.', [
+                    'actor_id' => $actor->id,
+                    'target_user_id' => $session->user_id,
+                    'metadata' => ['session_ip' => $session->ip_address],
+                ], 'warning', 'success', $request);
+            }
+        }
+
+        return back()->with('warning', 'Session terminated.');
+    }
+}

@@ -1,0 +1,471 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\LoginToken;
+use App\Models\RevocationTask;
+use App\Models\SystemSetting;
+use App\Models\User;
+use App\Models\Website;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+class WordPressConnectorService
+{
+    public function __construct(
+        private readonly SigningService $signer,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /**
+     * Issue a short-lived, single-use signed login token for an authorized employee.
+     *
+     * @return array{token: string, jti: string, callback_url: string, expires_at: string, ttl: int, wp_role: string}
+     */
+    public function issueLoginToken(User $user, Website $website, ?Request $request = null): array
+    {
+        if (! $user->is_active) {
+            $this->audit->log('security', 'sso.login.blocked', 'Deactivated employee attempted one-click website login.', [
+                'actor_id' => $user->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+            ], 'critical', 'failure', $request);
+
+            throw new RuntimeException('Your account is deactivated.');
+        }
+
+        if (! $website->is_active || $website->connection_status !== Website::STATUS_CONNECTED) {
+            throw new RuntimeException('This website is not currently connected or active.');
+        }
+
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
+        if ($requireHttps && ! str_starts_with(strtolower($website->url), 'https://')) {
+            $this->audit->log('security', 'sso.login.https_required', "Blocked login to non-HTTPS website {$website->name}.", [
+                'actor_id' => $user->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+            ], 'warning', 'failure', $request);
+
+            throw new RuntimeException('HTTPS-only policy is enabled. This website must use HTTPS.');
+        }
+
+        $wpRole = $user->permittedWpRoleFor($website);
+        if ($wpRole === null) {
+            $this->audit->log('security', 'sso.login.unauthorized', "Unauthorized website login attempt by {$user->email} for {$website->name}.", [
+                'actor_id' => $user->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+            ], 'critical', 'failure', $request);
+
+            throw new RuntimeException('You are not authorized to access this website.');
+        }
+
+        $ttl = max(15, min(300, SystemSetting::getInt('token_ttl_seconds', (int) config('oneaccess.security.token_ttl_seconds', 60))));
+        $now = time();
+        $expiresAt = $now + $ttl;
+        $jti = $this->signer->generateJti();
+
+        $payload = [
+            'ver' => 1,
+            'iss' => rtrim((string) config('app.url'), '/'),
+            'site_key' => $website->site_key,
+            'jti' => $jti,
+            'iat' => $now,
+            'exp' => $expiresAt,
+            'employee_id' => $user->id,
+            'employee_email' => $user->email,
+            'employee_name' => $user->name,
+            'wp_role' => $wpRole,
+            'redirect_to' => $website->admin_path ?: '/wp-admin/',
+        ];
+
+        $signedToken = $this->signer->signLoginPayload($payload, $website->site_secret);
+
+        LoginToken::query()->create([
+            'jti' => $jti,
+            'user_id' => $user->id,
+            'website_id' => $website->id,
+            'wp_role' => $wpRole,
+            'token_hash' => hash('sha256', $signedToken),
+            'status' => LoginToken::STATUS_ISSUED,
+            'ip_address' => $request?->ip(),
+            'user_agent' => $request?->userAgent(),
+            'expires_at' => now()->addSeconds($ttl),
+        ]);
+
+        $this->audit->log('sso', 'sso.token.issued', "One-click login token issued for {$user->email} to {$website->name} ({$wpRole}).", [
+            'actor_id' => $user->id,
+            'target_user_id' => $user->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => [
+                'jti' => $jti,
+                'wp_role' => $wpRole,
+                'ttl' => $ttl,
+            ],
+        ], 'info', 'success', $request);
+
+        return [
+            'token' => $signedToken,
+            'jti' => $jti,
+            'callback_url' => $website->ssoCallbackUrl(),
+            'expires_at' => now()->addSeconds($ttl)->toIso8601String(),
+            'ttl' => $ttl,
+            'wp_role' => $wpRole,
+        ];
+    }
+
+    /**
+     * Verify connection with the WordPress connector plugin.
+     *
+     * @return array{ok: bool, message: string, data?: array<string, mixed>}
+     */
+    public function verifyConnection(Website $website, ?User $actor = null): array
+    {
+        $path = '/wp-json/oneaccess/v1/verify';
+        $payload = [
+            'platform_url' => rtrim((string) config('app.url'), '/'),
+            'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
+            'site_key' => $website->site_key,
+            'callback_confirm_url' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
+        ];
+
+        $result = $this->sendSignedPost($website, $path, $payload);
+
+        if ($result['ok']) {
+            $data = $result['data'];
+            $website->forceFill([
+                'connection_status' => Website::STATUS_CONNECTED,
+                'last_connected_at' => now(),
+                'last_health_check_at' => now(),
+                'last_health_latency_ms' => $result['latency_ms'],
+                'last_error' => null,
+                'wp_version' => $data['wp_version'] ?? $website->wp_version,
+                'plugin_version' => $data['plugin_version'] ?? $website->plugin_version,
+                'php_version' => $data['php_version'] ?? $website->php_version,
+                'is_https' => (bool) ($data['is_https'] ?? str_starts_with(strtolower($website->url), 'https://')),
+                'pairing_token_hash' => null,
+                'pairing_token_expires_at' => null,
+            ]);
+            $website->applyInventoryPayload($data);
+            $website->save();
+
+            $this->audit->log('website', 'website.verified', "Verified connection with {$website->name}.", [
+                'actor_id' => $actor?->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+                'metadata' => [
+                    'wp_version' => $website->wp_version,
+                    'plugin_version' => $website->plugin_version,
+                    'latency_ms' => $result['latency_ms'],
+                ],
+            ]);
+
+            return [
+                'ok' => true,
+                'message' => 'Website connection verified successfully.',
+                'data' => $data,
+            ];
+        }
+
+        $website->forceFill([
+            'connection_status' => Website::STATUS_ERROR,
+            'last_health_check_at' => now(),
+            'last_health_latency_ms' => $result['latency_ms'],
+            'last_error' => $result['error'],
+        ])->save();
+
+        $this->audit->log('website', 'website.verify_failed', "Failed to verify {$website->name}: {$result['error']}", [
+            'actor_id' => $actor?->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+        ], 'warning', 'failure');
+
+        return [
+            'ok' => false,
+            'message' => $result['error'],
+        ];
+    }
+
+    /**
+     * Run a health check against a connected website.
+     *
+     * @return array{ok: bool, message: string, latency_ms: int, data?: array<string, mixed>}
+     */
+    public function checkHealth(Website $website, ?User $actor = null, bool $forceRefreshUpdates = false): array
+    {
+        $path = '/wp-json/oneaccess/v1/health';
+        $result = $this->sendSignedPost($website, $path, [
+            'site_key' => $website->site_key,
+            'checked_at' => now()->toIso8601String(),
+            'force_refresh' => $forceRefreshUpdates,
+        ]);
+
+        if ($result['ok']) {
+            $data = $result['data'];
+            $website->forceFill([
+                'connection_status' => Website::STATUS_CONNECTED,
+                'last_connected_at' => now(),
+                'last_health_check_at' => now(),
+                'last_health_latency_ms' => $result['latency_ms'],
+                'last_error' => null,
+                'wp_version' => $data['wp_version'] ?? $website->wp_version,
+                'plugin_version' => $data['plugin_version'] ?? $website->plugin_version,
+                'php_version' => $data['php_version'] ?? $website->php_version,
+                'is_https' => (bool) ($data['is_https'] ?? str_starts_with(strtolower($website->url), 'https://')),
+            ]);
+            $website->applyInventoryPayload($data);
+            $website->save();
+
+            $this->audit->log('website', 'website.health_ok', "Health check passed for {$website->name} ({$result['latency_ms']}ms).", [
+                'actor_id' => $actor?->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+                'metadata' => [
+                    'latency_ms' => $result['latency_ms'],
+                    'wp_version' => $website->wp_version,
+                    'plugin_version' => $website->plugin_version,
+                ],
+            ]);
+
+            return [
+                'ok' => true,
+                'message' => "Healthy ({$result['latency_ms']}ms)",
+                'latency_ms' => $result['latency_ms'],
+                'data' => $data,
+            ];
+        }
+
+        $website->forceFill([
+            'connection_status' => Website::STATUS_ERROR,
+            'last_health_check_at' => now(),
+            'last_health_latency_ms' => $result['latency_ms'],
+            'last_error' => $result['error'],
+        ])->save();
+
+        $this->audit->log('website', 'website.health_failed', "Health check failed for {$website->name}: {$result['error']}", [
+            'actor_id' => $actor?->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+        ], 'warning', 'failure');
+
+        return [
+            'ok' => false,
+            'message' => $result['error'],
+            'latency_ms' => $result['latency_ms'],
+        ];
+    }
+
+    /**
+     * Securely disconnect a client website and revoke pending tokens.
+     */
+    public function disconnect(Website $website, ?User $actor = null): array
+    {
+        $remoteResult = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/disconnect', [
+            'site_key' => $website->site_key,
+            'reason' => 'disconnected_by_admin',
+        ]);
+
+        LoginToken::query()
+            ->where('website_id', $website->id)
+            ->where('status', LoginToken::STATUS_ISSUED)
+            ->update([
+                'status' => LoginToken::STATUS_REVOKED,
+                'revoked_at' => now(),
+            ]);
+
+        $website->forceFill([
+            'connection_status' => Website::STATUS_DISCONNECTED,
+            'last_error' => $remoteResult['ok'] ? null : 'Disconnected locally; remote notice failed: '.$remoteResult['error'],
+        ])->save();
+
+        $this->audit->log('website', 'website.disconnected', "Disconnected website {$website->name}.", [
+            'actor_id' => $actor?->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => ['remote_acknowledged' => $remoteResult['ok']],
+        ], 'warning', 'success');
+
+        return [
+            'ok' => true,
+            'remote_acknowledged' => $remoteResult['ok'],
+            'message' => $remoteResult['ok']
+                ? 'Website securely disconnected on both OneAccess and WordPress.'
+                : 'Website disconnected in OneAccess (remote WordPress site was unreachable).',
+        ];
+    }
+
+    /**
+     * Revoke an employee's active WordPress sessions on a connected website (with retry persistence).
+     */
+    public function revokeEmployeeOnWebsite(
+        User $employee,
+        Website $website,
+        string $reason = 'permission_revoked',
+        ?User $actor = null,
+        ?RevocationTask $task = null
+    ): RevocationTask {
+        $task ??= RevocationTask::query()->create([
+            'user_id' => $employee->id,
+            'website_id' => $website->id,
+            'triggered_by' => $actor?->id,
+            'reason' => $reason,
+            'status' => RevocationTask::STATUS_PENDING,
+            'attempts' => 0,
+            'max_attempts' => 10,
+        ]);
+
+        $result = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/revoke', [
+            'site_key' => $website->site_key,
+            'employee_id' => $employee->id,
+            'employee_email' => $employee->email,
+            'reason' => $reason,
+            'disable_user' => true,
+        ]);
+
+        $attempts = $task->attempts + 1;
+
+        if ($result['ok']) {
+            $task->forceFill([
+                'status' => RevocationTask::STATUS_COMPLETED,
+                'attempts' => $attempts,
+                'last_attempt_at' => now(),
+                'completed_at' => now(),
+                'next_retry_at' => null,
+                'last_error' => null,
+            ])->save();
+
+            $this->audit->log('revocation', 'revocation.completed', "Revoked WordPress sessions for {$employee->email} on {$website->name}.", [
+                'actor_id' => $actor?->id,
+                'target_user_id' => $employee->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+                'metadata' => [
+                    'reason' => $reason,
+                    'sessions_destroyed' => $result['data']['sessions_destroyed'] ?? null,
+                ],
+            ]);
+
+            return $task;
+        }
+
+        $exhausted = $attempts >= $task->max_attempts;
+        $backoffMinutes = min(60, (int) (2 ** min($attempts, 6)));
+
+        $task->forceFill([
+            'status' => $exhausted ? RevocationTask::STATUS_FAILED : RevocationTask::STATUS_PENDING,
+            'attempts' => $attempts,
+            'last_attempt_at' => now(),
+            'next_retry_at' => $exhausted ? null : now()->addMinutes($backoffMinutes),
+            'last_error' => $result['error'],
+        ])->save();
+
+        $this->audit->log('revocation', 'revocation.failed', "Session revocation attempt #{$attempts} failed for {$employee->email} on {$website->name}: {$result['error']}", [
+            'actor_id' => $actor?->id,
+            'target_user_id' => $employee->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => ['attempts' => $attempts, 'reason' => $reason],
+        ], $exhausted ? 'critical' : 'warning', 'failure');
+
+        return $task;
+    }
+
+    /**
+     * Restore a previously locked managed WordPress account when an employee is reactivated or re-granted access.
+     */
+    public function restoreEmployeeOnWebsite(User $employee, Website $website, string $wpRole, ?User $actor = null): array
+    {
+        if ($website->connection_status !== Website::STATUS_CONNECTED) {
+            return ['ok' => false, 'message' => 'Website not connected.'];
+        }
+
+        $result = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/restore', [
+            'site_key' => $website->site_key,
+            'employee_id' => $employee->id,
+            'employee_email' => $employee->email,
+            'wp_role' => $wpRole,
+        ]);
+
+        if ($result['ok']) {
+            $this->audit->log('permission', 'website.user_restored', "Restored managed WP account for {$employee->email} on {$website->name}.", [
+                'actor_id' => $actor?->id,
+                'target_user_id' => $employee->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+            ]);
+        }
+
+        return [
+            'ok' => $result['ok'],
+            'message' => $result['ok'] ? 'Restored on WordPress.' : $result['error'],
+        ];
+    }
+
+    /**
+     * Low-level signed HTTPS POST helper.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{ok: bool, latency_ms: int, data: array<string, mixed>, error: string}
+     */
+    private function sendSignedPost(Website $website, string $path, array $payload): array
+    {
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
+        if ($requireHttps && ! str_starts_with(strtolower($website->url), 'https://')) {
+            return [
+                'ok' => false,
+                'latency_ms' => 0,
+                'data' => [],
+                'error' => 'HTTPS-only enforcement blocked request to non-HTTPS website URL.',
+            ];
+        }
+
+        $timeout = max(5, min(60, SystemSetting::getInt('http_timeout_seconds', (int) config('oneaccess.security.http_timeout_seconds', 15))));
+        $rawBody = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $headers = $this->signer->buildRequestHeaders($website->site_key, $website->site_secret, 'POST', $path, $rawBody);
+        $url = rtrim($website->url, '/').$path;
+
+        $start = microtime(true);
+        try {
+            $response = Http::timeout($timeout)
+                ->withHeaders(array_merge($headers, [
+                    'Accept' => 'application/json',
+                    'User-Agent' => 'Techvizo-OneAccess/1.0',
+                ]))
+                ->withBody($rawBody, 'application/json')
+                ->post($url);
+
+            $latencyMs = (int) round((microtime(true) - $start) * 1000);
+
+            if ($response->successful()) {
+                $json = $response->json();
+
+                return [
+                    'ok' => true,
+                    'latency_ms' => $latencyMs,
+                    'data' => is_array($json) ? $json : [],
+                    'error' => '',
+                ];
+            }
+
+            $errorMsg = $response->json('message') ?? $response->json('error') ?? ('HTTP '.$response->status().' from WordPress plugin.');
+
+            return [
+                'ok' => false,
+                'latency_ms' => $latencyMs,
+                'data' => [],
+                'error' => (string) $errorMsg,
+            ];
+        } catch (\Throwable $e) {
+            $latencyMs = (int) round((microtime(true) - $start) * 1000);
+
+            return [
+                'ok' => false,
+                'latency_ms' => $latencyMs,
+                'data' => [],
+                'error' => 'Connection error: '.$e->getMessage(),
+            ];
+        }
+    }
+}
