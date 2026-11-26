@@ -106,6 +106,62 @@ class SuperAdminAuthorizer
         ];
     }
 
+    /**
+     * Authorize an emergency plugin unlock when the website row was removed or its secret drifted before update.
+     * Restricts verification strictly to active Super Administrator or Administrator accounts.
+     *
+     * @return array{ok: bool, user?: User, status: int, message: string}
+     */
+    public function authorizeAdminForRecovery(Request $request, string $siteKey, string $password): array
+    {
+        $throttleKey = 'wp-recovery-auth:'.sha1($siteKey).':'.($request->ip() ?? 'unknown');
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+
+            return [
+                'ok' => false,
+                'status' => 429,
+                'message' => "Too many failed recovery password attempts. Please wait {$seconds} second(s).",
+            ];
+        }
+
+        $admins = User::query()
+            ->where('is_active', true)
+            ->whereIn('role', [User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN])
+            ->get();
+
+        $matched = null;
+        foreach ($admins as $admin) {
+            if ($password !== '' && Hash::check($password, (string) $admin->password)) {
+                $matched = $admin;
+                break;
+            }
+        }
+
+        if (! $matched) {
+            RateLimiter::hit($throttleKey, 60);
+
+            $this->audit->log('security', 'security.wp_recovery_disconnect_failed', "Rejected recovery disconnect for site_key {$siteKey}: invalid Administrator password.", [
+                'metadata' => ['site_key' => $siteKey, 'wp_user_email' => $request->input('wp_user_email')],
+            ], 'warning', 'failure', $request);
+
+            return [
+                'ok' => false,
+                'status' => 403,
+                'message' => 'Invalid password or insufficient permissions for recovery disconnect.',
+            ];
+        }
+
+        RateLimiter::clear($throttleKey);
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'user' => $matched,
+            'message' => 'Authorized.',
+        ];
+    }
+
     private function findActiveSuperAdminByPassword(string $password): ?User
     {
         if ($password === '') {

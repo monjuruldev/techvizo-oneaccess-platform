@@ -353,60 +353,130 @@ class PluginCallbackController extends Controller
         ]);
     }
 
-    /**
-     * Authorize disconnecting a website directly from the WordPress plugin using the password of a
-     * Super Admin, Admin, or an active employee assigned to this website or its project.
-     */
     public function remoteDisconnect(Request $request): JsonResponse
     {
-        $website = $this->resolveWebsiteOrUnlock($request, '/api/v1/plugin/remote-disconnect');
-        if ($website instanceof JsonResponse) {
-            return $website;
-        }
-
         $validated = $request->validate([
-            'password' => ['required_without:super_admin_password', 'nullable', 'string', 'max:190'],
-            'super_admin_password' => ['required_without:password', 'nullable', 'string', 'max:190'],
+            'site_key' => ['nullable', 'string', 'max:64'],
+            'password' => ['nullable', 'string', 'max:190'],
+            'super_admin_password' => ['nullable', 'string', 'max:190'],
+            'wp_admin_verified' => ['nullable', 'boolean'],
+            'disconnect_challenge' => ['nullable', 'string', 'max:128'],
             'wp_user_login' => ['nullable', 'string', 'max:80'],
             'wp_user_email' => ['nullable', 'email', 'max:190'],
         ]);
 
         $submittedPassword = (string) ($validated['password'] ?? $validated['super_admin_password'] ?? '');
+        $wpAdminVerified = (bool) ($validated['wp_admin_verified'] ?? false);
+        $challenge = trim((string) ($validated['disconnect_challenge'] ?? ''));
 
-        $auth = $this->superAdminAuth->authorizeFromPlugin($website, $request, $submittedPassword);
+        $resolved = $this->resolveWebsiteOrUnlock($request, '/api/v1/plugin/remote-disconnect');
 
-        if (! $auth['ok']) {
-            return response()->json(['message' => $auth['message']], $auth['status']);
+        // Normal HMAC-signed match (current secret or previous_site_secret)
+        if ($resolved instanceof Website) {
+            $authorizer = null;
+
+            if (! $wpAdminVerified) {
+                $auth = $this->superAdminAuth->authorizeFromPlugin($resolved, $request, $submittedPassword);
+                if (! $auth['ok']) {
+                    return response()->json(['message' => $auth['message']], $auth['status']);
+                }
+                $authorizer = $auth['user'];
+            }
+
+            LoginToken::query()
+                ->where('website_id', $resolved->id)
+                ->where('status', LoginToken::STATUS_ISSUED)
+                ->update([
+                    'status' => LoginToken::STATUS_REVOKED,
+                    'revoked_at' => now(),
+                ]);
+
+            $resolved->forceFill([
+                'connection_status' => Website::STATUS_DISCONNECTED,
+                'last_error' => null,
+            ])->save();
+
+            $actorDesc = $authorizer
+                ? "authorized by {$authorizer->email}"
+                : 'authorized by WordPress Admin ('.($validated['wp_user_email'] ?? $validated['wp_user_login'] ?? 'wp_admin').')';
+
+            $this->audit->log('website', 'website.disconnected_from_wp', "Disconnected website {$resolved->name} directly from WordPress plugin ({$actorDesc}).", [
+                'actor_id' => $authorizer?->id,
+                'website_id' => $resolved->id,
+                'project_id' => $resolved->project_id,
+                'metadata' => [
+                    'authorized_by_id' => $authorizer?->id,
+                    'wp_admin_verified' => $wpAdminVerified,
+                    'wp_user_login' => $validated['wp_user_login'] ?? null,
+                    'wp_user_email' => $validated['wp_user_email'] ?? null,
+                ],
+            ], 'warning', 'success', $request);
+
+            $signingSecret = (string) ($request->attributes->get('oneaccess_matched_secret') ?: $resolved->site_secret);
+
+            return $this->signedUnlockResponseFor($resolved->site_key, $signingSecret, 200);
         }
 
-        /** @var User $authorizer */
-        $authorizer = $auth['user'];
+        // If already returned 410 signed unlock response via tombstone or disconnected status, return directly
+        if ($resolved->getStatusCode() === 410) {
+            return $resolved;
+        }
 
-        LoginToken::query()
-            ->where('website_id', $website->id)
-            ->where('status', LoginToken::STATUS_ISSUED)
-            ->update([
-                'status' => LoginToken::STATUS_REVOKED,
-                'revoked_at' => now(),
-            ]);
+        // Recovery fallback when site_secret drifted during an older rotation: verify password + disconnect challenge
+        $siteKey = trim((string) ($request->header('X-OneAccess-Site-Key') ?: ($validated['site_key'] ?? '')));
+        if ($siteKey !== '' && strlen($challenge) >= 16) {
+            $website = Website::query()->where('site_key', $siteKey)->first();
+            $auth = $website
+                ? $this->superAdminAuth->authorizeFromPlugin($website, $request, $submittedPassword)
+                : $this->superAdminAuth->authorizeAdminForRecovery($request, $siteKey, $submittedPassword);
 
-        $website->forceFill([
-            'connection_status' => Website::STATUS_DISCONNECTED,
-            'last_error' => null,
-        ])->save();
+            if (! $auth['ok']) {
+                return response()->json(['message' => $auth['message']], $auth['status']);
+            }
 
-        $this->audit->log('website', 'website.disconnected_from_wp', "Disconnected website {$website->name} directly from WordPress plugin (authorized by {$authorizer->email}).", [
-            'actor_id' => $authorizer->id,
-            'website_id' => $website->id,
-            'project_id' => $website->project_id,
-            'metadata' => [
-                'authorized_by_id' => $authorizer->id,
-                'wp_user_login' => $validated['wp_user_login'] ?? null,
-                'wp_user_email' => $validated['wp_user_email'] ?? null,
-            ],
-        ], 'warning', 'success', $request);
+            /** @var User $authorizer */
+            $authorizer = $auth['user'];
 
-        return $this->signedUnlockResponseFor($website->site_key, $website->site_secret, 200);
+            if ($website) {
+                LoginToken::query()
+                    ->where('website_id', $website->id)
+                    ->where('status', LoginToken::STATUS_ISSUED)
+                    ->update([
+                        'status' => LoginToken::STATUS_REVOKED,
+                        'revoked_at' => now(),
+                    ]);
+
+                $website->forceFill([
+                    'connection_status' => Website::STATUS_DISCONNECTED,
+                    'last_error' => null,
+                ])->save();
+            }
+
+            $this->audit->log('website', 'website.disconnected_from_wp_recovery', 'Authorized password recovery disconnect from WordPress plugin for site_key '.$siteKey.'.', [
+                'actor_id' => $authorizer->id,
+                'website_id' => $website?->id,
+                'project_id' => $website?->project_id,
+                'metadata' => [
+                    'authorized_by_id' => $authorizer->id,
+                    'site_key' => $siteKey,
+                    'wp_user_login' => $validated['wp_user_login'] ?? null,
+                    'wp_user_email' => $validated['wp_user_email'] ?? null,
+                ],
+            ], 'warning', 'success', $request);
+
+            $ts = (string) time();
+            $proof = hash_hmac('sha256', "recovery\n{$siteKey}\n{$ts}", $challenge);
+
+            return response()->json([
+                'status' => 'disconnected',
+                'action' => 'unlock',
+                'message' => 'Recovery disconnect authorized. WordPress plugin unlocked.',
+                'ts' => $ts,
+                'recovery_proof' => $proof,
+            ], 200);
+        }
+
+        return $resolved;
     }
 
     /**
@@ -631,17 +701,33 @@ class PluginCallbackController extends Controller
             return response()->json(['message' => 'Site secret unavailable.'], 401);
         }
 
-        $valid = is_string($siteSecret) && $siteSecret !== '' && $this->signer->verifyIncomingRequest(
-            $siteSecret,
-            $request->method(),
-            $path,
-            $timestamp,
-            $nonce,
-            $signature,
-            $request->getContent()
-        );
+        $candidateSecrets = array_values(array_filter([$siteSecret]));
+        try {
+            $prevSecret = $website->previous_site_secret;
+            if (is_string($prevSecret) && $prevSecret !== '' && ! in_array($prevSecret, $candidateSecrets, true)) {
+                $candidateSecrets[] = $prevSecret;
+            }
+        } catch (\Throwable) {
+            // Ignore unreadable previous secret
+        }
 
-        if (! $valid) {
+        $matchedSecret = null;
+        foreach ($candidateSecrets as $candidate) {
+            if ($this->signer->verifyIncomingRequest(
+                $candidate,
+                $request->method(),
+                $path,
+                $timestamp,
+                $nonce,
+                $signature,
+                $request->getContent()
+            )) {
+                $matchedSecret = $candidate;
+                break;
+            }
+        }
+
+        if ($matchedSecret === null) {
             $this->audit->log('security', 'plugin.invalid_signature', "Rejected API call with invalid/replayed HMAC signature for {$website->name}.", [
                 'website_id' => $website->id,
             ], 'critical', 'failure', $request);
@@ -649,8 +735,10 @@ class PluginCallbackController extends Controller
             return response()->json(['message' => 'Invalid request signature.'], 401);
         }
 
+        $request->attributes->set('oneaccess_matched_secret', $matchedSecret);
+
         if (! $website->is_active || $website->connection_status === Website::STATUS_DISCONNECTED) {
-            return $this->signedUnlockResponseFor($website->site_key, $siteSecret);
+            return $this->signedUnlockResponseFor($website->site_key, $matchedSecret);
         }
 
         return $website;

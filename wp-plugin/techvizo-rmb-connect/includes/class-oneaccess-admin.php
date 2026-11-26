@@ -1110,7 +1110,7 @@ class OneAccess_Admin {
         <?php else : ?>
             <div class="oa-alert oa-alert-success" style="margin-bottom:18px;">
                 <span>
-                    <strong>Protected Connection Active:</strong> Managed by <strong><?php echo esc_html( $settings['platform_name'] ); ?></strong>. Plugin deactivation and removal remain locked until authorized with a OneAccess password from a Super Admin, Admin, or an employee assigned to this website or project.
+                    <strong>Protected Connection Active:</strong> Managed by <strong><?php echo esc_html( $settings['platform_name'] ); ?></strong>. Plugin deactivation and removal remain locked until authorized with your <strong>WordPress Admin password</strong> or an authorized <strong>OneAccess password</strong>.
                 </span>
             </div>
 
@@ -1120,18 +1120,18 @@ class OneAccess_Admin {
                     <?php wp_nonce_field( 'oneaccess_disconnect_site_action', 'oneaccess_disconnect_site_nonce' ); ?>
                     <div style="padding:18px 20px;border-bottom:1px solid #f4f4f5;display:flex;align-items:center;justify-content:space-between;gap:12px;">
                         <div>
-                            <h3 style="margin:0;font-size:15px;font-weight:700;color:#09090b;">Disconnect Website from OneAccess?</h3>
-                            <div style="font-size:12px;color:#71717a;margin-top:2px;">Authorized OneAccess password required</div>
+                            <h3 style="margin:0;font-size:15px;font-weight:700;color:#09090b;">Disconnect Website?</h3>
+                            <div style="font-size:12px;color:#71717a;margin-top:2px;">WP Admin or OneAccess password required</div>
                         </div>
                         <button type="button" id="oa-disc-close" class="oa-btn oa-btn-secondary oa-btn-sm">Cancel</button>
                     </div>
                     <div style="padding:18px 20px;display:flex;flex-direction:column;gap:12px;">
                         <p style="margin:0;font-size:12.5px;color:#3f3f46;line-height:1.5;">
-                            Enter the OneAccess password of a <strong>Super Admin</strong>, <strong>Admin</strong>, or <strong>employee assigned to this website or its project</strong> to disconnect and unlock plugin removal.
+                            Enter your <strong>WordPress Admin password</strong> OR the <strong>OneAccess password</strong> of a Super Admin, Admin, or employee assigned to this website/project.
                         </p>
                         <div>
                             <label for="oa_disc_pass" style="display:block;font-size:12px;font-weight:600;color:#18181b;margin-bottom:5px;">
-                                OneAccess Password <span style="color:#dc2626;">*</span>
+                                Password <span style="color:#dc2626;">*</span>
                             </label>
                             <input
                                 id="oa_disc_pass"
@@ -1139,7 +1139,7 @@ class OneAccess_Admin {
                                 type="password"
                                 required
                                 autocomplete="current-password"
-                                placeholder="Enter authorized OneAccess password"
+                                placeholder="Enter WP Admin or OneAccess password"
                                 class="oa-input"
                                 style="width:100%;"
                             >

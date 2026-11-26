@@ -1140,4 +1140,60 @@ class OneAccessPlatformTest extends TestCase
             'status' => 'success',
         ]);
     }
+
+    public function test_wp_admin_verified_and_drifted_secret_recovery_disconnect_work_safely(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['password' => 'RecoveryPass!2026']);
+        $site = $this->createWebsite();
+        $signer = app(SigningService::class);
+        $path = '/api/v1/plugin/remote-disconnect';
+
+        // 1. Unsigned request spoofing wp_admin_verified MUST fail (401/403) and keep website connected
+        $spoofResp = $this->postJson($path, [
+            'site_key' => $site->site_key,
+            'wp_admin_verified' => true,
+            'password' => '',
+            'disconnect_challenge' => str_repeat('a', 32),
+        ]);
+        $this->assertTrue(in_array($spoofResp->getStatusCode(), [401, 403], true));
+        $this->assertSame(Website::STATUS_CONNECTED, $site->fresh()->connection_status);
+
+        // 2. Properly HMAC-signed request from WP with wp_admin_verified succeeds and disconnects
+        $rawSigned = json_encode([
+            'site_key' => $site->site_key,
+            'password' => '',
+            'wp_admin_verified' => true,
+            'wp_user_login' => 'wpadmin',
+            'wp_user_email' => 'admin@client.test',
+        ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $headersSigned = $signer->buildRequestHeaders($site->site_key, $site->site_secret, 'POST', $path, $rawSigned);
+        $this->call('POST', $path, [], [], [], array_merge([
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+        ], collect($headersSigned)->mapWithKeys(fn ($v, $k) => ['HTTP_'.strtoupper(str_replace('-', '_', $k)) => $v])->all()), $rawSigned)
+            ->assertStatus(200)
+            ->assertJson(['status' => 'disconnected', 'action' => 'unlock']);
+
+        // 3. Drifted old secret recovery with valid OneAccess password + challenge succeeds via recovery_proof
+        $oldDriftedSecret = str_repeat('b', 64);
+        $site->refresh()->forceFill(['connection_status' => Website::STATUS_CONNECTED])->save();
+        $challenge = bin2hex(random_bytes(16));
+        $rawDrifted = json_encode([
+            'site_key' => $site->site_key,
+            'password' => 'RecoveryPass!2026',
+            'disconnect_challenge' => $challenge,
+        ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $headersDrifted = $signer->buildRequestHeaders($site->site_key, $oldDriftedSecret, 'POST', $path, $rawDrifted);
+
+        $recResp = $this->call('POST', $path, [], [], [], array_merge([
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+        ], collect($headersDrifted)->mapWithKeys(fn ($v, $k) => ['HTTP_'.strtoupper(str_replace('-', '_', $k)) => $v])->all()), $rawDrifted);
+
+        $recResp->assertStatus(200)->assertJson(['status' => 'disconnected', 'action' => 'unlock']);
+        $ts = (string) $recResp->json('ts');
+        $proof = (string) $recResp->json('recovery_proof');
+        $this->assertTrue(hash_equals(hash_hmac('sha256', "recovery\n{$site->site_key}\n{$ts}", $challenge), $proof));
+        $this->assertSame(Website::STATUS_DISCONNECTED, $site->fresh()->connection_status);
+    }
 }

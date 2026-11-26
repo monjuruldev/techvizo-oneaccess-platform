@@ -30,6 +30,7 @@ class Website extends Model
         'environment',
         'site_key',
         'site_secret',
+        'previous_site_secret',
         'pairing_token_hash',
         'pairing_token_expires_at',
         'connection_status',
@@ -55,6 +56,7 @@ class Website extends Model
 
     protected $hidden = [
         'site_secret',
+        'previous_site_secret',
         'pairing_token_hash',
     ];
 
@@ -62,6 +64,7 @@ class Website extends Model
     {
         return [
             'site_secret' => 'encrypted',
+            'previous_site_secret' => 'encrypted',
             'pairing_token_expires_at' => 'datetime',
             'is_active' => 'boolean',
             'last_connected_at' => 'datetime',

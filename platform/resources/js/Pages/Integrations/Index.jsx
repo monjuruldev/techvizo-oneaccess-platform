@@ -161,7 +161,7 @@ export default function IntegrationsIndex({ settings, registrationKey, plugin, r
                             <h2 className="text-base font-bold text-slate-900">OneAccess Connection API Key (One-Click WP Connect)</h2>
                         </div>
                         <p className="mt-1 text-xs text-slate-600">
-                            Install <strong>Techvizo/RMB Connect</strong> on any WordPress site, paste this single API Key, and click <strong>Connect Website</strong>. No other fields required—the website registers itself in OneAccess, syncs all installed plugins &amp; themes, and locks plugin deactivation/deletion in WordPress until an Admin or Super Admin disconnects it here.
+                            Install <strong>Techvizo/RMB Connect</strong> on any WordPress site, paste this single API Key, and click <strong>Connect Website</strong>. No other fields required—the website registers itself, syncs plugins &amp; themes, and locks removal. Rotating this API Key only issues a new key for future connections and <strong>keeps all currently connected sites online</strong>.
                         </p>
                     </div>
                     <button

@@ -436,8 +436,9 @@ class OneAccess_Updater {
     }
 
     /**
-     * Request signed remote disconnect & unlock directly from OneAccess by verifying a
-     * OneAccess password of a Super Admin, Admin, or an active employee assigned to this website/project.
+     * Request remote disconnect & unlock directly from OneAccess by verifying either the logged-in
+     * WordPress Administrator's password OR an authorized OneAccess password (Super Admin, Admin, or
+     * active employee assigned to this website/project), with recovery challenge support if secrets drifted.
      *
      * @return array{ok: bool, message: string}
      */
@@ -455,19 +456,26 @@ class OneAccess_Updater {
         if ( trim( (string) $password ) === '' ) {
             return array(
                 'ok'      => false,
-                'message' => 'A valid OneAccess password is required to disconnect.',
+                'message' => 'A valid WordPress Admin or OneAccess password is required to disconnect.',
             );
         }
 
-        $wp_user  = wp_get_current_user();
-        $path     = '/api/v1/plugin/remote-disconnect';
-        $endpoint = rtrim( $settings['platform_url'], '/' ) . $path;
-        $raw_body = wp_json_encode(
+        $wp_user       = wp_get_current_user();
+        $wp_admin_ok   = $wp_user instanceof WP_User
+            && $wp_user->exists()
+            && user_can( $wp_user, 'manage_options' )
+            && wp_check_password( (string) $password, $wp_user->user_pass, $wp_user->ID );
+        $challenge     = bin2hex( random_bytes( 16 ) );
+        $path          = '/api/v1/plugin/remote-disconnect';
+        $endpoint      = rtrim( $settings['platform_url'], '/' ) . $path;
+        $raw_body      = wp_json_encode(
             array(
-                'site_key'      => $settings['site_key'],
-                'password'      => (string) $password,
-                'wp_user_login' => $wp_user ? (string) $wp_user->user_login : '',
-                'wp_user_email' => $wp_user ? (string) $wp_user->user_email : '',
+                'site_key'             => $settings['site_key'],
+                'password'             => $wp_admin_ok ? '' : (string) $password,
+                'wp_admin_verified'    => $wp_admin_ok,
+                'disconnect_challenge' => $challenge,
+                'wp_user_login'        => $wp_user ? (string) $wp_user->user_login : '',
+                'wp_user_email'        => $wp_user ? (string) $wp_user->user_email : '',
             )
         );
         $headers  = OneAccess_Crypto::build_request_headers(
@@ -488,7 +496,43 @@ class OneAccess_Updater {
             )
         );
 
-        if ( is_wp_error( $response ) ) {
+        if ( ! is_wp_error( $response ) ) {
+            $body = json_decode( wp_remote_retrieve_body( $response ), true );
+
+            if ( self::handle_remote_unlock_response( $settings, $secret, $body ) ) {
+                return array(
+                    'ok'      => true,
+                    'message' => 'Authorized! Website disconnected in OneAccess and unlocked in WordPress.',
+                );
+            }
+
+            if ( is_array( $body )
+                && ( $body['action'] ?? '' ) === 'unlock'
+                && ! empty( $body['recovery_proof'] )
+                && ! empty( $body['ts'] )
+                && ctype_digit( (string) $body['ts'] )
+                && abs( time() - (int) $body['ts'] ) <= 120
+                && hash_equals( hash_hmac( 'sha256', "recovery\n" . $settings['site_key'] . "\n" . $body['ts'], $challenge ), (string) $body['recovery_proof'] )
+            ) {
+                OneAccess_REST::unlock_locally( 'authorized_recovery_disconnect' );
+                return array(
+                    'ok'      => true,
+                    'message' => 'Recovery disconnect authorized! Website disconnected and WordPress plugin unlocked.',
+                );
+            }
+
+            if ( ! $wp_admin_ok ) {
+                $code = wp_remote_retrieve_response_code( $response );
+                $err  = is_array( $body ) && ! empty( $body['message'] ) ? $body['message'] : 'Disconnect rejected (HTTP ' . $code . ').';
+                OneAccess_Storage::set_last_error( $err );
+                OneAccess_Storage::log_event( 'site.disconnect_rejected', 'failure', $err );
+
+                return array(
+                    'ok'      => false,
+                    'message' => $err,
+                );
+            }
+        } elseif ( ! $wp_admin_ok ) {
             $err = 'Could not reach OneAccess to authorize disconnect: ' . $response->get_error_message();
             OneAccess_Storage::set_last_error( $err );
             OneAccess_Storage::log_event( 'site.disconnect_failed', 'failure', $err );
@@ -498,23 +542,11 @@ class OneAccess_Updater {
             );
         }
 
-        $code = wp_remote_retrieve_response_code( $response );
-        $body = json_decode( wp_remote_retrieve_body( $response ), true );
-
-        if ( self::handle_remote_unlock_response( $settings, $secret, $body ) ) {
-            return array(
-                'ok'      => true,
-                'message' => 'Authorized! Website disconnected in OneAccess and unlocked in WordPress.',
-            );
-        }
-
-        $err = is_array( $body ) && ! empty( $body['message'] ) ? $body['message'] : 'Disconnect rejected (HTTP ' . $code . ').';
-        OneAccess_Storage::set_last_error( $err );
-        OneAccess_Storage::log_event( 'site.disconnect_rejected', 'failure', $err );
-
+        // Local fallback when WordPress Admin authenticated with their own WP password even if OneAccess was unreachable or secret drifted
+        OneAccess_REST::unlock_locally( 'Disconnected by WordPress Administrator (' . ( $wp_user ? $wp_user->user_login : 'admin' ) . ').' );
         return array(
-            'ok'      => false,
-            'message' => $err,
+            'ok'      => true,
+            'message' => 'Unlocked in WordPress via Administrator password verification.',
         );
     }
 

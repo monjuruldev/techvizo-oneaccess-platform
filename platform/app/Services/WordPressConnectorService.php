@@ -302,7 +302,9 @@ class WordPressConnectorService
                 ];
             }
 
+            $oldSecret = $website->site_secret;
             $website->forceFill([
+                'previous_site_secret' => $oldSecret,
                 'site_secret' => $newSecret,
                 'pairing_token_hash' => null,
                 'pairing_token_expires_at' => null,
@@ -332,7 +334,15 @@ class WordPressConnectorService
         $pairingToken = $this->signer->generatePairingToken();
         $pairingTtl = (int) config('oneaccess.security.pairing_ttl_minutes', 30);
 
+        $oldSecret = null;
+        try {
+            $oldSecret = $website->site_secret;
+        } catch (\Throwable) {
+            $oldSecret = null;
+        }
+
         $website->forceFill([
+            'previous_site_secret' => is_string($oldSecret) && $oldSecret !== '' ? $oldSecret : $website->previous_site_secret,
             'site_secret' => $newSecret,
             'pairing_token_hash' => hash('sha256', $pairingToken),
             'pairing_token_expires_at' => now()->addMinutes($pairingTtl),
