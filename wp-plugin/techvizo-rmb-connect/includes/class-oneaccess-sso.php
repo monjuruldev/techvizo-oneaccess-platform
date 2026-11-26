@@ -6,6 +6,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class OneAccess_SSO {
 
+    /**
+     * Guard flag so OneAccess_Activity does not duplicate-log SSO logins on wp_login.
+     *
+     * @var bool
+     */
+    public static $in_sso_login = false;
+
     public function register() {
         // Intercept POST /?oneaccess_sso=callback before template rendering
         add_action( 'init', array( $this, 'handle_sso_callback' ), 1 );
@@ -93,8 +100,10 @@ class OneAccess_SSO {
             $this->fail_sso( 'role_not_allowed', $reason );
         }
 
-        $wp_user = $this->provision_or_sync_user( $payload, $requested_role );
+        self::$in_sso_login = true;
+        $wp_user            = $this->provision_or_sync_user( $payload, $requested_role );
         if ( is_wp_error( $wp_user ) ) {
+            self::$in_sso_login = false;
             OneAccess_Storage::log_event( 'sso.provision_failed', 'failure', $wp_user->get_error_message() );
             $this->report_outcome_to_platform( $settings, $secret, $jti, 'rejected', $wp_user->get_error_message() );
             $this->fail_sso( 'provision_failed', $wp_user->get_error_message() );
@@ -105,6 +114,7 @@ class OneAccess_SSO {
         wp_set_current_user( $wp_user->ID, $wp_user->user_login );
         wp_set_auth_cookie( $wp_user->ID, false, is_ssl() );
         do_action( 'wp_login', $wp_user->user_login, $wp_user );
+        self::$in_sso_login = false;
 
         OneAccess_Storage::log_event(
             'sso.login_success',

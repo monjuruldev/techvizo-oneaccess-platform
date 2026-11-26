@@ -215,10 +215,11 @@ class WebsiteController extends Controller
             ->where('website_id', $website->id)
             ->with(['actor:id,name,email', 'targetUser:id,name,email'])
             ->latest('created_at')
-            ->limit(40)
+            ->limit(60)
             ->get()
             ->map(fn (ActivityLog $l) => [
                 'id' => $l->id,
+                'source' => $l->source ?? 'platform',
                 'category' => $l->category,
                 'event' => $l->event,
                 'severity' => $l->severity,
@@ -226,6 +227,7 @@ class WebsiteController extends Controller
                 'message' => $l->message,
                 'actor' => $l->actor?->only(['id', 'name', 'email']),
                 'target_user' => $l->targetUser?->only(['id', 'name', 'email']),
+                'metadata' => $l->metadata,
                 'ip_address' => $l->ip_address,
                 'created_at' => $l->created_at?->toIso8601String(),
             ]);

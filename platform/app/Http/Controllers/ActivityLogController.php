@@ -4,8 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\User;
-use App\Models\Website;
+use App\Services\AuditLogger;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -13,6 +14,17 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ActivityLogController extends Controller
 {
+    private const SORTABLE_COLUMNS = [
+        'created_at',
+        'source',
+        'category',
+        'event',
+        'severity',
+        'status',
+    ];
+
+    public function __construct(private readonly AuditLogger $audit) {}
+
     public function index(Request $request): Response
     {
         /** @var User $user */
@@ -23,6 +35,7 @@ class ActivityLogController extends Controller
         $logs = $query->paginate(30)->withQueryString()
             ->through(fn (ActivityLog $l) => [
                 'id' => $l->id,
+                'source' => $l->source ?? 'platform',
                 'category' => $l->category,
                 'event' => $l->event,
                 'severity' => $l->severity,
@@ -47,7 +60,30 @@ class ActivityLogController extends Controller
             'employees' => $employees,
             'websites' => $websites,
             'filters' => $filters,
+            'canBulkDelete' => $user->isAdmin(),
         ]);
+    }
+
+    public function bulkDestroy(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $ids = array_values(array_unique(array_map('intval', $validated['ids'])));
+        $deleted = ActivityLog::query()->whereIn('id', $ids)->delete();
+
+        $this->audit->log('system', 'activity_logs.bulk_deleted', "Administrator deleted {$deleted} activity log record(s).", [
+            'actor_id' => $actor->id,
+            'metadata' => ['deleted_count' => $deleted],
+        ], 'warning', 'success', $request);
+
+        return back()->with('warning', "Deleted {$deleted} selected activity log record(s).");
     }
 
     public function export(Request $request): StreamedResponse
@@ -62,18 +98,22 @@ class ActivityLogController extends Controller
 
         return response()->streamDownload(function () use ($query): void {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['ID', 'Timestamp', 'Category', 'Event', 'Severity', 'Status', 'Actor', 'Target Employee', 'Website', 'IP Address', 'Message']);
+            fputcsv($out, ['ID', 'Timestamp', 'Source', 'Category', 'Event', 'Severity', 'Status', 'Actor', 'Target Employee', 'Website', 'IP Address', 'Message']);
 
             $query->chunk(500, function ($rows) use ($out): void {
                 foreach ($rows as $row) {
+                    $actorStr = $row->actor
+                        ? "{$row->actor->name} <{$row->actor->email}>"
+                        : ($row->metadata['wp_actor_email'] ?? 'System');
                     fputcsv($out, [
                         $row->id,
                         $row->created_at?->toIso8601String(),
+                        $row->source ?? 'platform',
                         $row->category,
                         $row->event,
                         $row->severity,
                         $row->status,
-                        $row->actor ? "{$row->actor->name} <{$row->actor->email}>" : 'System',
+                        $actorStr,
                         $row->targetUser ? "{$row->targetUser->name} <{$row->targetUser->email}>" : '',
                         $row->website?->name ?? '',
                         $row->ip_address ?? '',
@@ -93,8 +133,16 @@ class ActivityLogController extends Controller
      */
     private function extractFilters(Request $request): array
     {
+        $sort = (string) $request->query('sort', 'created_at');
+        if (! in_array($sort, self::SORTABLE_COLUMNS, true)) {
+            $sort = 'created_at';
+        }
+
+        $direction = strtolower((string) $request->query('direction', 'desc')) === 'asc' ? 'asc' : 'desc';
+
         return [
             'search' => trim((string) $request->query('search', '')),
+            'source' => (string) $request->query('source', ''),
             'employee_id' => (string) $request->query('employee_id', ''),
             'website_id' => (string) $request->query('website_id', ''),
             'category' => (string) $request->query('category', ''),
@@ -102,6 +150,8 @@ class ActivityLogController extends Controller
             'severity' => (string) $request->query('severity', ''),
             'date_from' => (string) $request->query('date_from', ''),
             'date_to' => (string) $request->query('date_to', ''),
+            'sort' => $sort,
+            'direction' => $direction,
         ];
     }
 
@@ -111,8 +161,7 @@ class ActivityLogController extends Controller
     private function buildFilteredQuery(User $user, array $filters): Builder
     {
         $query = ActivityLog::query()
-            ->with(['actor:id,name,email', 'targetUser:id,name,email', 'website:id,name,url'])
-            ->latest('created_at');
+            ->with(['actor:id,name,email', 'targetUser:id,name,email', 'website:id,name,url']);
 
         if ($user->isDeveloper()) {
             $query->where(function (Builder $q) use ($user): void {
@@ -132,6 +181,10 @@ class ActivityLogController extends Controller
                     ->orWhere('event', 'like', "%{$s}%")
                     ->orWhere('ip_address', 'like', "%{$s}%");
             });
+        }
+
+        if ($filters['source'] !== '' && in_array($filters['source'], ['platform', 'wordpress'], true)) {
+            $query->where('source', $filters['source']);
         }
 
         if ($filters['employee_id'] !== '') {
@@ -164,6 +217,8 @@ class ActivityLogController extends Controller
         if ($filters['date_to'] !== '') {
             $query->whereDate('created_at', '<=', $filters['date_to']);
         }
+
+        $query->orderBy($filters['sort'], $filters['direction'])->orderByDesc('id');
 
         return $query;
     }

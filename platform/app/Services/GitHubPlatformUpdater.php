@@ -395,12 +395,18 @@ class GitHubPlatformUpdater
                 }
             }
 
-            // Also sync bundled WP plugin source if parent directory is writable
+            // Also sync bundled WP plugin source and prebuilt ZIP so Integration Settings always serves the latest version
             $wpSrc = $repoExtractRoot.'/wp-plugin/techvizo-rmb-connect';
             $wpDst = dirname(base_path()).'/wp-plugin/techvizo-rmb-connect';
             if (is_dir($wpSrc) && is_writable(dirname(base_path()))) {
                 File::ensureDirectoryExists(dirname($wpDst));
                 File::copyDirectory($wpSrc, $wpDst);
+            }
+            $distPluginZip = $repoExtractRoot.'/dist/techvizo-rmb-connect.zip';
+            if (is_file($distPluginZip)) {
+                $targetZip = config('oneaccess.plugin_zip_path');
+                File::ensureDirectoryExists(dirname($targetZip));
+                File::copy($distPluginZip, $targetZip);
             }
 
             return [

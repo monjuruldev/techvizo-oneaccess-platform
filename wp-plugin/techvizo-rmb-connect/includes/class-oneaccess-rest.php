@@ -341,6 +341,7 @@ class OneAccess_REST {
             'managed_users'     => $managed_count,
             'installed_plugins' => $inventory['installed_plugins'],
             'installed_themes'  => $inventory['installed_themes'],
+            'recent_logs'       => OneAccess_Storage::export_recent_logs( 50 ),
             'server_time'       => time(),
         );
     }

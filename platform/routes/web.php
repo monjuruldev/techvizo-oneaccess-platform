@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccessRequestController;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\TwoFactorController;
@@ -92,11 +93,23 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::post('/permissions/{permission}/revoke', [PermissionController::class, 'revoke'])->name('permissions.revoke');
     });
 
-    // 6. Activity Logs
+    // 5b. Website Access Requests (Non-access users request access; Admins & PMs approve/reject)
+    Route::get('/access-requests', [AccessRequestController::class, 'index'])->name('access-requests.index');
+    Route::post('/access-requests', [AccessRequestController::class, 'store'])->name('access-requests.store');
+    Route::post('/access-requests/{accessRequest}/cancel', [AccessRequestController::class, 'cancel'])->name('access-requests.cancel');
+    Route::middleware('role:super_admin,admin,project_manager')->group(function (): void {
+        Route::post('/access-requests/{accessRequest}/approve', [AccessRequestController::class, 'approve'])->name('access-requests.approve');
+        Route::post('/access-requests/{accessRequest}/reject', [AccessRequestController::class, 'reject'])->name('access-requests.reject');
+    });
+
+    // 6. Activity Logs (with Sorting, WordPress Logs Filter, CSV Export & Admin Bulk Delete)
     Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
     Route::get('/activity-logs/export', [ActivityLogController::class, 'export'])
         ->middleware('role:super_admin,admin,project_manager')
         ->name('activity-logs.export');
+    Route::delete('/activity-logs/bulk', [ActivityLogController::class, 'bulkDestroy'])
+        ->middleware('role:super_admin,admin')
+        ->name('activity-logs.bulk-destroy');
 
     // 7. Security & Audit (Admin / Super Admin)
     Route::middleware('role:super_admin,admin')->group(function (): void {

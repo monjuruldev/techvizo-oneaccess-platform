@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AccessRequest;
 use App\Models\ActivityLog;
 use App\Models\LoginToken;
 use App\Models\Project;
@@ -72,6 +73,7 @@ class DashboardController extends Controller
                     'is_https' => $site->is_https,
                     'wp_version' => $site->wp_version,
                     'plugin_version' => $site->plugin_version,
+                    'total_updates_count' => $site->totalUpdatesCount(),
                     'last_connected_at' => $site->last_connected_at?->toIso8601String(),
                     'last_health_latency_ms' => $site->last_health_latency_ms,
                     'project' => $site->project ? [
@@ -103,6 +105,7 @@ class DashboardController extends Controller
 
         $recentActivities = $activityQuery->limit(15)->get()->map(fn (ActivityLog $log) => [
             'id' => $log->id,
+            'source' => $log->source ?? 'platform',
             'category' => $log->category,
             'event' => $log->event,
             'severity' => $log->severity,
@@ -110,9 +113,21 @@ class DashboardController extends Controller
             'message' => $log->message,
             'actor' => $log->actor?->only(['id', 'name', 'email']),
             'website' => $log->website?->only(['id', 'name', 'url']),
+            'metadata' => $log->metadata,
             'ip_address' => $log->ip_address,
             'created_at' => $log->created_at?->toIso8601String(),
         ]);
+
+        $pendingAccessRequests = 0;
+        if ($user->isAdmin()) {
+            $pendingAccessRequests = AccessRequest::query()->where('status', AccessRequest::STATUS_PENDING)->count();
+        } elseif ($user->isProjectManager()) {
+            $managedSiteIds = Website::query()->whereIn('project_id', $user->managedProjects()->pluck('projects.id'))->pluck('id');
+            $pendingAccessRequests = AccessRequest::query()
+                ->where('status', AccessRequest::STATUS_PENDING)
+                ->whereIn('website_id', $managedSiteIds)
+                ->count();
+        }
 
         $stats = [
             'total_websites' => $totalWebsites,
@@ -137,6 +152,7 @@ class DashboardController extends Controller
             'pending_revocations' => $user->isAdmin()
                 ? RevocationTask::query()->whereIn('status', [RevocationTask::STATUS_PENDING, RevocationTask::STATUS_FAILED])->count()
                 : 0,
+            'pending_access_requests' => $pendingAccessRequests,
         ];
 
         return Inertia::render('Dashboard/Index', [

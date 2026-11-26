@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { KeyRound, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
@@ -48,7 +48,7 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
             title="Client Websites"
             subtitle="Register WordPress & WooCommerce client sites, monitor connection health, and launch one-click admin sessions."
             actions={
-                user?.can_manage_websites && (
+                user?.can_manage_websites ? (
                     <button
                         type="button"
                         onClick={() => setShowCreate(true)}
@@ -57,6 +57,14 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
                         <Plus className="h-4 w-4" aria-hidden="true" />
                         <span>Add Client Website</span>
                     </button>
+                ) : (
+                    <Link
+                        href="/access-requests"
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
+                    >
+                        <KeyRound className="h-4 w-4" aria-hidden="true" />
+                        <span>Request Website Access</span>
+                    </Link>
                 )
             }
         >

@@ -1,6 +1,25 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { AlertTriangle, ArrowLeft, CheckCircle2, KeyRound, Package, Palette, Pencil, RefreshCw, ShieldOff, Trash2, Unplug, UserPlus } from 'lucide-react';
+import {
+    Activity,
+    AlertTriangle,
+    ArrowLeft,
+    CheckCircle2,
+    ChevronRight,
+    Globe,
+    KeyRound,
+    Package,
+    Palette,
+    Pencil,
+    RefreshCw,
+    Search,
+    Server,
+    ShieldOff,
+    Trash2,
+    Unplug,
+    UserPlus,
+    Users,
+} from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
@@ -10,9 +29,22 @@ import StatusBadge from '@/Components/StatusBadge';
 export default function WebsitesShow({ website, permissions, logs, employees, projects, wpRoles, platforms }) {
     const { auth } = usePage().props;
     const user = auth?.user;
+
+    // Popup Modal states
+    const [showPluginsModal, setShowPluginsModal] = useState(false);
+    const [showThemesModal, setShowThemesModal] = useState(false);
+    const [showEmployeesModal, setShowEmployeesModal] = useState(false);
+    const [showLogsModal, setShowLogsModal] = useState(false);
+    const [showGrant, setShowGrant] = useState(false);
     const [showEdit, setShowEdit] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
-    const [showGrant, setShowGrant] = useState(false);
+
+    // Lightweight modal filters
+    const [pluginQuery, setPluginQuery] = useState('');
+    const [pluginUpdatesOnly, setPluginUpdatesOnly] = useState(false);
+    const [themeQuery, setThemeQuery] = useState('');
+    const [themeUpdatesOnly, setThemeUpdatesOnly] = useState(false);
+    const [logSourceFilter, setLogSourceFilter] = useState('');
 
     const editForm = useForm({
         name: website.name,
@@ -33,6 +65,33 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
         notes: '',
     });
 
+    const installedPlugins = website.installed_plugins || [];
+    const installedThemes = website.installed_themes || [];
+    const activeEmployeesCount = permissions.filter((p) => p.is_active).length;
+
+    const filteredPlugins = useMemo(() => {
+        const q = pluginQuery.trim().toLowerCase();
+        return installedPlugins.filter((p) => {
+            if (pluginUpdatesOnly && !p.update_available) return false;
+            if (q && !String(p.name || '').toLowerCase().includes(q) && !String(p.author || '').toLowerCase().includes(q)) return false;
+            return true;
+        });
+    }, [installedPlugins, pluginQuery, pluginUpdatesOnly]);
+
+    const filteredThemes = useMemo(() => {
+        const q = themeQuery.trim().toLowerCase();
+        return installedThemes.filter((t) => {
+            if (themeUpdatesOnly && !t.update_available) return false;
+            if (q && !String(t.name || '').toLowerCase().includes(q) && !String(t.author || '').toLowerCase().includes(q)) return false;
+            return true;
+        });
+    }, [installedThemes, themeQuery, themeUpdatesOnly]);
+
+    const filteredLogs = useMemo(() => {
+        if (!logSourceFilter) return logs;
+        return logs.filter((l) => l.source === logSourceFilter);
+    }, [logs, logSourceFilter]);
+
     const handleEdit = (e) => {
         e.preventDefault();
         editForm.put(`/websites/${website.id}`, {
@@ -50,6 +109,53 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
         });
     };
 
+    const summaryCards = [
+        {
+            id: 'plugins',
+            title: 'Installed Plugins',
+            count: installedPlugins.length,
+            badge: website.plugins_updates_count > 0 ? `${website.plugins_updates_count} update(s)` : 'Up to date',
+            badgeTone: website.plugins_updates_count > 0 ? 'bg-amber-100 text-amber-900' : 'bg-emerald-50 text-emerald-800',
+            icon: Package,
+            iconTone: 'bg-sky-50 text-sky-600',
+            onClick: () => setShowPluginsModal(true),
+            cta: 'Inspect Plugins',
+        },
+        {
+            id: 'themes',
+            title: 'Installed Themes',
+            count: installedThemes.length,
+            badge: website.themes_updates_count > 0 ? `${website.themes_updates_count} update(s)` : 'Up to date',
+            badgeTone: website.themes_updates_count > 0 ? 'bg-amber-100 text-amber-900' : 'bg-emerald-50 text-emerald-800',
+            icon: Palette,
+            iconTone: 'bg-indigo-50 text-indigo-600',
+            onClick: () => setShowThemesModal(true),
+            cta: 'Inspect Themes',
+        },
+        {
+            id: 'employees',
+            title: 'Assigned Employees',
+            count: activeEmployeesCount,
+            badge: `${permissions.length} total record(s)`,
+            badgeTone: 'bg-slate-100 text-slate-700',
+            icon: Users,
+            iconTone: 'bg-emerald-50 text-emerald-600',
+            onClick: () => setShowEmployeesModal(true),
+            cta: 'Manage Access',
+        },
+        {
+            id: 'logs',
+            title: 'Website & WP Logs',
+            count: logs.length,
+            badge: `${logs.filter((l) => l.source === 'wordpress').length} from WP`,
+            badgeTone: 'bg-indigo-50 text-indigo-800',
+            icon: Activity,
+            iconTone: 'bg-amber-50 text-amber-600',
+            onClick: () => setShowLogsModal(true),
+            cta: 'View Activity',
+        },
+    ];
+
     return (
         <AppLayout
             title={website.name}
@@ -66,82 +172,135 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
 
                     <OneClickLoginButton websiteId={website.id} websiteName={website.name} disabled={!website.can_login} />
 
+                    {website.can_manage && (
+                        <button
+                            type="button"
+                            onClick={() => router.post(`/websites/${website.id}/health-check`, { force_refresh: true })}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                            <span>Sync Now</span>
+                        </button>
+                    )}
+
                     {user?.can_manage_websites && (
-                        <>
-                            <button
-                                type="button"
-                                onClick={() => router.post(`/websites/${website.id}/verify`)}
-                                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-sm font-semibold text-white hover:bg-emerald-700"
-                            >
-                                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                                <span>Verify Connection</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => router.post(`/websites/${website.id}/health-check`)}
-                                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
-                            >
-                                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                                <span>Health Check</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setShowEdit(true)}
-                                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
-                            >
-                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                                <span>Edit</span>
-                            </button>
-                        </>
+                        <button
+                            type="button"
+                            onClick={() => setShowEdit(true)}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                            <span>Edit</span>
+                        </button>
                     )}
                 </div>
             }
         >
             <Head title={website.name} />
 
-            {/* Connection & Telemetry Summary */}
-            <section className="grid gap-4 md:grid-cols-3">
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs md:col-span-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h2 className="text-base font-bold text-slate-900">Connection &amp; Integration Status</h2>
+            {/* WordPress Core Update Alert */}
+            {website.wp_new_version && website.wp_version && website.wp_new_version !== website.wp_version && (
+                <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3.5 text-sm text-amber-950">
+                    <div className="flex items-center gap-2.5">
+                        <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+                        <span>
+                            <strong>WordPress Core Update Available:</strong> <code>v{website.wp_version}</code> &rarr; <code>v{website.wp_new_version}</code>
+                        </span>
+                    </div>
+                    {website.can_manage && (
+                        <button
+                            type="button"
+                            onClick={() => router.post(`/websites/${website.id}/health-check`, { force_refresh: true })}
+                            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                        >
+                            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Re-check</span>
+                        </button>
+                    )}
+                </div>
+            )}
+
+            {/* 4 Compact Interactive Popup Launcher Cards */}
+            <section aria-label="Website quick panels" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {summaryCards.map((card) => {
+                    const Icon = card.icon;
+                    return (
+                        <button
+                            key={card.id}
+                            type="button"
+                            onClick={card.onClick}
+                            className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-xs transition hover:border-sky-300 hover:shadow-md"
+                        >
+                            <div className="flex items-center justify-between gap-2">
+                                <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${card.iconTone}`}>
+                                    <Icon className="h-5 w-5" aria-hidden="true" />
+                                </span>
+                                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${card.badgeTone}`}>
+                                    {card.badge}
+                                </span>
+                            </div>
+                            <div className="mt-4">
+                                <p className="text-2xl font-bold tracking-tight text-slate-900">{card.count}</p>
+                                <p className="text-xs font-semibold text-slate-500">{card.title}</p>
+                            </div>
+                            <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs font-semibold text-sky-700 group-hover:text-sky-800">
+                                <span>{card.cta}</span>
+                                <ChevronRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden="true" />
+                            </div>
+                        </button>
+                    );
+                })}
+            </section>
+
+            {/* Compact Connection Info & Connector Controls */}
+            <section className="grid gap-5 lg:grid-cols-3">
+                <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
+                        <h2 className="text-base font-bold text-slate-900">Connection &amp; Telemetry Overview</h2>
                         <StatusBadge status={website.connection_status} />
                     </div>
 
-                    <dl className="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+                    <dl className="mt-4 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
                         <div>
                             <dt className="text-xs font-semibold text-slate-500">Site Key</dt>
                             <dd className="mt-0.5 font-mono text-xs text-slate-900 break-all">{website.site_key}</dd>
                         </div>
                         <div>
-                            <dt className="text-xs font-semibold text-slate-500">Project</dt>
+                            <dt className="text-xs font-semibold text-slate-500">Client Project</dt>
                             <dd className="mt-0.5 font-medium text-slate-800">
                                 {website.project ? `${website.project.name} (${website.project.client_name})` : 'Unassigned'}
                             </dd>
                         </div>
                         <div>
-                            <dt className="text-xs font-semibold text-slate-500">Platform &amp; Environment</dt>
+                            <dt className="text-xs font-semibold text-slate-500">Platform &amp; Transport</dt>
                             <dd className="mt-0.5 capitalize text-slate-800">
                                 {website.platform_type} • {website.environment} • {website.is_https ? 'HTTPS' : 'HTTP'}
                             </dd>
                         </div>
                         <div>
-                            <dt className="text-xs font-semibold text-slate-500">Telemetry</dt>
-                            <dd className="mt-0.5 text-slate-800">
-                                WP {website.wp_version || '—'} • PHP {website.php_version || '—'} • Plugin {website.plugin_version || '—'}
+                            <dt className="text-xs font-semibold text-slate-500">Server Versions</dt>
+                            <dd className="mt-0.5 font-mono text-xs text-slate-800">
+                                WP {website.wp_version || '—'} • PHP {website.php_version || '—'} • Connect v{website.plugin_version || '—'}
                             </dd>
                         </div>
                         <div>
                             <dt className="text-xs font-semibold text-slate-500">Last Connected</dt>
-                            <dd className="mt-0.5 text-slate-700">{formatDateTime(website.last_connected_at)}</dd>
+                            <dd className="mt-0.5 text-xs text-slate-700">{formatDateTime(website.last_connected_at)}</dd>
                         </div>
                         <div>
-                            <dt className="text-xs font-semibold text-slate-500">Last Health Check</dt>
-                            <dd className="mt-0.5 text-slate-700">
-                                {formatDateTime(website.last_health_check_at)}
+                            <dt className="text-xs font-semibold text-slate-500">Last Inventory &amp; Health Sync</dt>
+                            <dd className="mt-0.5 text-xs text-slate-700">
+                                {formatDateTime(website.inventory_synced_at || website.last_health_check_at)}
                                 {website.last_health_latency_ms ? ` (${website.last_health_latency_ms}ms)` : ''}
                             </dd>
                         </div>
                     </dl>
+
+                    {website.notes && (
+                        <div className="mt-4 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+                            <strong className="text-slate-800">Notes:</strong> {website.notes}
+                        </div>
+                    )}
 
                     {website.last_error && (
                         <div role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
@@ -150,38 +309,48 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                     )}
                 </div>
 
+                {/* Compact Connector Controls */}
                 {user?.can_manage_websites && (
-                    <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                    <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
                         <div>
                             <h2 className="text-base font-bold text-slate-900">Connector Controls</h2>
                             <p className="mt-1 text-xs text-slate-500">
-                                Rotate encrypted integration secrets, issue a new pairing token, or cleanly disconnect this WordPress site.
+                                Verify connectivity, rotate encrypted credentials, or disconnect to unlock plugin removal in WordPress.
                             </p>
                         </div>
 
-                        <div className="mt-4 space-y-2.5">
+                        <div className="mt-4 space-y-2">
+                            <button
+                                type="button"
+                                onClick={() => router.post(`/websites/${website.id}/verify`)}
+                                className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
+                            >
+                                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                                <span>Verify Connection</span>
+                            </button>
+
                             <button
                                 type="button"
                                 onClick={() => router.post(`/websites/${website.id}/regenerate-credentials`)}
-                                className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-3 text-xs font-semibold text-sky-900 hover:bg-sky-100"
+                                className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-3 text-xs font-semibold text-sky-900 hover:bg-sky-100"
                             >
                                 <KeyRound className="h-4 w-4" aria-hidden="true" />
-                                <span>Rotate Credentials &amp; Pairing Token</span>
+                                <span>Rotate Site Secret</span>
                             </button>
 
                             <button
                                 type="button"
                                 onClick={() => router.post(`/websites/${website.id}/disconnect`)}
-                                className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                                className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100"
                             >
                                 <Unplug className="h-4 w-4" aria-hidden="true" />
-                                <span>Disconnect Website</span>
+                                <span>Disconnect &amp; Unlock WP Plugin</span>
                             </button>
 
                             <button
                                 type="button"
                                 onClick={() => setShowDelete(true)}
-                                className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+                                className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 text-xs font-semibold text-rose-800 hover:bg-rose-100"
                             >
                                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                                 <span>Delete Website Record</span>
@@ -191,233 +360,275 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                 )}
             </section>
 
-            {/* WordPress Core Update Alert */}
-            {website.wp_new_version && website.wp_version && website.wp_new_version !== website.wp_version && (
-                <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-4 text-sm text-amber-950">
-                    <div className="flex items-center gap-2.5">
-                        <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
-                        <span>
-                            <strong>WordPress Core Update Available:</strong> Installed <code>v{website.wp_version}</code> &rarr; Latest <code>v{website.wp_new_version}</code>
-                        </span>
-                    </div>
-                    {website.can_manage && (
-                        <button
-                            type="button"
-                            onClick={() => router.post(`/websites/${website.id}/health-check`, { force_refresh: true })}
-                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-                        >
-                            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Re-check Updates</span>
-                        </button>
-                    )}
-                </div>
-            )}
-
-            {/* Installed Plugins & Themes Inventory + Available Updates */}
-            <section className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                        <h2 className="text-lg font-bold text-slate-900">
-                            Installed Plugins &amp; Themes
-                            {website.total_updates_count > 0 && (
-                                <span className="ml-2 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">
-                                    {website.total_updates_count} update(s) available
-                                </span>
-                            )}
-                        </h2>
-                        <p className="text-xs text-slate-500">
-                            Synced directly from WordPress via Techvizo/RMB Connect.
-                            {website.inventory_synced_at ? ` Last synced: ${formatDateTime(website.inventory_synced_at)}.` : ' Click Sync Inventory to fetch installed plugins and themes.'}
-                        </p>
-                    </div>
-                    {website.can_manage && (
-                        <button
-                            type="button"
-                            onClick={() => router.post(`/websites/${website.id}/health-check`, { force_refresh: true })}
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
-                        >
-                            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Sync Plugins &amp; Themes Now</span>
-                        </button>
-                    )}
-                </div>
-
-                <div className="grid gap-6 xl:grid-cols-2">
-                    {/* Plugins Table */}
-                    <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800">
-                                <Package className="h-4 w-4 text-sky-600" aria-hidden="true" />
-                                <span>Installed Plugins ({(website.installed_plugins || []).length})</span>
-                            </h3>
-                            <span className="text-xs font-semibold text-slate-500">
-                                {website.plugins_updates_count} update(s)
-                            </span>
+            {/* POPUP MODAL 1: Installed Plugins & Updates */}
+            <ModalDialog
+                open={showPluginsModal}
+                onClose={() => setShowPluginsModal(false)}
+                title={`Installed Plugins (${installedPlugins.length})`}
+                description={`${website.plugins_updates_count} update(s) available on ${website.name}.`}
+                maxWidth="max-w-3xl"
+            >
+                <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="relative min-w-[200px] flex-1">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            <input
+                                type="search"
+                                value={pluginQuery}
+                                onChange={(e) => setPluginQuery(e.target.value)}
+                                placeholder="Search plugins…"
+                                className="min-h-[38px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                            />
                         </div>
-                        <ResponsiveTable
-                            caption="Installed WordPress plugins and update status"
-                            headers={['Plugin', 'Version', 'Status', 'Update']}
-                            isEmpty={(website.installed_plugins || []).length === 0}
-                            emptyText="No plugin inventory synced yet. Connect or click Sync Plugins & Themes Now."
-                        >
-                            {(website.installed_plugins || []).map((p, idx) => (
-                                <tr key={p.slug || idx}>
-                                    <th scope="row" className="px-4 py-2.5 text-left font-medium text-slate-900">
-                                        <div>{p.name}</div>
-                                        {p.author && <div className="text-[11px] font-normal text-slate-400">{p.author}</div>}
-                                    </th>
-                                    <td data-label="Version" className="px-4 py-2.5 font-mono text-xs text-slate-700">
-                                        v{p.version || '—'}
-                                    </td>
-                                    <td data-label="Status" className="px-4 py-2.5">
-                                        <StatusBadge status={p.is_active ? 'active' : 'inactive'} label={p.is_active ? 'Active' : 'Inactive'} />
-                                    </td>
-                                    <td data-label="Update" className="px-4 py-2.5 whitespace-nowrap">
-                                        {p.update_available ? (
-                                            <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-mono text-xs font-bold text-amber-900">
-                                                Update &rarr; v{p.new_version}
-                                            </span>
-                                        ) : (
-                                            <span className="text-xs font-medium text-emerald-700">Up to date</span>
-                                        )}
-                                    </td>
-                                </tr>
-                            ))}
-                        </ResponsiveTable>
+                        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+                            <input
+                                type="checkbox"
+                                checked={pluginUpdatesOnly}
+                                onChange={(e) => setPluginUpdatesOnly(e.target.checked)}
+                                className="h-4 w-4 accent-sky-600"
+                            />
+                            <span>Updates only ({website.plugins_updates_count})</span>
+                        </label>
+                        {website.can_manage && (
+                            <button
+                                type="button"
+                                onClick={() => router.post(`/websites/${website.id}/health-check`, { force_refresh: true })}
+                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-sky-600"
+                            >
+                                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Refresh</span>
+                            </button>
+                        )}
                     </div>
 
-                    {/* Themes Table */}
-                    <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800">
-                                <Palette className="h-4 w-4 text-indigo-600" aria-hidden="true" />
-                                <span>Installed Themes ({(website.installed_themes || []).length})</span>
-                            </h3>
-                            <span className="text-xs font-semibold text-slate-500">
-                                {website.themes_updates_count} update(s)
-                            </span>
+                    <ResponsiveTable
+                        caption="Installed WordPress plugins"
+                        headers={['Plugin', 'Version', 'Status', 'Update']}
+                        isEmpty={filteredPlugins.length === 0}
+                        emptyText={installedPlugins.length === 0 ? 'No plugin inventory synced yet. Click Refresh to sync.' : 'No plugins match your filter.'}
+                    >
+                        {filteredPlugins.map((p, idx) => (
+                            <tr key={p.slug || idx}>
+                                <th scope="row" className="px-4 py-2.5 text-left font-medium text-slate-900">
+                                    <div>{p.name}</div>
+                                    {p.author && <div className="text-[11px] font-normal text-slate-400">{p.author}</div>}
+                                </th>
+                                <td data-label="Version" className="px-4 py-2.5 font-mono text-xs text-slate-700">v{p.version || '—'}</td>
+                                <td data-label="Status" className="px-4 py-2.5">
+                                    <StatusBadge status={p.is_active ? 'active' : 'inactive'} label={p.is_active ? 'Active' : 'Inactive'} />
+                                </td>
+                                <td data-label="Update" className="px-4 py-2.5 whitespace-nowrap">
+                                    {p.update_available ? (
+                                        <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-mono text-xs font-bold text-amber-900">
+                                            Update &rarr; v{p.new_version}
+                                        </span>
+                                    ) : (
+                                        <span className="text-xs font-medium text-emerald-700">Up to date</span>
+                                    )}
+                                </td>
+                            </tr>
+                        ))}
+                    </ResponsiveTable>
+                </div>
+            </ModalDialog>
+
+            {/* POPUP MODAL 2: Installed Themes & Updates */}
+            <ModalDialog
+                open={showThemesModal}
+                onClose={() => setShowThemesModal(false)}
+                title={`Installed Themes (${installedThemes.length})`}
+                description={`${website.themes_updates_count} theme update(s) available on ${website.name}.`}
+                maxWidth="max-w-3xl"
+            >
+                <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="relative min-w-[200px] flex-1">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            <input
+                                type="search"
+                                value={themeQuery}
+                                onChange={(e) => setThemeQuery(e.target.value)}
+                                placeholder="Search themes…"
+                                className="min-h-[38px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                            />
                         </div>
-                        <ResponsiveTable
-                            caption="Installed WordPress themes and update status"
-                            headers={['Theme', 'Version', 'Status', 'Update']}
-                            isEmpty={(website.installed_themes || []).length === 0}
-                            emptyText="No theme inventory synced yet. Connect or click Sync Plugins & Themes Now."
-                        >
-                            {(website.installed_themes || []).map((t, idx) => (
-                                <tr key={t.slug || idx}>
-                                    <th scope="row" className="px-4 py-2.5 text-left font-medium text-slate-900">
-                                        <div>{t.name}</div>
-                                        {t.author && <div className="text-[11px] font-normal text-slate-400">{t.author}</div>}
-                                    </th>
-                                    <td data-label="Version" className="px-4 py-2.5 font-mono text-xs text-slate-700">
-                                        v{t.version || '—'}
-                                    </td>
-                                    <td data-label="Status" className="px-4 py-2.5">
-                                        <StatusBadge status={t.is_active ? 'active' : 'inactive'} label={t.is_active ? 'Active Theme' : 'Installed'} />
-                                    </td>
-                                    <td data-label="Update" className="px-4 py-2.5 whitespace-nowrap">
-                                        {t.update_available ? (
-                                            <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-mono text-xs font-bold text-amber-900">
-                                                Update &rarr; v{t.new_version}
-                                            </span>
-                                        ) : (
-                                            <span className="text-xs font-medium text-emerald-700">Up to date</span>
-                                        )}
-                                    </td>
-                                </tr>
-                            ))}
-                        </ResponsiveTable>
+                        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+                            <input
+                                type="checkbox"
+                                checked={themeUpdatesOnly}
+                                onChange={(e) => setThemeUpdatesOnly(e.target.checked)}
+                                className="h-4 w-4 accent-sky-600"
+                            />
+                            <span>Updates only ({website.themes_updates_count})</span>
+                        </label>
                     </div>
-                </div>
-            </section>
 
-            {/* Assigned Employees */}
-            <section className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                        <h2 className="text-lg font-bold text-slate-900">Assigned Employees &amp; WordPress Roles</h2>
-                        <p className="text-xs text-slate-500">
-                            Only employees listed as Active below can perform one-click login into this website.
-                        </p>
-                    </div>
+                    <ResponsiveTable
+                        caption="Installed WordPress themes"
+                        headers={['Theme', 'Version', 'Status', 'Update']}
+                        isEmpty={filteredThemes.length === 0}
+                        emptyText={installedThemes.length === 0 ? 'No theme inventory synced yet.' : 'No themes match your filter.'}
+                    >
+                        {filteredThemes.map((t, idx) => (
+                            <tr key={t.slug || idx}>
+                                <th scope="row" className="px-4 py-2.5 text-left font-medium text-slate-900">
+                                    <div>{t.name}</div>
+                                    {t.author && <div className="text-[11px] font-normal text-slate-400">{t.author}</div>}
+                                </th>
+                                <td data-label="Version" className="px-4 py-2.5 font-mono text-xs text-slate-700">v{t.version || '—'}</td>
+                                <td data-label="Status" className="px-4 py-2.5">
+                                    <StatusBadge status={t.is_active ? 'active' : 'inactive'} label={t.is_active ? 'Active Theme' : 'Installed'} />
+                                </td>
+                                <td data-label="Update" className="px-4 py-2.5 whitespace-nowrap">
+                                    {t.update_available ? (
+                                        <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-mono text-xs font-bold text-amber-900">
+                                            Update &rarr; v{t.new_version}
+                                        </span>
+                                    ) : (
+                                        <span className="text-xs font-medium text-emerald-700">Up to date</span>
+                                    )}
+                                </td>
+                            </tr>
+                        ))}
+                    </ResponsiveTable>
+                </div>
+            </ModalDialog>
+
+            {/* POPUP MODAL 3: Assigned Employees */}
+            <ModalDialog
+                open={showEmployeesModal}
+                onClose={() => setShowEmployeesModal(false)}
+                title={`Assigned Employees (${activeEmployeesCount} active)`}
+                description={`Employees authorised for one-click WordPress login on ${website.name}.`}
+                maxWidth="max-w-3xl"
+            >
+                <div className="space-y-4">
                     {website.can_manage && (
-                        <button
-                            type="button"
-                            onClick={() => setShowGrant(true)}
-                            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-slate-900 px-3.5 text-sm font-semibold text-white hover:bg-sky-600"
-                        >
-                            <UserPlus className="h-4 w-4" aria-hidden="true" />
-                            <span>Assign Employee</span>
-                        </button>
+                        <div className="flex justify-end">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setShowEmployeesModal(false);
+                                    setShowGrant(true);
+                                }}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-sky-600"
+                            >
+                                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                                <span>Assign Employee</span>
+                            </button>
+                        </div>
                     )}
+
+                    <ResponsiveTable
+                        caption="Employees assigned to this website"
+                        headers={['Employee', 'WP Role', 'Status', 'Expires', 'Actions']}
+                        isEmpty={permissions.length === 0}
+                        emptyText="No employees are assigned to this website yet."
+                    >
+                        {permissions.map((perm) => (
+                            <tr key={perm.id}>
+                                <th scope="row" className="px-4 py-2.5 text-left font-medium text-slate-900">
+                                    <div>{perm.user?.name || 'Deleted User'}</div>
+                                    <div className="text-xs font-normal text-slate-500">{perm.user?.email}</div>
+                                </th>
+                                <td data-label="WP Role" className="px-4 py-2.5">
+                                    <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">{perm.wp_role}</span>
+                                </td>
+                                <td data-label="Status" className="px-4 py-2.5">
+                                    <StatusBadge status={perm.is_active ? 'active' : 'revoked'} />
+                                </td>
+                                <td data-label="Expires" className="px-4 py-2.5 text-xs text-slate-500">
+                                    {perm.expires_at ? formatDateTime(perm.expires_at) : 'No expiry'}
+                                </td>
+                                <td data-label="Actions" className="px-4 py-2.5">
+                                    {website.can_manage && perm.is_active && (
+                                        <button
+                                            type="button"
+                                            onClick={() => router.post(`/permissions/${perm.id}/revoke`)}
+                                            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                                        >
+                                            <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
+                                            <span>Revoke</span>
+                                        </button>
+                                    )}
+                                </td>
+                            </tr>
+                        ))}
+                    </ResponsiveTable>
                 </div>
+            </ModalDialog>
 
-                <ResponsiveTable
-                    caption="Employees assigned to this website"
-                    headers={['Employee', 'WP Role', 'Status', 'Expires', 'Granted By', 'Actions']}
-                    isEmpty={permissions.length === 0}
-                    emptyText="No employees are assigned to this website yet."
-                >
-                    {permissions.map((perm) => (
-                        <tr key={perm.id}>
-                            <th scope="row" className="px-4 py-3 text-left font-medium text-slate-900">
-                                <div>{perm.user?.name || 'Deleted User'}</div>
-                                <div className="text-xs font-normal text-slate-500">{perm.user?.email}</div>
-                            </th>
-                            <td data-label="WP Role" className="px-4 py-3">
-                                <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">
-                                    {perm.wp_role}
-                                </span>
-                            </td>
-                            <td data-label="Status" className="px-4 py-3">
-                                <StatusBadge status={perm.is_active ? 'active' : 'revoked'} />
-                            </td>
-                            <td data-label="Expires" className="px-4 py-3 text-xs text-slate-500">
-                                {perm.expires_at ? formatDateTime(perm.expires_at) : 'No expiry'}
-                            </td>
-                            <td data-label="Granted By" className="px-4 py-3 text-xs text-slate-600">
-                                {perm.granted_by || '—'}
-                            </td>
-                            <td data-label="Actions" className="px-4 py-3">
-                                {website.can_manage && perm.is_active && (
-                                    <button
-                                        type="button"
-                                        onClick={() => router.post(`/permissions/${perm.id}/revoke`)}
-                                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                                    >
-                                        <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
-                                        <span>Revoke</span>
-                                    </button>
-                                )}
-                            </td>
-                        </tr>
-                    ))}
-                </ResponsiveTable>
-            </section>
+            {/* POPUP MODAL 4: Website & WordPress Activity Logs */}
+            <ModalDialog
+                open={showLogsModal}
+                onClose={() => setShowLogsModal(false)}
+                title={`Website & WordPress Activity (${logs.length})`}
+                description={`Recent central & WordPress activity logs recorded for ${website.name}.`}
+                maxWidth="max-w-4xl"
+            >
+                <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            {[
+                                ['', 'All Sources'],
+                                ['wordpress', 'WordPress Only'],
+                                ['platform', 'Platform Only'],
+                            ].map(([val, label]) => (
+                                <button
+                                    key={val}
+                                    type="button"
+                                    onClick={() => setLogSourceFilter(val)}
+                                    className={`min-h-[34px] rounded-lg border px-3 text-xs font-semibold ${
+                                        logSourceFilter === val
+                                            ? 'border-sky-600 bg-sky-600 text-white'
+                                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                                    }`}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                        <Link
+                            href={`/activity-logs?website_id=${website.id}`}
+                            className="text-xs font-semibold text-sky-700 hover:underline"
+                        >
+                            Open full Activity Logs &rarr;
+                        </Link>
+                    </div>
 
-            {/* Website Login & Event History */}
-            <section className="space-y-3">
-                <h2 className="text-lg font-bold text-slate-900">Website Login &amp; Connection History</h2>
-                <ResponsiveTable
-                    caption="Website login and security history"
-                    headers={['Time', 'Actor', 'Event', 'Status', 'IP', 'Message']}
-                    isEmpty={logs.length === 0}
-                    emptyText="No activity logged for this website yet."
-                >
-                    {logs.map((log) => (
-                        <tr key={log.id}>
-                            <th scope="row" className="px-4 py-3 text-left text-xs font-medium text-slate-500 whitespace-nowrap">
-                                {formatDateTime(log.created_at)}
-                            </th>
-                            <td data-label="Actor" className="px-4 py-3 text-xs text-slate-800">{log.actor?.name || 'System'}</td>
-                            <td data-label="Event" className="px-4 py-3 font-mono text-xs text-slate-600">{log.event}</td>
-                            <td data-label="Status" className="px-4 py-3"><StatusBadge status={log.status} /></td>
-                            <td data-label="IP" className="px-4 py-3 font-mono text-xs text-slate-500">{log.ip_address || '—'}</td>
-                            <td data-label="Message" className="px-4 py-3 text-xs text-slate-600">{log.message}</td>
-                        </tr>
-                    ))}
-                </ResponsiveTable>
-            </section>
+                    <ResponsiveTable
+                        caption="Website and WordPress activity logs"
+                        headers={['Time', 'Source', 'Actor', 'Event', 'Status', 'Message']}
+                        isEmpty={filteredLogs.length === 0}
+                        emptyText="No logs recorded for this website yet."
+                    >
+                        {filteredLogs.map((log) => (
+                            <tr key={log.id}>
+                                <th scope="row" className="px-3 py-2.5 text-left text-xs font-medium text-slate-500 whitespace-nowrap">
+                                    {formatDateTime(log.created_at)}
+                                </th>
+                                <td data-label="Source" className="px-3 py-2.5">
+                                    {log.source === 'wordpress' ? (
+                                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                                            <Globe className="h-3 w-3" aria-hidden="true" /> WP
+                                        </span>
+                                    ) : (
+                                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                                            <Server className="h-3 w-3" aria-hidden="true" /> Platform
+                                        </span>
+                                    )}
+                                </td>
+                                <td data-label="Actor" className="px-3 py-2.5 text-xs text-slate-800">
+                                    {log.actor?.name || log.metadata?.wp_actor_email || 'System'}
+                                </td>
+                                <td data-label="Event" className="px-3 py-2.5 font-mono text-xs text-slate-600 whitespace-nowrap">{log.event}</td>
+                                <td data-label="Status" className="px-3 py-2.5"><StatusBadge status={log.status} /></td>
+                                <td data-label="Message" className="px-3 py-2.5 text-xs text-slate-600">{log.message}</td>
+                            </tr>
+                        ))}
+                    </ResponsiveTable>
+                </div>
+            </ModalDialog>
 
             {/* Grant Employee Access Modal */}
             <ModalDialog
@@ -546,7 +757,7 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                 </form>
             </ModalDialog>
 
-            {/* Destructive Delete Confirmation Modal (autofocus on Cancel per dialog guide) */}
+            {/* Destructive Delete Confirmation Modal */}
             <ModalDialog
                 open={showDelete}
                 onClose={() => setShowDelete(false)}

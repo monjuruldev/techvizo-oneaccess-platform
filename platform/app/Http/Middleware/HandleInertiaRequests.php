@@ -2,8 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\AccessRequest;
 use App\Models\RevocationTask;
 use App\Models\SystemSetting;
+use App\Models\Website;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Middleware;
@@ -25,6 +27,7 @@ class HandleInertiaRequests extends Middleware
 
         $user = $request->user();
         $pendingRevocations = 0;
+        $pendingAccessRequests = 0;
 
         if ($user && $user->isAdmin()) {
             try {
@@ -35,6 +38,23 @@ class HandleInertiaRequests extends Middleware
                 }
             } catch (\Throwable) {
                 $pendingRevocations = 0;
+            }
+        }
+
+        if ($user && ($user->isAdmin() || $user->isProjectManager())) {
+            try {
+                if (Schema::hasTable('access_requests')) {
+                    $reqQuery = AccessRequest::query()->where('status', AccessRequest::STATUS_PENDING);
+                    if (! $user->isAdmin()) {
+                        $managedSiteIds = Website::query()
+                            ->whereIn('project_id', $user->managedProjects()->pluck('projects.id'))
+                            ->pluck('id');
+                        $reqQuery->whereIn('website_id', $managedSiteIds);
+                    }
+                    $pendingAccessRequests = $reqQuery->count();
+                }
+            } catch (\Throwable) {
+                $pendingAccessRequests = 0;
             }
         }
 
@@ -64,6 +84,7 @@ class HandleInertiaRequests extends Middleware
             ],
             'alerts' => [
                 'pending_revocations' => $pendingRevocations,
+                'pending_access_requests' => $pendingAccessRequests,
             ],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),

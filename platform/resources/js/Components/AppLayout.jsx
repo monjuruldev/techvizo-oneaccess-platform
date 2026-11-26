@@ -8,6 +8,7 @@ import {
     Copy,
     FolderKanban,
     Globe,
+    Inbox,
     KeyRound,
     LayoutDashboard,
     LogOut,
@@ -43,24 +44,50 @@ export default function AppLayout({ title, subtitle, actions, children }) {
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [copiedField, setCopiedField] = useState(null);
 
-    const navItems = [
-        { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, show: true },
-        { label: 'Client Websites', href: '/websites', icon: Globe, show: true },
-        { label: 'Employee Management', href: '/employees', icon: Users, show: user?.can_manage_employees },
-        { label: 'Project Management', href: '/projects', icon: FolderKanban, show: user?.can_manage_projects },
-        { label: 'Website Permissions', href: '/permissions', icon: KeyRound, show: user?.can_manage_permissions },
-        { label: 'Activity Logs', href: '/activity-logs', icon: Activity, show: true },
+    const navGroups = [
         {
-            label: 'Security & Audit',
-            href: '/security-audit',
-            icon: Shield,
-            show: user?.can_manage_security,
-            badge: alerts?.pending_revocations > 0 ? alerts.pending_revocations : null,
+            heading: 'Workspace',
+            items: [
+                { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, show: true },
+                { label: 'Client Websites', href: '/websites', icon: Globe, show: true },
+                {
+                    label: 'Access Requests',
+                    href: '/access-requests',
+                    icon: Inbox,
+                    show: true,
+                    badge: alerts?.pending_access_requests > 0 ? alerts.pending_access_requests : null,
+                    badgeTone: 'bg-amber-500 text-white',
+                },
+                { label: 'Activity Logs', href: '/activity-logs', icon: Activity, show: true },
+            ],
         },
-        { label: 'Integration Settings', href: '/integrations', icon: Plug, show: user?.can_manage_integrations },
-        { label: 'My Profile', href: '/profile', icon: UserIcon, show: true },
-        { label: 'System Settings', href: '/settings', icon: Settings, show: user?.can_manage_settings },
-    ].filter((item) => item.show);
+        {
+            heading: 'Management',
+            items: [
+                { label: 'Employees', href: '/employees', icon: Users, show: user?.can_manage_employees },
+                { label: 'Projects', href: '/projects', icon: FolderKanban, show: user?.can_manage_projects },
+                { label: 'Website Permissions', href: '/permissions', icon: KeyRound, show: user?.can_manage_permissions },
+                {
+                    label: 'Security & Audit',
+                    href: '/security-audit',
+                    icon: Shield,
+                    show: user?.can_manage_security,
+                    badge: alerts?.pending_revocations > 0 ? alerts.pending_revocations : null,
+                    badgeTone: 'bg-rose-500 text-white',
+                },
+            ],
+        },
+        {
+            heading: 'Configuration',
+            items: [
+                { label: 'Integrations', href: '/integrations', icon: Plug, show: user?.can_manage_integrations },
+                { label: 'My Profile', href: '/profile', icon: UserIcon, show: true },
+                { label: 'System Settings', href: '/settings', icon: Settings, show: user?.can_manage_settings },
+            ],
+        },
+    ]
+        .map((group) => ({ ...group, items: group.items.filter((i) => i.show) }))
+        .filter((group) => group.items.length > 0);
 
     const copyText = async (key, text) => {
         try {
@@ -77,109 +104,133 @@ export default function AppLayout({ title, subtitle, actions, children }) {
     };
 
     const renderNavLinks = (onNavigate) => (
-        <nav aria-label="Main navigation" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-            {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = currentUrl === item.href || currentUrl.startsWith(`${item.href}/`) || currentUrl.startsWith(`${item.href}?`);
-                return (
-                    <Link
-                        key={item.href}
-                        href={item.href}
-                        onClick={onNavigate}
-                        aria-current={active ? 'page' : undefined}
-                        className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
-                            active
-                                ? 'bg-sky-600 text-white shadow-sm'
-                                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                        }`}
-                    >
-                        <span className="flex items-center gap-3">
-                            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                            <span>{item.label}</span>
-                        </span>
-                        {item.badge && (
-                            <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-bold text-white">
-                                {item.badge}
-                            </span>
-                        )}
-                    </Link>
-                );
-            })}
+        <nav aria-label="Main navigation" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+            {navGroups.map((group) => (
+                <div key={group.heading}>
+                    <p className="mb-1.5 px-3 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                        {group.heading}
+                    </p>
+                    <ul className="space-y-0.5">
+                        {group.items.map((item) => {
+                            const Icon = item.icon;
+                            const active =
+                                currentUrl === item.href ||
+                                currentUrl.startsWith(`${item.href}/`) ||
+                                currentUrl.startsWith(`${item.href}?`);
+                            return (
+                                <li key={item.href}>
+                                    <Link
+                                        href={item.href}
+                                        onClick={onNavigate}
+                                        aria-current={active ? 'page' : undefined}
+                                        className="oa-nav-link group relative flex items-center justify-between rounded-xl px-3 py-2 text-[13.5px] font-medium text-zinc-600 transition hover:bg-zinc-100/80 hover:text-zinc-950 aria-[current=page]:bg-zinc-950 aria-[current=page]:font-semibold aria-[current=page]:text-white"
+                                    >
+                                        <span className="flex items-center gap-2.5 truncate">
+                                            <Icon className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
+                                            <span className="truncate">{item.label}</span>
+                                        </span>
+                                        {item.badge && (
+                                            <span
+                                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                                    item.badgeTone || 'bg-rose-500 text-white'
+                                                }`}
+                                            >
+                                                {item.badge}
+                                            </span>
+                                        )}
+                                    </Link>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </div>
+            ))}
         </nav>
     );
 
+    const initials = (user?.name || 'U')
+        .split(' ')
+        .map((n) => n[0])
+        .slice(0, 2)
+        .join('')
+        .toUpperCase();
+
     return (
-        <div className="min-h-screen bg-slate-50 lg:flex">
-            {/* Desktop Sidebar */}
-            <aside className="hidden w-68 shrink-0 flex-col bg-slate-900 text-slate-100 lg:flex">
-                <div className="flex items-center gap-3 border-b border-slate-800 px-5 py-5">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-600 text-white shadow-sm">
-                        <ShieldCheck className="h-6 w-6" aria-hidden="true" />
+        <div className="min-h-screen bg-[#f8f9fb] text-zinc-900 lg:flex">
+            {/* Minimalist Desktop Left Sidebar */}
+            <aside className="hidden w-64 shrink-0 flex-col border-r border-zinc-200/80 bg-white lg:flex">
+                <div className="flex items-center gap-3 border-b border-zinc-100 px-5 py-4.5">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-950 text-white shadow-2xs">
+                        <ShieldCheck className="h-5 w-5" aria-hidden="true" />
                     </div>
-                    <div className="min-w-0">
-                        <p className="truncate text-sm font-bold tracking-tight text-white">{appName}</p>
-                        <p className="truncate text-xs text-slate-400">Access &amp; SSO Platform</p>
+                    <div className="min-w-0 leading-tight">
+                        <p className="truncate text-sm font-semibold tracking-tight text-zinc-950">{appName}</p>
+                        <p className="truncate text-[11px] text-zinc-400">Access &amp; SSO Control</p>
                     </div>
                 </div>
 
                 {renderNavLinks()}
 
-                <div className="border-t border-slate-800 p-4">
-                    <div className="mb-3 rounded-xl bg-slate-800/70 p-3">
-                        <p className="truncate text-sm font-semibold text-white">{user?.name}</p>
-                        <p className="truncate text-xs text-slate-400">{user?.email}</p>
-                        <span className="mt-1.5 inline-block rounded-md bg-sky-500/20 px-2 py-0.5 text-[11px] font-semibold text-sky-300">
-                            {user?.role_label}
+                <div className="border-t border-zinc-100 p-3.5">
+                    <div className="mb-2.5 flex items-center gap-2.5 rounded-xl bg-zinc-50 px-3 py-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-xs font-semibold text-white">
+                            {initials}
                         </span>
+                        <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold text-zinc-900">{user?.name}</p>
+                            <p className="truncate text-[11px] text-zinc-500">{user?.role_label}</p>
+                        </div>
                     </div>
                     <button
                         type="button"
                         onClick={handleLogout}
-                        className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-semibold text-slate-200 transition hover:bg-rose-600 hover:border-rose-600 hover:text-white"
+                        className="flex min-h-[36px] w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
                     >
-                        <LogOut className="h-4 w-4" aria-hidden="true" />
+                        <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Sign Out</span>
                     </button>
                 </div>
             </aside>
 
             {/* Mobile Header + Drawer */}
-            <div className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-slate-900 px-4 py-3 text-white lg:hidden">
+            <div className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200/80 bg-white/95 px-4 py-3 backdrop-blur-md lg:hidden">
                 <div className="flex items-center gap-2.5">
-                    <ShieldCheck className="h-6 w-6 text-sky-400" aria-hidden="true" />
-                    <span className="text-sm font-bold">{appName}</span>
+                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-950 text-white">
+                        <ShieldCheck className="h-4.5 w-4.5" aria-hidden="true" />
+                    </span>
+                    <span className="text-sm font-semibold text-zinc-950">{appName}</span>
                 </div>
                 <button
                     type="button"
                     onClick={() => setMobileNavOpen((o) => !o)}
                     aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
                     aria-expanded={mobileNavOpen}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800 text-slate-200"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700"
                 >
-                    {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+                    {mobileNavOpen ? <X className="h-4.5 w-4.5" /> : <Menu className="h-4.5 w-4.5" />}
                 </button>
             </div>
 
             {mobileNavOpen && (
                 <div className="fixed inset-0 z-40 flex lg:hidden">
-                    <div className="flex w-72 max-w-[85vw] flex-col bg-slate-900 text-white shadow-2xl">
-                        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-                            <span className="font-bold">{appName}</span>
+                    <div className="flex w-72 max-w-[85vw] flex-col border-r border-zinc-200 bg-white shadow-2xl">
+                        <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
+                            <span className="text-sm font-semibold text-zinc-950">{appName}</span>
                             <button
                                 type="button"
                                 onClick={() => setMobileNavOpen(false)}
                                 aria-label="Close navigation"
-                                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                                className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
                             >
                                 <X className="h-5 w-5" />
                             </button>
                         </div>
                         {renderNavLinks(() => setMobileNavOpen(false))}
-                        <div className="border-t border-slate-800 p-4">
+                        <div className="border-t border-zinc-100 p-4">
                             <button
                                 type="button"
                                 onClick={handleLogout}
-                                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-slate-800 text-sm font-semibold text-white hover:bg-rose-600"
+                                className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white text-xs font-semibold text-zinc-700 hover:bg-rose-50 hover:text-rose-700"
                             >
                                 <LogOut className="h-4 w-4" aria-hidden="true" />
                                 <span>Sign Out</span>
@@ -189,7 +240,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                     <button
                         type="button"
                         aria-label="Close navigation overlay"
-                        className="flex-1 bg-slate-950/60"
+                        className="flex-1 bg-zinc-950/35 backdrop-blur-[1px]"
                         onClick={() => setMobileNavOpen(false)}
                     />
                 </div>
@@ -197,33 +248,44 @@ export default function AppLayout({ title, subtitle, actions, children }) {
 
             {/* Main Workspace */}
             <div className="flex min-w-0 flex-1 flex-col">
-                <header className="border-b border-slate-200 bg-white px-4 py-5 sm:px-8">
+                <header className="sticky top-0 z-20 hidden border-b border-zinc-200/70 bg-white/85 px-8 py-4.5 backdrop-blur-md lg:block">
                     <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
-                        <div>
-                            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">{title}</h1>
-                            {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}
+                        <div className="min-w-0">
+                            <h1 className="truncate text-xl font-semibold tracking-tight text-zinc-950">{title}</h1>
+                            {subtitle && <p className="mt-0.5 truncate text-xs text-zinc-500">{subtitle}</p>}
                         </div>
-                        {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
+                        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
                     </div>
                 </header>
+
+                {/* Mobile Page Title */}
+                <div className="border-b border-zinc-200/70 bg-white px-4 py-4 lg:hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h1 className="text-lg font-semibold tracking-tight text-zinc-950">{title}</h1>
+                            {subtitle && <p className="mt-0.5 text-xs text-zinc-500">{subtitle}</p>}
+                        </div>
+                        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+                    </div>
+                </div>
 
                 <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-8">
                     {/* Flash Messages */}
                     {flash?.success && (
-                        <div role="status" className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm text-emerald-900">
-                            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />
+                        <div role="status" className="flex items-start gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-sm text-emerald-900">
+                            <CheckCircle2 className="mt-0.5 h-4.5 w-4.5 shrink-0 text-emerald-600" aria-hidden="true" />
                             <span>{flash.success}</span>
                         </div>
                     )}
                     {flash?.warning && (
-                        <div role="status" className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-900">
-                            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+                        <div role="status" className="flex items-start gap-3 rounded-xl border border-amber-200/80 bg-amber-50/90 px-4 py-3 text-sm text-amber-900">
+                            <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-600" aria-hidden="true" />
                             <span>{flash.warning}</span>
                         </div>
                     )}
                     {flash?.error && (
-                        <div role="alert" className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm text-rose-900">
-                            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" aria-hidden="true" />
+                        <div role="alert" className="flex items-start gap-3 rounded-xl border border-rose-200/80 bg-rose-50/90 px-4 py-3 text-sm text-rose-900">
+                            <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-rose-600" aria-hidden="true" />
                             <span>{flash.error}</span>
                         </div>
                     )}
@@ -232,20 +294,20 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                     {flash?.credentials && (
                         <section
                             aria-label="Generated integration credentials"
-                            className="rounded-2xl border-2 border-sky-300 bg-sky-50/90 p-5 shadow-xs"
+                            className="rounded-2xl border border-sky-200 bg-sky-50/70 p-5"
                         >
                             <div className="flex flex-wrap items-start justify-between gap-3">
                                 <div>
-                                    <h2 className="text-base font-bold text-slate-900">
+                                    <h2 className="text-sm font-semibold text-zinc-950">
                                         One-Time WordPress Integration Credentials — {flash.credentials.website_name}
                                     </h2>
-                                    <p className="mt-0.5 text-xs text-slate-600">
-                                        Copy these values into WordPress Admin &rarr; Settings &rarr; Techvizo/RMB Connect now. The Site Secret is encrypted in OneAccess and will not be displayed again.
+                                    <p className="mt-0.5 text-xs text-zinc-600">
+                                        Or copy your single OneAccess API Key from Integration Settings to auto-connect directly from WordPress.
                                     </p>
                                 </div>
                                 <a
                                     href="/integrations/plugin/download"
-                                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-sky-700"
+                                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800"
                                 >
                                     <Plug className="h-3.5 w-3.5" aria-hidden="true" />
                                     <span>Download WP Plugin (.zip)</span>
@@ -256,12 +318,12 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                                 {[
                                     ['Platform URL', 'platform_url', flash.credentials.platform_url],
                                     ['Site Key', 'site_key', flash.credentials.site_key],
-                                    ['One-Time Pairing Token (Quick Setup)', 'pairing_token', flash.credentials.pairing_token],
-                                    ['Site Secret (Manual Setup)', 'site_secret', flash.credentials.site_secret],
+                                    ['One-Time Pairing Token', 'pairing_token', flash.credentials.pairing_token],
+                                    ['Site Secret', 'site_secret', flash.credentials.site_secret],
                                 ].map(([label, key, val]) => (
-                                    <div key={key} className="rounded-xl border border-sky-200 bg-white p-3">
+                                    <div key={key} className="rounded-xl border border-sky-200/70 bg-white p-3">
                                         <div className="flex items-center justify-between">
-                                            <span className="text-xs font-semibold text-slate-500">{label}</span>
+                                            <span className="text-xs font-medium text-zinc-500">{label}</span>
                                             <button
                                                 type="button"
                                                 onClick={() => copyText(key, val)}
@@ -271,7 +333,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                                                 <span>{copiedField === key ? 'Copied' : 'Copy'}</span>
                                             </button>
                                         </div>
-                                        <code className="mt-1 block break-all font-mono text-xs text-slate-900">{val}</code>
+                                        <code className="mt-1 block break-all font-mono text-xs text-zinc-900">{val}</code>
                                     </div>
                                 ))}
                             </div>
@@ -282,9 +344,9 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                     {flash?.recovery_codes && (
                         <section
                             aria-label="Two-factor recovery codes"
-                            className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-5"
+                            className="rounded-2xl border border-amber-200 bg-amber-50/90 p-5"
                         >
-                            <h2 className="text-base font-bold text-amber-950">Save Your Single-Use 2FA Recovery Codes</h2>
+                            <h2 className="text-sm font-semibold text-amber-950">Save Your Single-Use 2FA Recovery Codes</h2>
                             <p className="mt-0.5 text-xs text-amber-800">
                                 Store these codes safely in a password manager. They are hashed in the database and cannot be viewed again.
                             </p>
@@ -292,7 +354,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                                 {flash.recovery_codes.map((code) => (
                                     <code
                                         key={code}
-                                        className="rounded-lg border border-amber-200 bg-white px-3 py-2 text-center font-mono text-xs font-bold text-slate-900"
+                                        className="rounded-lg border border-amber-200 bg-white px-3 py-2 text-center font-mono text-xs font-bold text-zinc-900"
                                     >
                                         {code}
                                     </code>

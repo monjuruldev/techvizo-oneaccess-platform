@@ -154,6 +154,11 @@ class User extends Authenticatable
         return $this->hasMany(ActivityLog::class, 'actor_id');
     }
 
+    public function accessRequests(): HasMany
+    {
+        return $this->hasMany(AccessRequest::class);
+    }
+
     /**
      * Scope query to websites this user is allowed to view in the dashboard/lists.
      */

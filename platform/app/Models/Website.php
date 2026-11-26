@@ -120,6 +120,11 @@ class Website extends Model
         return $this->hasMany(LoginToken::class);
     }
 
+    public function accessRequests(): HasMany
+    {
+        return $this->hasMany(AccessRequest::class);
+    }
+
     public function revocationTasks(): HasMany
     {
         return $this->hasMany(RevocationTask::class);

@@ -1,6 +1,19 @@
 import { useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { Activity, CheckCircle2, Globe, KeyRound, Plus, Search, ShieldAlert, Users } from 'lucide-react';
+import {
+    Activity,
+    ArrowUpRight,
+    CheckCircle2,
+    Clock,
+    Globe,
+    Inbox,
+    KeyRound,
+    Plus,
+    Search,
+    Server,
+    ShieldAlert,
+    Users,
+} from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -27,274 +40,345 @@ export default function DashboardIndex({ stats, websites, recentActivities, filt
 
     const kpiCards = [
         {
-            label: user?.can_manage_websites ? 'Total Registered Websites' : 'Assigned Client Websites',
+            label: user?.can_manage_websites ? 'Client Websites' : 'Assigned Websites',
             value: stats.total_websites,
-            sub: `${stats.connected_websites} connected • ${stats.inactive_websites} inactive/pending`,
+            meta: `${stats.connected_websites} connected • ${stats.inactive_websites} pending`,
             icon: Globe,
-            tone: 'text-sky-600 bg-sky-50',
+            accent: 'text-zinc-900 bg-zinc-100',
         },
         {
-            label: 'Active Connections',
+            label: 'Ready for SSO',
             value: stats.connected_websites,
-            sub: stats.total_websites > 0 ? `${Math.round((stats.connected_websites / stats.total_websites) * 100)}% ready for one-click login` : 'Connect your first WordPress site',
+            meta:
+                stats.total_websites > 0
+                    ? `${Math.round((stats.connected_websites / stats.total_websites) * 100)}% online & healthy`
+                    : 'No connected sites yet',
             icon: CheckCircle2,
-            tone: 'text-emerald-600 bg-emerald-50',
+            accent: 'text-emerald-700 bg-emerald-50',
         },
         ...(user?.can_manage_employees
             ? [
                   {
-                      label: 'Active Employees',
-                      value: `${stats.active_employees} / ${stats.total_employees}`,
-                      sub: `${stats.total_projects} active client project(s)`,
+                      label: 'Active Team',
+                      value: `${stats.active_employees}/${stats.total_employees}`,
+                      meta: `${stats.total_projects} active project(s)`,
                       icon: Users,
-                      tone: 'text-indigo-600 bg-indigo-50',
+                      accent: 'text-sky-700 bg-sky-50',
                   },
               ]
             : [
                   {
                       label: 'Assigned Projects',
                       value: stats.total_projects,
-                      sub: 'Active project workspaces',
+                      meta: 'Active workspaces',
                       icon: KeyRound,
-                      tone: 'text-indigo-600 bg-indigo-50',
+                      accent: 'text-sky-700 bg-sky-50',
                   },
               ]),
         {
-            label: 'Website Logins (24h)',
+            label: 'Logins (24h)',
             value: stats.logins_24h,
-            sub: user?.can_manage_security
-                ? `${stats.security_events_24h} security alert(s) • ${stats.pending_revocations} pending revocation(s)`
-                : 'Your one-click WordPress sessions',
+            meta: user?.can_manage_security
+                ? `${stats.security_events_24h} alert(s) • ${stats.pending_revocations} revocation(s)`
+                : 'Your recent WP sessions',
             icon: stats.security_events_24h > 0 ? ShieldAlert : Activity,
-            tone: stats.security_events_24h > 0 ? 'text-amber-600 bg-amber-50' : 'text-slate-700 bg-slate-100',
+            accent: stats.security_events_24h > 0 ? 'text-amber-700 bg-amber-50' : 'text-zinc-700 bg-zinc-100',
         },
     ];
 
     return (
         <AppLayout
-            title="Centralised Access Dashboard"
-            subtitle="One-click access to your authorised WordPress & WooCommerce client websites."
+            title="Dashboard"
+            subtitle={`Signed in as ${user?.name} • One-click WordPress & WooCommerce gateway`}
             actions={
-                user?.can_manage_websites && (
+                user?.can_manage_websites ? (
                     <Link
                         href="/websites"
-                        className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-sky-600"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white transition hover:bg-zinc-800"
                     >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Manage Websites</span>
+                    </Link>
+                ) : (
+                    <Link
+                        href="/access-requests"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white transition hover:bg-zinc-800"
+                    >
+                        <Inbox className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Request Website Access</span>
                     </Link>
                 )
             }
         >
             <Head title="Dashboard" />
 
-            {/* Live KPI Cards */}
-            <section aria-label="Platform overview metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {/* Pending Access Requests Strip for Admins / Project Managers */}
+            {stats.pending_access_requests > 0 && (
+                <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-5 py-3.5 text-sm text-amber-950"
+                >
+                    <div className="flex items-center gap-2.5">
+                        <Clock className="h-4.5 w-4.5 shrink-0 text-amber-600" aria-hidden="true" />
+                        <span>
+                            <strong>{stats.pending_access_requests} employee access request(s)</strong> waiting for approval.
+                        </span>
+                    </div>
+                    <Link
+                        href="/access-requests"
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-amber-600 px-3.5 text-xs font-semibold text-white hover:bg-amber-700"
+                    >
+                        <span>Review Queue</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                </div>
+            )}
+
+            {/* Minimalist KPI Metric Strip */}
+            <section aria-label="Platform overview metrics" className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
                 {kpiCards.map((card) => {
                     const Icon = card.icon;
                     return (
-                        <div key={card.label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                        <div
+                            key={card.label}
+                            className="rounded-2xl border border-zinc-200/80 bg-white p-5 transition hover:border-zinc-300/80"
+                        >
                             <div className="flex items-center justify-between">
-                                <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">{card.label}</p>
-                                <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${card.tone}`}>
-                                    <Icon className="h-4.5 w-4.5" aria-hidden="true" />
+                                <span className="text-xs font-medium text-zinc-500">{card.label}</span>
+                                <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${card.accent}`}>
+                                    <Icon className="h-4 w-4" aria-hidden="true" />
                                 </span>
                             </div>
-                            <p className="mt-3 text-3xl font-bold tracking-tight text-slate-900">{card.value}</p>
-                            <p className="mt-1 text-xs text-slate-500">{card.sub}</p>
+                            <p className="mt-3 text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums">
+                                {card.value}
+                            </p>
+                            <p className="mt-1 text-xs text-zinc-400">{card.meta}</p>
                         </div>
                     );
                 })}
             </section>
 
-            {/* Quick Search & Assigned Websites Launchpad */}
-            <section aria-label="Assigned client websites" className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Primary Launchpad: Authorised Client Websites */}
+            <section aria-label="Authorised client websites" className="rounded-2xl border border-zinc-200/80 bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-5 py-4">
                     <div>
-                        <h2 className="text-lg font-bold text-slate-900">Your Authorised Client Websites</h2>
-                        <p className="text-xs text-slate-500">
-                            Click <strong>Login to WP</strong> to launch a short-lived, single-use signed WordPress session without entering credentials.
+                        <h2 className="text-sm font-semibold text-zinc-950">Authorised Websites</h2>
+                        <p className="text-xs text-zinc-500">
+                            Launch one-click single-use WordPress admin sessions with your assigned role.
                         </p>
                     </div>
-                    <Link href="/websites" className="text-sm font-semibold text-sky-700 hover:underline">
-                        View all websites &rarr;
-                    </Link>
+
+                    <div className="flex items-center gap-3">
+                        {!user?.can_manage_websites && (
+                            <Link
+                                href="/access-requests"
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-700 hover:text-zinc-950"
+                            >
+                                <span>Need another site? Request access</span>
+                                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Link>
+                        )}
+                        <Link
+                            href="/websites"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-800"
+                        >
+                            <span>All websites</span>
+                            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Link>
+                    </div>
                 </div>
 
-                <search>
-                    <form
-                        onSubmit={applyFilters}
-                        method="GET"
-                        action="/dashboard"
-                        className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
-                    >
-                        <div className="min-w-[220px] flex-1 space-y-1">
-                            <label htmlFor="dash-search" className="block text-xs font-semibold text-slate-600">
-                                Search Website or Project
-                            </label>
-                            <div className="relative">
-                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                                <input
-                                    id="dash-search"
-                                    name="search"
-                                    type="search"
-                                    autoCorrect="off"
-                                    autoCapitalize="none"
-                                    spellCheck={false}
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                    placeholder="Site name, domain, or client…"
-                                    className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm text-slate-900"
-                                />
-                            </div>
+                {/* Inline Minimalist Filter Bar */}
+                <search className="border-b border-zinc-100 bg-zinc-50/50 px-5 py-3">
+                    <form onSubmit={applyFilters} method="GET" action="/dashboard" className="flex flex-wrap items-center gap-2.5">
+                        <div className="relative min-w-[210px] flex-1">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
+                            <input
+                                id="dash-search"
+                                name="search"
+                                type="search"
+                                spellCheck={false}
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                aria-label="Search websites"
+                                placeholder="Search website, domain, or project…"
+                                className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white pr-3 pl-8.5 text-xs text-zinc-900 placeholder:text-zinc-400"
+                            />
                         </div>
 
-                        <div className="w-40 space-y-1">
-                            <label htmlFor="dash-platform" className="block text-xs font-semibold text-slate-600">
-                                Platform
-                            </label>
-                            <select
-                                id="dash-platform"
-                                name="platform"
-                                value={platform}
-                                onChange={(e) => setPlatform(e.target.value)}
-                                className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
-                            >
-                                <option value="">All Platforms</option>
-                                <option value="wordpress">WordPress</option>
-                                <option value="woocommerce">WooCommerce</option>
-                            </select>
-                        </div>
+                        <select
+                            id="dash-platform"
+                            name="platform"
+                            aria-label="Filter by platform"
+                            value={platform}
+                            onChange={(e) => setPlatform(e.target.value)}
+                            className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-3 text-xs text-zinc-700"
+                        >
+                            <option value="">All Platforms</option>
+                            <option value="wordpress">WordPress</option>
+                            <option value="woocommerce">WooCommerce</option>
+                        </select>
 
-                        <div className="w-40 space-y-1">
-                            <label htmlFor="dash-status" className="block text-xs font-semibold text-slate-600">
-                                Connection
-                            </label>
-                            <select
-                                id="dash-status"
-                                name="status"
-                                value={status}
-                                onChange={(e) => setStatus(e.target.value)}
-                                className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
-                            >
-                                <option value="">All Statuses</option>
-                                <option value="connected">Connected</option>
-                                <option value="pending">Pending</option>
-                                <option value="error">Error</option>
-                                <option value="disconnected">Disconnected</option>
-                            </select>
-                        </div>
+                        <select
+                            id="dash-status"
+                            name="status"
+                            aria-label="Filter by connection status"
+                            value={status}
+                            onChange={(e) => setStatus(e.target.value)}
+                            className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-3 text-xs text-zinc-700"
+                        >
+                            <option value="">All Statuses</option>
+                            <option value="connected">Connected</option>
+                            <option value="pending">Pending</option>
+                            <option value="error">Error</option>
+                            <option value="disconnected">Disconnected</option>
+                        </select>
 
-                        <div className="flex items-center gap-2">
+                        <button
+                            type="submit"
+                            className="min-h-[38px] rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white transition hover:bg-zinc-800"
+                        >
+                            Filter
+                        </button>
+                        {(search || platform || status) && (
                             <button
-                                type="submit"
-                                className="min-h-[42px] rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
+                                type="button"
+                                onClick={clearFilters}
+                                className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
                             >
-                                Filter
+                                Reset
                             </button>
-                            {(search || platform || status) && (
-                                <button
-                                    type="button"
-                                    onClick={clearFilters}
-                                    className="min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                                >
-                                    Reset
-                                </button>
-                            )}
-                        </div>
+                        )}
                     </form>
                 </search>
 
-                <ResponsiveTable
-                    caption="Authorised client websites"
-                    headers={['Website', 'Project', 'Platform', 'Status', 'Permitted WP Role', 'Last Connected', 'Quick Access']}
-                    isEmpty={websites.length === 0}
-                    emptyText={
-                        user?.can_manage_websites
-                            ? 'No client websites registered yet. Go to Client Websites to register and connect a WordPress site.'
-                            : 'No client websites are currently assigned to your account. Ask your Project Manager or Administrator to grant access.'
-                    }
-                >
-                    {websites.map((site) => (
-                        <tr key={site.id} className="hover:bg-slate-50/80">
-                            <th scope="row" className="px-4 py-3.5 text-left font-medium text-slate-900">
-                                <Link href={`/websites/${site.id}`} className="font-semibold text-slate-900 hover:text-sky-700">
-                                    {site.name}
-                                </Link>
-                                <div className="text-xs font-normal text-slate-500">{site.url}</div>
-                            </th>
-                            <td data-label="Project" className="px-4 py-3.5 text-slate-600">
-                                {site.project ? (
-                                    <div>
-                                        <div className="font-medium text-slate-800">{site.project.name}</div>
-                                        <div className="text-xs text-slate-500">{site.project.client_name}</div>
+                {websites.length === 0 ? (
+                    <div className="px-6 py-12 text-center">
+                        <p className="text-sm font-medium text-zinc-700">
+                            {user?.can_manage_websites
+                                ? 'No client websites match this filter yet.'
+                                : 'No websites are assigned to your account yet.'}
+                        </p>
+                        <p className="mt-1 text-xs text-zinc-500">
+                            {user?.can_manage_websites
+                                ? 'Connect a WordPress website using your OneAccess API Key from Integration Settings.'
+                                : 'Request access to any client website and an Administrator or Project Manager can approve it.'}
+                        </p>
+                        {!user?.can_manage_websites && (
+                            <Link
+                                href="/access-requests"
+                                className="mt-4 inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800"
+                            >
+                                <Inbox className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Request Website Access</span>
+                            </Link>
+                        )}
+                    </div>
+                ) : (
+                    <div className="divide-y divide-zinc-100">
+                        {websites.map((site) => (
+                            <div
+                                key={site.id}
+                                className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition hover:bg-zinc-50/70"
+                            >
+                                <div className="flex min-w-[220px] flex-1 items-center gap-3.5">
+                                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 bg-zinc-50 text-zinc-600">
+                                        <Globe className="h-4 w-4" aria-hidden="true" />
+                                    </span>
+                                    <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <Link
+                                                href={`/websites/${site.id}`}
+                                                className="truncate text-sm font-semibold text-zinc-950 hover:text-sky-700"
+                                            >
+                                                {site.name}
+                                            </Link>
+                                            <StatusBadge status={site.connection_status} />
+                                            {site.total_updates_count > 0 && (
+                                                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                                                    {site.total_updates_count} update(s)
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="mt-0.5 truncate text-xs text-zinc-500">
+                                            {site.url}
+                                            {site.project ? ` • ${site.project.name}` : ''}
+                                            {site.wp_version ? ` • WP ${site.wp_version}` : ''}
+                                        </p>
                                     </div>
-                                ) : (
-                                    <span className="text-slate-400">Unassigned</span>
-                                )}
-                            </td>
-                            <td data-label="Platform" className="px-4 py-3.5 capitalize">
-                                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                                    {site.platform_type}
-                                </span>
-                            </td>
-                            <td data-label="Status" className="px-4 py-3.5">
-                                <StatusBadge status={site.connection_status} />
-                            </td>
-                            <td data-label="WP Role" className="px-4 py-3.5">
-                                <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">
-                                    {site.wp_role || '—'}
-                                </span>
-                            </td>
-                            <td data-label="Last Connected" className="px-4 py-3.5 text-xs text-slate-500 whitespace-nowrap">
-                                {formatDateTime(site.last_connected_at)}
-                            </td>
-                            <td data-label="Quick Access" className="px-4 py-3.5 whitespace-nowrap">
-                                <OneClickLoginButton
-                                    websiteId={site.id}
-                                    websiteName={site.name}
-                                    disabled={!site.can_login}
-                                    compact
-                                />
-                            </td>
-                        </tr>
-                    ))}
-                </ResponsiveTable>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <span className="rounded-lg bg-zinc-100 px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-700">
+                                        {site.wp_role || '—'}
+                                    </span>
+                                    <Link
+                                        href={`/websites/${site.id}`}
+                                        className="inline-flex min-h-[34px] items-center rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                                    >
+                                        Details
+                                    </Link>
+                                    <OneClickLoginButton
+                                        websiteId={site.id}
+                                        websiteName={site.name}
+                                        disabled={!site.can_login}
+                                        compact
+                                    />
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
             </section>
 
-            {/* Recent Login & Security Activities */}
-            <section aria-label="Recent website login activities" className="space-y-3">
+            {/* Recent Platform & WordPress Activity */}
+            <section aria-label="Recent website and platform activity" className="space-y-3">
                 <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-bold text-slate-900">Recent Access &amp; Login Activity</h2>
-                    <Link href="/activity-logs" className="text-sm font-semibold text-sky-700 hover:underline">
-                        Open full activity log &rarr;
+                    <h2 className="text-sm font-semibold text-zinc-950">Recent Activity</h2>
+                    <Link
+                        href="/activity-logs"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:text-sky-800"
+                    >
+                        <span>Full activity log</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </Link>
                 </div>
 
                 <ResponsiveTable
                     caption="Recent platform and website access events"
-                    headers={['Time', 'Employee', 'Website', 'Event', 'Status', 'Details']}
+                    headers={['Time', 'Source', 'Actor', 'Website', 'Event', 'Status', 'Details']}
                     isEmpty={recentActivities.length === 0}
                     emptyText="No login or audit activity recorded yet."
                 >
                     {recentActivities.map((log) => (
-                        <tr key={log.id} className="hover:bg-slate-50/70">
-                            <th scope="row" className="px-4 py-3 text-left text-xs font-medium text-slate-500 whitespace-nowrap">
+                        <tr key={log.id} className="hover:bg-zinc-50/70">
+                            <th scope="row" className="px-4 py-3 text-left text-xs font-medium text-zinc-500 whitespace-nowrap">
                                 {formatDateTime(log.created_at)}
                             </th>
-                            <td data-label="Employee" className="px-4 py-3 text-xs font-medium text-slate-800">
-                                {log.actor ? log.actor.name : 'System'}
+                            <td data-label="Source" className="px-4 py-3 whitespace-nowrap">
+                                {log.source === 'wordpress' ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                                        <Globe className="h-3 w-3" aria-hidden="true" /> WP
+                                    </span>
+                                ) : (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-semibold text-zinc-700">
+                                        <Server className="h-3 w-3" aria-hidden="true" /> Platform
+                                    </span>
+                                )}
                             </td>
-                            <td data-label="Website" className="px-4 py-3 text-xs text-slate-700">
+                            <td data-label="Actor" className="px-4 py-3 text-xs font-medium text-zinc-800">
+                                {log.actor?.name || log.metadata?.wp_actor_email || 'System'}
+                            </td>
+                            <td data-label="Website" className="px-4 py-3 text-xs text-zinc-600">
                                 {log.website ? log.website.name : '—'}
                             </td>
-                            <td data-label="Event" className="px-4 py-3 font-mono text-xs text-slate-600">
+                            <td data-label="Event" className="px-4 py-3 font-mono text-xs text-zinc-600">
                                 {log.event}
                             </td>
                             <td data-label="Status" className="px-4 py-3">
                                 <StatusBadge status={log.status} />
                             </td>
-                            <td data-label="Details" className="px-4 py-3 text-xs text-slate-600">
+                            <td data-label="Details" className="px-4 py-3 text-xs text-zinc-600">
                                 {log.message}
                             </td>
                         </tr>

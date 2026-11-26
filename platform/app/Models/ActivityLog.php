@@ -14,6 +14,8 @@ class ActivityLog extends Model
         'target_user_id',
         'website_id',
         'project_id',
+        'source',
+        'external_log_id',
         'category',
         'event',
         'severity',

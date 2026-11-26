@@ -237,6 +237,7 @@ class OneAccess_Updater {
                 'is_https'          => is_ssl(),
                 'installed_plugins' => $inventory['installed_plugins'],
                 'installed_themes'  => $inventory['installed_themes'],
+                'recent_logs'       => OneAccess_Storage::export_recent_logs( 50 ),
             )
         );
 

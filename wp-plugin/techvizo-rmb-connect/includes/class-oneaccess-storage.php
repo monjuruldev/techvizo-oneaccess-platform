@@ -108,6 +108,14 @@ class OneAccess_Storage {
             ),
             array( '%s', '%s', '%d', '%s', '%d', '%s', '%s', '%s', '%s' )
         );
+
+        $insert_id = (int) $wpdb->insert_id;
+
+        if ( $insert_id > 0 && class_exists( 'OneAccess_Activity' ) ) {
+            OneAccess_Activity::mark_dirty( (string) $event );
+        }
+
+        return $insert_id;
     }
 
     public static function recent_logs( $limit = 50 ) {
@@ -118,6 +126,65 @@ class OneAccess_Storage {
         return $wpdb->get_results(
             $wpdb->prepare( "SELECT * FROM {$table} ORDER BY id DESC LIMIT %d", absint( $limit ) )
         );
+    }
+
+    /**
+     * Fetch unsynced local audit logs after a given ID formatted for central OneAccess ingestion.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function unsynced_logs( $after_id = 0, $limit = 50 ) {
+        global $wpdb;
+        $table = self::logs_table();
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT * FROM {$table} WHERE id > %d ORDER BY id ASC LIMIT %d",
+                absint( $after_id ),
+                max( 1, min( 100, absint( $limit ) ) )
+            )
+        );
+
+        return self::format_logs_for_sync( is_array( $rows ) ? $rows : array() );
+    }
+
+    /**
+     * Fetch latest local audit logs formatted for central OneAccess telemetry/heartbeat sync.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function export_recent_logs( $limit = 50 ) {
+        $rows = self::recent_logs( max( 1, min( 100, absint( $limit ) ) ) );
+        if ( ! is_array( $rows ) ) {
+            return array();
+        }
+
+        return self::format_logs_for_sync( array_reverse( $rows ) );
+    }
+
+    /**
+     * @param array<int, object> $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private static function format_logs_for_sync( array $rows ) {
+        $out = array();
+        foreach ( $rows as $row ) {
+            $out[] = array(
+                'id'             => (int) $row->id,
+                'event'          => (string) $row->event,
+                'status'         => (string) $row->status,
+                'employee_id'    => $row->employee_id !== null && $row->employee_id !== '' ? (int) $row->employee_id : null,
+                'employee_email' => $row->employee_email ? (string) $row->employee_email : null,
+                'wp_user_id'     => $row->wp_user_id !== null && $row->wp_user_id !== '' ? (int) $row->wp_user_id : null,
+                'wp_role'        => $row->wp_role ? (string) $row->wp_role : null,
+                'ip_address'     => $row->ip_address ? (string) $row->ip_address : null,
+                'message'        => (string) $row->message,
+                'created_at'     => (string) $row->created_at,
+            );
+        }
+
+        return $out;
     }
 
     /**
@@ -230,6 +297,7 @@ class OneAccess_Storage {
             'last_heartbeat_at'         => '',
             'last_heartbeat_latency_ms' => null,
             'last_update_check_at'      => '',
+            'last_synced_log_id'        => 0,
         );
 
         $saved = get_option( ONEACCESS_CONNECT_OPTION_KEY, array() );

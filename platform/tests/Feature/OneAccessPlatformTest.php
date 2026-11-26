@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\AccessRequest;
+use App\Models\ActivityLog;
 use App\Models\LoginToken;
 use App\Models\PluginRelease;
 use App\Models\Project;
@@ -589,5 +591,210 @@ class OneAccessPlatformTest extends TestCase
             'X-GitHub-Event' => 'ping',
             'X-Hub-Signature-256' => $validSig,
         ]), $payload)->assertOk()->assertJsonPath('status', 'pong');
+    }
+
+    public function test_wordpress_logs_sync_filtering_sorting_and_admin_bulk_delete(): void
+    {
+        $admin = $this->createUser(User::ROLE_ADMIN);
+        $dev = $this->createUser(User::ROLE_DEVELOPER);
+        $site = $this->createWebsite(['name' => 'Agency Blog']);
+        $signer = app(SigningService::class);
+
+        $logsPayload = [
+            'logs' => [
+                [
+                    'id' => 101,
+                    'event' => 'wp.plugin_activated',
+                    'status' => 'success',
+                    'employee_id' => $dev->id,
+                    'employee_email' => $dev->email,
+                    'wp_user_id' => 5,
+                    'wp_role' => 'administrator',
+                    'ip_address' => '203.0.113.10',
+                    'message' => 'Activated WordPress plugin: WooCommerce.',
+                    'created_at' => '2026-11-26 10:00:00',
+                ],
+                [
+                    'id' => 102,
+                    'event' => 'wp.login_failed',
+                    'status' => 'failure',
+                    'employee_email' => 'intruder@example.com',
+                    'ip_address' => '198.51.100.22',
+                    'message' => 'Failed WordPress login attempt for "admin".',
+                    'created_at' => '2026-11-26 10:05:00',
+                ],
+            ],
+        ];
+
+        $raw = json_encode($logsPayload);
+        $headers = $signer->buildRequestHeaders($site->site_key, $site->site_secret, 'POST', '/api/v1/plugin/sync-logs', $raw);
+
+        $resp = $this->call(
+            'POST',
+            '/api/v1/plugin/sync-logs',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars(array_merge($headers, ['Content-Type' => 'application/json', 'Accept' => 'application/json'])),
+            $raw
+        );
+        $resp->assertOk()->assertJsonPath('imported', 2);
+
+        // Re-sending same external_log_ids is deduplicated (0 imported)
+        $headers2 = $signer->buildRequestHeaders($site->site_key, $site->site_secret, 'POST', '/api/v1/plugin/sync-logs', $raw);
+        $this->call(
+            'POST',
+            '/api/v1/plugin/sync-logs',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars(array_merge($headers2, ['Content-Type' => 'application/json', 'Accept' => 'application/json'])),
+            $raw
+        )->assertOk()->assertJsonPath('imported', 0);
+
+        $this->assertDatabaseHas('activity_logs', [
+            'website_id' => $site->id,
+            'source' => 'wordpress',
+            'external_log_id' => 101,
+            'category' => 'wp_activity',
+            'actor_id' => $dev->id,
+        ]);
+
+        // Filter by source=wordpress & sort by event asc works cleanly
+        $this->actingAs($admin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/activity-logs?source=wordpress&sort=event&direction=asc')
+            ->assertOk()
+            ->assertSee('wp.login_failed')
+            ->assertSee('wp.plugin_activated');
+
+        $wpLogIds = ActivityLog::query()->where('source', 'wordpress')->pluck('id')->all();
+        $this->assertCount(2, $wpLogIds);
+
+        // Developer cannot bulk delete logs (403)
+        $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->delete('/activity-logs/bulk', ['ids' => $wpLogIds])
+            ->assertForbidden();
+
+        // Admin can bulk delete selected logs and audit trail records it
+        $this->actingAs($admin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->delete('/activity-logs/bulk', ['ids' => $wpLogIds])
+            ->assertRedirect();
+
+        $this->assertSame(0, ActivityLog::query()->whereIn('id', $wpLogIds)->count());
+        $this->assertDatabaseHas('activity_logs', [
+            'event' => 'activity_logs.bulk_deleted',
+            'actor_id' => $admin->id,
+        ]);
+    }
+
+    public function test_non_access_user_can_request_website_access_and_admin_can_approve_or_reject(): void
+    {
+        $admin = $this->createUser(User::ROLE_ADMIN);
+        $pm = $this->createUser(User::ROLE_PROJECT_MANAGER);
+        $dev = $this->createUser(User::ROLE_DEVELOPER);
+
+        $siteA = $this->createWebsite(['name' => 'Alpha Store']);
+        $siteB = $this->createWebsite(['name' => 'Beta Portal']);
+
+        // Developer sees requestable websites on /access-requests
+        $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/access-requests')
+            ->assertOk()
+            ->assertSee('Alpha Store')
+            ->assertSee('Beta Portal');
+
+        // Developer submits access request for Alpha Store
+        $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/access-requests', [
+                'website_id' => $siteA->id,
+                'requested_wp_role' => 'shop_manager',
+                'reason' => 'Investigating WooCommerce checkout webhook timeout.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $reqA = AccessRequest::query()->where('user_id', $dev->id)->where('website_id', $siteA->id)->firstOrFail();
+        $this->assertSame(AccessRequest::STATUS_PENDING, $reqA->status);
+
+        // Duplicate pending request is prevented
+        $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/access-requests', [
+                'website_id' => $siteA->id,
+                'requested_wp_role' => 'editor',
+                'reason' => 'Duplicate request check.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('warning');
+        $this->assertSame(1, AccessRequest::query()->where('user_id', $dev->id)->where('website_id', $siteA->id)->count());
+
+        // Developer cannot approve own request (403)
+        $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/access-requests/{$reqA->id}/approve", ['approved_wp_role' => 'administrator'])
+            ->assertForbidden();
+
+        // Unassigned PM cannot approve request for site outside their managed projects (403)
+        $this->actingAs($pm)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/access-requests/{$reqA->id}/approve", ['approved_wp_role' => 'editor'])
+            ->assertForbidden();
+
+        // Admin approves request and grants active permission
+        $this->actingAs($admin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/access-requests/{$reqA->id}/approve", [
+                'approved_wp_role' => 'editor',
+                'review_notes' => 'Approved with editor role for checkout debug.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $reqA->refresh();
+        $this->assertSame(AccessRequest::STATUS_APPROVED, $reqA->status);
+        $this->assertSame('editor', $reqA->approved_wp_role);
+        $this->assertDatabaseHas('website_permissions', [
+            'user_id' => $dev->id,
+            'website_id' => $siteA->id,
+            'wp_role' => 'editor',
+            'is_active' => true,
+        ]);
+
+        // Developer can now one-click login to Alpha Store
+        $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$siteA->id}/login")
+            ->assertOk();
+
+        // Developer requests Beta Portal and Admin rejects it
+        $this->actingAs($dev)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/access-requests', [
+                'website_id' => $siteB->id,
+                'requested_wp_role' => 'administrator',
+                'reason' => 'Need to inspect theme files.',
+            ])
+            ->assertRedirect();
+
+        $reqB = AccessRequest::query()->where('user_id', $dev->id)->where('website_id', $siteB->id)->firstOrFail();
+
+        $this->actingAs($admin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/access-requests/{$reqB->id}/reject", [
+                'review_notes' => 'Please request staging site access instead.',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(AccessRequest::STATUS_REJECTED, $reqB->fresh()->status);
+        $this->assertDatabaseMissing('website_permissions', [
+            'user_id' => $dev->id,
+            'website_id' => $siteB->id,
+            'is_active' => true,
+        ]);
     }
 }

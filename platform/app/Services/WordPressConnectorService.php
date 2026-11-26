@@ -150,6 +150,7 @@ class WordPressConnectorService
             ]);
             $website->applyInventoryPayload($data);
             $website->save();
+            $this->ingestWordPressLogs($website, $data['recent_logs'] ?? []);
 
             $this->audit->log('website', 'website.verified', "Verified connection with {$website->name}.", [
                 'actor_id' => $actor?->id,
@@ -217,6 +218,7 @@ class WordPressConnectorService
             ]);
             $website->applyInventoryPayload($data);
             $website->save();
+            $this->ingestWordPressLogs($website, $data['recent_logs'] ?? []);
 
             $this->audit->log('website', 'website.health_ok', "Health check passed for {$website->name} ({$result['latency_ms']}ms).", [
                 'actor_id' => $actor?->id,
@@ -401,6 +403,87 @@ class WordPressConnectorService
             'ok' => $result['ok'],
             'message' => $result['ok'] ? 'Restored on WordPress.' : $result['error'],
         ];
+    }
+
+    /**
+     * Ingest WordPress activity logs into central activity_logs table idempotently.
+     *
+     * @param  array<int, array<string, mixed>>  $logs
+     */
+    public function ingestWordPressLogs(Website $website, array $logs): int
+    {
+        $imported = 0;
+        foreach ($logs as $item) {
+            if (! is_array($item) || empty($item['event']) || empty($item['message'])) {
+                continue;
+            }
+
+            $externalId = isset($item['id']) && is_numeric($item['id']) ? (int) $item['id'] : null;
+            if ($externalId !== null && \App\Models\ActivityLog::query()->where('website_id', $website->id)->where('external_log_id', $externalId)->exists()) {
+                continue;
+            }
+
+            $event = mb_substr((string) $item['event'], 0, 80);
+            $status = in_array((string) ($item['status'] ?? 'success'), ['success', 'failure', 'pending'], true)
+                ? (string) $item['status']
+                : 'success';
+
+            $severity = 'info';
+            if ($status === 'failure' || str_starts_with($event, 'security.')) {
+                $severity = str_starts_with($event, 'security.') ? 'critical' : 'warning';
+            } elseif (in_array($event, ['session.revoked', 'wp.plugin_deactivated', 'wp.user_deleted', 'wp.user_role_changed', 'wp.settings_changed', 'wp.theme_switched', 'wp.post_trashed'], true)) {
+                $severity = 'warning';
+            }
+
+            $category = str_starts_with($event, 'wp.')
+                ? 'wp_activity'
+                : (str_starts_with($event, 'security.') ? 'security' : (str_starts_with($event, 'sso.') ? 'sso' : 'website'));
+
+            $actorId = null;
+            if (! empty($item['employee_id']) && is_numeric($item['employee_id'])) {
+                $actorId = User::query()->where('id', (int) $item['employee_id'])->value('id');
+            } elseif (! empty($item['employee_email'])) {
+                $actorId = User::query()->where('email', strtolower(trim((string) $item['employee_email'])))->value('id');
+            }
+
+            $createdAt = now();
+            if (! empty($item['created_at'])) {
+                try {
+                    $createdAt = \Illuminate\Support\Carbon::parse((string) $item['created_at'], 'UTC');
+                } catch (\Throwable) {
+                    $createdAt = now();
+                }
+            }
+
+            try {
+                \App\Models\ActivityLog::query()->create([
+                    'actor_id' => $actorId,
+                    'target_user_id' => $actorId,
+                    'website_id' => $website->id,
+                    'project_id' => $website->project_id,
+                    'source' => 'wordpress',
+                    'external_log_id' => $externalId,
+                    'category' => $category,
+                    'event' => $event,
+                    'severity' => $severity,
+                    'status' => $status,
+                    'message' => mb_substr((string) $item['message'], 0, 500),
+                    'ip_address' => ! empty($item['ip_address']) ? mb_substr((string) $item['ip_address'], 0, 45) : null,
+                    'metadata' => array_filter([
+                        'wp_user_id' => $item['wp_user_id'] ?? null,
+                        'wp_role' => $item['wp_role'] ?? null,
+                        'wp_actor_email' => $item['employee_email'] ?? null,
+                    ], fn ($v) => $v !== null && $v !== ''),
+                    'created_at' => $createdAt,
+                ]);
+                $imported++;
+            } catch (\Illuminate\Database\QueryException) {
+                // Concurrent sync race on unique (website_id, external_log_id) — safe to skip
+                continue;
+            }
+        }
+
+        return $imported;
     }
 
     /**

@@ -46,6 +46,26 @@ textarea:user-invalid {
     outline-offset: 2px;
 }
 
+/* Active navigation current-page visual indicator & forced-colors adaptation (modern-web-guidance: navbar) */
+.oa-nav-link[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block: 0.45rem;
+    inline-size: 3px;
+    border-radius: 999px;
+    background: #38bdf8;
+}
+
+@media (forced-colors: active) {
+    .oa-nav-link[aria-current='page'] {
+        border: 2px solid Highlight;
+    }
+    .oa-nav-link[aria-current='page']::before {
+        background: Highlight;
+    }
+}
+
 /* Container-query responsive table (modern-web-guidance: responsive-table) */
 .table-wrapper {
     overflow: auto;

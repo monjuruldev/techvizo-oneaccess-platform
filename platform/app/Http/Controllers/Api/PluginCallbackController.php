@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Website;
 use App\Services\AuditLogger;
 use App\Services\SigningService;
+use App\Services\WordPressConnectorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -20,6 +21,7 @@ class PluginCallbackController extends Controller
     public function __construct(
         private readonly SigningService $signer,
         private readonly AuditLogger $audit,
+        private readonly WordPressConnectorService $connector,
     ) {}
 
     /**
@@ -84,6 +86,9 @@ class PluginCallbackController extends Controller
         ]);
         $website->applyInventoryPayload($request->only(['installed_plugins', 'installed_themes', 'wp_new_version']));
         $website->save();
+        if (is_array($request->input('recent_logs'))) {
+            $this->connector->ingestWordPressLogs($website, $request->input('recent_logs'));
+        }
 
         $this->audit->log('website', 'website.paired', "WordPress site {$website->name} paired via Techvizo/RMB Connect.", [
             'website_id' => $website->id,
@@ -231,6 +236,9 @@ class PluginCallbackController extends Controller
 
         $website->applyInventoryPayload($request->only(['installed_plugins', 'installed_themes', 'wp_new_version']));
         $website->save();
+        if (is_array($request->input('recent_logs'))) {
+            $this->connector->ingestWordPressLogs($website, $request->input('recent_logs'));
+        }
 
         $this->audit->log('website', 'website.auto_connected', "WordPress site {$website->name} ({$website->url}) auto-registered and connected via {$authMethod}.", [
             'actor_id' => $actor?->id,
@@ -354,8 +362,44 @@ class PluginCallbackController extends Controller
         ]);
         $website->applyInventoryPayload($request->only(['installed_plugins', 'installed_themes', 'wp_new_version']));
         $website->save();
+        if (is_array($request->input('recent_logs'))) {
+            $this->connector->ingestWordPressLogs($website, $request->input('recent_logs'));
+        }
 
         return response()->json(['status' => 'ok', 'server_time' => time()]);
+    }
+
+    /**
+     * Signed WordPress activity log push endpoint so all WordPress events appear in central Activity Logs.
+     */
+    public function syncLogs(Request $request): JsonResponse
+    {
+        $website = $this->authenticateSignedPluginRequest($request, '/api/v1/plugin/sync-logs');
+        if (! $website) {
+            return response()->json(['message' => 'Invalid request signature.'], 401);
+        }
+
+        $validated = $request->validate([
+            'logs' => ['required', 'array', 'max:100'],
+            'logs.*.id' => ['nullable', 'integer'],
+            'logs.*.event' => ['required', 'string', 'max:80'],
+            'logs.*.status' => ['nullable', 'string', 'max:20'],
+            'logs.*.message' => ['required', 'string', 'max:500'],
+            'logs.*.employee_id' => ['nullable', 'integer'],
+            'logs.*.employee_email' => ['nullable', 'string', 'max:190'],
+            'logs.*.wp_user_id' => ['nullable', 'integer'],
+            'logs.*.wp_role' => ['nullable', 'string', 'max:40'],
+            'logs.*.ip_address' => ['nullable', 'string', 'max:45'],
+            'logs.*.created_at' => ['nullable', 'string', 'max:40'],
+        ]);
+
+        $imported = $this->connector->ingestWordPressLogs($website, $validated['logs']);
+        $website->forceFill(['last_connected_at' => now()])->save();
+
+        return response()->json([
+            'status' => 'synced',
+            'imported' => $imported,
+        ]);
     }
 
     /**

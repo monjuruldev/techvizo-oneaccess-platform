@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Techvizo/RMB Connect (OneAccess)
  * Plugin URI:        https://techvizo.com
- * Description:       Secure connector plugin for the Techvizo/RMB OneAccess centralised website access platform. Validates single-use signed authentication tokens, enforces permitted WordPress roles, records login activity, supports instant remote session revocation, and checks OneAccess for signed plugin updates.
- * Version:           1.0.0
+ * Description:       Secure connector plugin for the Techvizo/RMB OneAccess centralised website access platform. Validates single-use signed authentication tokens, enforces permitted WordPress roles, captures & syncs live WordPress activity logs, supports instant remote session revocation, and checks OneAccess for signed plugin updates.
+ * Version:           1.1.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Techvizo/RMB
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-define( 'ONEACCESS_CONNECT_VERSION', '1.0.0' );
+define( 'ONEACCESS_CONNECT_VERSION', '1.1.0' );
 define( 'ONEACCESS_CONNECT_FILE', __FILE__ );
 define( 'ONEACCESS_CONNECT_BASENAME', plugin_basename( __FILE__ ) );
 define( 'ONEACCESS_CONNECT_DIR', plugin_dir_path( __FILE__ ) );
@@ -23,6 +23,7 @@ define( 'ONEACCESS_CONNECT_OPTION_KEY', 'oneaccess_connect_settings' );
 
 require_once ONEACCESS_CONNECT_DIR . 'includes/class-oneaccess-storage.php';
 require_once ONEACCESS_CONNECT_DIR . 'includes/class-oneaccess-crypto.php';
+require_once ONEACCESS_CONNECT_DIR . 'includes/class-oneaccess-activity.php';
 require_once ONEACCESS_CONNECT_DIR . 'includes/class-oneaccess-sso.php';
 require_once ONEACCESS_CONNECT_DIR . 'includes/class-oneaccess-rest.php';
 require_once ONEACCESS_CONNECT_DIR . 'includes/class-oneaccess-updater.php';
@@ -56,11 +57,13 @@ register_deactivation_hook( __FILE__, 'oneaccess_connect_deactivate' );
 function oneaccess_connect_init() {
     add_action( 'oneaccess_connect_cleanup_tokens', array( 'OneAccess_Storage', 'cleanup_expired_tokens' ) );
 
-    $sso     = new OneAccess_SSO();
-    $rest    = new OneAccess_REST();
-    $updater = new OneAccess_Updater();
-    $admin   = new OneAccess_Admin();
+    $activity = new OneAccess_Activity();
+    $sso      = new OneAccess_SSO();
+    $rest     = new OneAccess_REST();
+    $updater  = new OneAccess_Updater();
+    $admin    = new OneAccess_Admin();
 
+    $activity->register();
     $sso->register();
     $rest->register();
     $updater->register();

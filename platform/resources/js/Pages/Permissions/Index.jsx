@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Head, Link, router, useForm } from '@inertiajs/react';
-import { KeyRound, Plus, ShieldOff } from 'lucide-react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Clock, KeyRound, Plus, ShieldOff } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
@@ -8,6 +8,7 @@ import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 
 export default function PermissionsIndex({ permissions, websites, projects, employees, wpRoles, filters }) {
+    const { alerts } = usePage().props;
     const [showGrant, setShowGrant] = useState(false);
     const [websiteId, setWebsiteId] = useState(filters.website_id || '');
     const [userId, setUserId] = useState(filters.user_id || '');
@@ -59,6 +60,23 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
             }
         >
             <Head title="Website Access Permissions" />
+
+            {alerts?.pending_access_requests > 0 && (
+                <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-5 py-3.5 text-sm text-amber-950">
+                    <div className="flex items-center gap-2.5">
+                        <Clock className="h-4.5 w-4.5 shrink-0 text-amber-600" aria-hidden="true" />
+                        <span>
+                            <strong>{alerts.pending_access_requests} pending website access request(s)</strong> awaiting approval.
+                        </span>
+                    </div>
+                    <Link
+                        href="/access-requests"
+                        className="inline-flex min-h-[34px] items-center rounded-lg bg-amber-600 px-3.5 text-xs font-semibold text-white hover:bg-amber-700"
+                    >
+                        Review Requests &rarr;
+                    </Link>
+                </div>
+            )}
 
             <search>
                 <form onSubmit={applyFilters} method="GET" action="/permissions" className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">

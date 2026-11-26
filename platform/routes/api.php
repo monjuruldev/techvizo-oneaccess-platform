@@ -9,6 +9,7 @@ Route::prefix('v1/plugin')->middleware('throttle:plugin-api')->group(function ()
     Route::post('/auto-connect', [PluginCallbackController::class, 'autoConnect'])->name('api.plugin.auto-connect');
     Route::post('/confirm-login', [PluginCallbackController::class, 'confirmLogin'])->name('api.plugin.confirm-login');
     Route::post('/heartbeat', [PluginCallbackController::class, 'heartbeat'])->name('api.plugin.heartbeat');
+    Route::post('/sync-logs', [PluginCallbackController::class, 'syncLogs'])->name('api.plugin.sync-logs');
     Route::post('/update/check', [PluginCallbackController::class, 'checkUpdate'])->name('api.plugin.update.check');
     Route::get('/update/download/{release}', [PluginCallbackController::class, 'downloadUpdate'])->name('api.plugin.update.download');
 });
