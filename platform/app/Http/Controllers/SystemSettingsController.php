@@ -15,6 +15,25 @@ use Inertia\Response;
 
 class SystemSettingsController extends Controller
 {
+    public function sendTestEmail(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        $validated = $request->validate([
+            'test_email' => ['nullable', 'email', 'max:190'],
+        ]);
+
+        $recipient = trim((string) ($validated['test_email'] ?? '')) ?: $actor->email;
+        $result = app(\App\Services\EmailOtpService::class)->sendTestEmail($recipient, $request->ip());
+
+        $this->audit->log('security', 'settings.mail_test', "Dispatched 2FA test email to {$recipient}: ".($result['ok'] ? 'success' : 'failed'), [
+            'actor_id' => $actor->id,
+        ], $result['ok'] ? 'info' : 'warning', $result['ok'] ? 'success' : 'failure', $request);
+
+        return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
+    }
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly GitHubPlatformUpdater $githubUpdater,
@@ -31,10 +50,23 @@ class SystemSettingsController extends Controller
             'settings' => [
                 'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
                 'organisation_name' => SystemSetting::getValue('organisation_name', 'Techvizo/RMB'),
+                'two_factor_server_enabled' => SystemSetting::getBool('two_factor_server_enabled', true),
+                'allow_2fa_app' => SystemSetting::getBool('allow_2fa_app', true),
+                'allow_2fa_email' => SystemSetting::getBool('allow_2fa_email', true),
                 'enforce_2fa_all' => SystemSetting::getBool('enforce_2fa_all', false),
                 'enforce_2fa_admins' => SystemSetting::getBool('enforce_2fa_admins', true),
+                'block_user_mgmt_admin' => SystemSetting::getBool('block_user_mgmt_admin', true),
+                'block_user_mgmt_super_admin' => SystemSetting::getBool('block_user_mgmt_super_admin', true),
                 'audit_retention_days' => SystemSetting::getInt('audit_retention_days', 365),
                 'support_email' => SystemSetting::getValue('support_email', ''),
+                'mail_mailer' => SystemSetting::getValue('mail_mailer', 'env'),
+                'mail_host' => SystemSetting::getValue('mail_host', ''),
+                'mail_port' => SystemSetting::getInt('mail_port', 587),
+                'mail_encryption' => SystemSetting::getValue('mail_encryption', 'tls'),
+                'mail_username' => SystemSetting::getValue('mail_username', ''),
+                'mail_password_set' => SystemSetting::getValue('mail_password', '') !== '',
+                'mail_from_address' => SystemSetting::getValue('mail_from_address', ''),
+                'mail_from_name' => SystemSetting::getValue('mail_from_name', ''),
             ],
             'github' => $this->githubUpdater->getConfig(),
             'githubStatus' => $this->githubUpdater->currentStatus(),
@@ -63,11 +95,68 @@ class SystemSettingsController extends Controller
         $validated = $request->validate([
             'platform_name' => ['required', 'string', 'max:120'],
             'organisation_name' => ['required', 'string', 'max:120'],
+            'two_factor_server_enabled' => ['sometimes', 'boolean'],
+            'allow_2fa_app' => ['sometimes', 'boolean'],
+            'allow_2fa_email' => ['sometimes', 'boolean'],
             'enforce_2fa_all' => ['required', 'boolean'],
             'enforce_2fa_admins' => ['required', 'boolean'],
+            'block_user_mgmt_admin' => ['sometimes', 'boolean'],
+            'block_user_mgmt_super_admin' => ['sometimes', 'boolean'],
             'audit_retention_days' => ['required', 'integer', 'min:30', 'max:3650'],
             'support_email' => ['nullable', 'email', 'max:190'],
+            'mail_mailer' => ['sometimes', 'in:env,smtp,sendmail,log'],
+            'mail_host' => ['nullable', 'string', 'max:190'],
+            'mail_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'mail_encryption' => ['nullable', 'in:tls,ssl,none'],
+            'mail_username' => ['nullable', 'string', 'max:190'],
+            'mail_password' => ['nullable', 'string', 'max:255'],
+            'clear_mail_password' => ['sometimes', 'boolean'],
+            'mail_from_address' => ['nullable', 'email', 'max:190'],
+            'mail_from_name' => ['nullable', 'string', 'max:120'],
         ]);
+
+        $serverEnabled = array_key_exists('two_factor_server_enabled', $validated)
+            ? (bool) $validated['two_factor_server_enabled']
+            : SystemSetting::getBool('two_factor_server_enabled', true);
+        $allowApp = array_key_exists('allow_2fa_app', $validated)
+            ? (bool) $validated['allow_2fa_app']
+            : SystemSetting::getBool('allow_2fa_app', true);
+        $allowEmail = array_key_exists('allow_2fa_email', $validated)
+            ? (bool) $validated['allow_2fa_email']
+            : SystemSetting::getBool('allow_2fa_email', true);
+
+        if ($serverEnabled && ! $allowApp && ! $allowEmail) {
+            return back()->withErrors([
+                'allow_2fa_app' => 'Keep at least one Two-Factor Authentication method (Authenticator App or Email OTP) active while Server 2FA is On.',
+            ]);
+        }
+
+        if (array_key_exists('two_factor_server_enabled', $validated)) {
+            SystemSetting::setValue('two_factor_server_enabled', $serverEnabled ? '1' : '0', 'security', false, $actor->id);
+        }
+        if (array_key_exists('allow_2fa_app', $validated)) {
+            SystemSetting::setValue('allow_2fa_app', $allowApp ? '1' : '0', 'security', false, $actor->id);
+        }
+        if (array_key_exists('allow_2fa_email', $validated)) {
+            SystemSetting::setValue('allow_2fa_email', $allowEmail ? '1' : '0', 'security', false, $actor->id);
+        }
+        if (array_key_exists('block_user_mgmt_admin', $validated)) {
+            SystemSetting::setValue('block_user_mgmt_admin', (bool) $validated['block_user_mgmt_admin'] ? '1' : '0', 'security', false, $actor->id);
+        }
+        if (array_key_exists('block_user_mgmt_super_admin', $validated)) {
+            SystemSetting::setValue('block_user_mgmt_super_admin', (bool) $validated['block_user_mgmt_super_admin'] ? '1' : '0', 'security', false, $actor->id);
+        }
+
+        foreach (['mail_mailer', 'mail_host', 'mail_port', 'mail_encryption', 'mail_username', 'mail_from_address', 'mail_from_name'] as $mailKey) {
+            if (array_key_exists($mailKey, $validated)) {
+                SystemSetting::setValue($mailKey, $validated[$mailKey] ?? '', 'mail', false, $actor->id);
+            }
+        }
+        if (! empty($validated['clear_mail_password'])) {
+            SystemSetting::setValue('mail_password', '', 'mail', false, $actor->id);
+        } elseif (! empty($validated['mail_password'])) {
+            SystemSetting::setValue('mail_password', (string) $validated['mail_password'], 'mail', true, $actor->id);
+        }
 
         foreach ($validated as $key => $value) {
             SystemSetting::setValue($key, $value, 'system', false, $actor->id);

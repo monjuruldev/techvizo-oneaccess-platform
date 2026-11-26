@@ -14,6 +14,9 @@ class WebsitePermission extends Model
         'website_id',
         'user_id',
         'wp_role',
+        'wp_user_id',
+        'wp_user_login',
+        'wp_user_email',
         'is_active',
         'expires_at',
         'granted_by',
@@ -25,6 +28,7 @@ class WebsitePermission extends Model
     protected function casts(): array
     {
         return [
+            'wp_user_id' => 'integer',
             'is_active' => 'boolean',
             'expires_at' => 'datetime',
             'revoked_at' => 'datetime',

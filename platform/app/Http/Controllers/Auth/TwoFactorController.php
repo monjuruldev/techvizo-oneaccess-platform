@@ -27,9 +27,44 @@ class TwoFactorController extends Controller
             return redirect()->route('dashboard');
         }
 
+        $methods = $user->allowedTwoFactorMethods();
+        $emailOtp = app(\App\Services\EmailOtpService::class);
+        $flashMessage = null;
+
+        if ($methods['email'] && (! $methods['app'] || $request->query('method') === 'email')) {
+            $dispatch = $emailOtp->issueAndSend($user, 'login', $request->ip(), force: false);
+            if (! empty($dispatch['sent']) || ! empty($dispatch['message'])) {
+                $flashMessage = $dispatch['message'];
+            }
+        }
+
+        $cooldown = 0;
+        if ($user->two_factor_email_sent_at && $user->two_factor_email_sent_at->isAfter(now()->subSeconds(\App\Services\EmailOtpService::RESEND_COOLDOWN_SECONDS))) {
+            $cooldown = max(1, \App\Services\EmailOtpService::RESEND_COOLDOWN_SECONDS - (now()->getTimestamp() - $user->two_factor_email_sent_at->getTimestamp()));
+        }
+
         return Inertia::render('Auth/TwoFactorChallenge', [
             'email' => $user->email,
+            'maskedEmail' => $emailOtp->maskEmail($user->email),
+            'methods' => $methods,
+            'cooldown' => $cooldown,
+            'emailStatus' => $flashMessage,
         ]);
+    }
+
+    public function sendEmailCode(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $methods = $user->allowedTwoFactorMethods();
+
+        if (! $methods['email']) {
+            return back()->with('error', 'Email Two-Factor Authentication is not enabled for your account.');
+        }
+
+        $res = app(\App\Services\EmailOtpService::class)->issueAndSend($user, 'login', $request->ip(), force: false);
+
+        return back()->with($res['ok'] ? 'success' : 'error', $res['message']);
     }
 
     public function verify(Request $request): RedirectResponse
@@ -50,17 +85,24 @@ class TwoFactorController extends Controller
             ]);
         }
 
+        $methods = $user->allowedTwoFactorMethods();
+        $requestedMethod = (string) $request->input('method', '');
         $verified = false;
         $method = 'totp';
 
         if (! empty($data['recovery_code'])) {
             $method = 'recovery_code';
-            $verified = $this->totp->consumeRecoveryCode($user, (string) $data['recovery_code']);
-        } elseif (! empty($data['code']) && $user->two_factor_secret) {
-            $matchedStep = $this->totp->verifyCode($user->two_factor_secret, (string) $data['code'], $user->two_factor_last_step);
-            if ($matchedStep !== null) {
-                $verified = true;
-                $user->forceFill(['two_factor_last_step' => $matchedStep])->save();
+            $verified = $methods['app'] && $this->totp->consumeRecoveryCode($user, (string) $data['recovery_code']);
+        } elseif (! empty($data['code'])) {
+            if ($requestedMethod === 'email' || (! $methods['app'] && $methods['email'])) {
+                $method = 'email_otp';
+                $verified = $methods['email'] && app(\App\Services\EmailOtpService::class)->verifyCode($user, (string) $data['code']);
+            } elseif ($methods['app'] && $user->two_factor_secret) {
+                $matchedStep = $this->totp->verifyCode($user->two_factor_secret, (string) $data['code'], $user->two_factor_last_step);
+                if ($matchedStep !== null) {
+                    $verified = true;
+                    $user->forceFill(['two_factor_last_step' => $matchedStep])->save();
+                }
             }
         }
 

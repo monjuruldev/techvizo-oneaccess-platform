@@ -7,6 +7,7 @@ import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
+import WordPressUserPicker from '@/Components/WordPressUserPicker';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function AccessRequestsIndex({
@@ -35,12 +36,15 @@ export default function AccessRequestsIndex({
     const requestForm = useForm({
         website_id: '',
         requested_wp_role: 'editor',
+        requested_wp_user_id: '',
         requested_expires_at: '',
         reason: '',
     });
 
     const approveForm = useForm({
         approved_wp_role: 'editor',
+        approved_wp_user_id: '',
+        use_default_wp_user: true,
         expires_at: '',
         review_notes: '',
     });
@@ -67,7 +71,8 @@ export default function AccessRequestsIndex({
         requestForm.clearErrors();
         requestForm.setData({
             website_id: site.id,
-            requested_wp_role: 'editor',
+            requested_wp_role: site.default_wp_role && wpRoles[site.default_wp_role] ? site.default_wp_role : 'editor',
+            requested_wp_user_id: site.default_wp_user_id ? String(site.default_wp_user_id) : '',
             requested_expires_at: '',
             reason: '',
         });
@@ -87,8 +92,11 @@ export default function AccessRequestsIndex({
 
     const openApproveModal = (req) => {
         approveForm.clearErrors();
+        const preferredWpId = req.requested_wp_user_id || req.website?.default_wp_user_id || '';
         approveForm.setData({
-            approved_wp_role: req.requested_wp_role || 'editor',
+            approved_wp_role: req.requested_wp_role || req.website?.default_wp_role || 'editor',
+            approved_wp_user_id: preferredWpId ? String(preferredWpId) : '',
+            use_default_wp_user: Boolean(preferredWpId && Number(preferredWpId) === Number(req.website?.default_wp_user_id)),
             expires_at: req.requested_expires_at ? req.requested_expires_at.slice(0, 16) : '',
             review_notes: '',
         });
@@ -256,9 +264,16 @@ export default function AccessRequestsIndex({
                                     <div className="text-slate-500">{req.website?.project_name || req.website?.url}</div>
                                 </td>
                                 <td data-label="Requested Role" className="px-4 py-3">
-                                    <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">
-                                        {req.approved_wp_role || req.requested_wp_role}
-                                    </span>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">
+                                            {req.approved_wp_role || req.requested_wp_role}
+                                        </span>
+                                        {(req.approved_wp_user_login || req.requested_wp_user_login) && (
+                                            <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-700">
+                                                @{req.approved_wp_user_login || req.requested_wp_user_login}
+                                            </span>
+                                        )}
+                                    </div>
                                     {req.requested_expires_at && (
                                         <div className="mt-1 text-[11px] text-slate-500">
                                             Until {formatDateTime(req.requested_expires_at)}
@@ -427,9 +442,16 @@ export default function AccessRequestsIndex({
                                         <div className="text-xs font-normal text-slate-500">{req.website?.url}</div>
                                     </th>
                                     <td data-label="Role" className="px-4 py-3">
-                                        <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">
-                                            {req.approved_wp_role || req.requested_wp_role}
-                                        </span>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">
+                                                {req.approved_wp_role || req.requested_wp_role}
+                                            </span>
+                                            {(req.approved_wp_user_login || req.requested_wp_user_login) && (
+                                                <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-700">
+                                                    @{req.approved_wp_user_login || req.requested_wp_user_login}
+                                                </span>
+                                            )}
+                                        </div>
                                     </td>
                                     <td data-label="Reason" className="max-w-xs px-4 py-3 text-xs text-slate-600">
                                         <div>{req.reason}</div>
@@ -472,45 +494,45 @@ export default function AccessRequestsIndex({
                 description={requestSite ? `${requestSite.url} • Requires Administrator or Project Manager approval.` : ''}
             >
                 <form onSubmit={submitAccessRequest} className="space-y-4">
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <label htmlFor="req-role" className="block text-sm font-semibold text-slate-800">
-                                Requested WordPress Role <span className="text-rose-600">*</span>
-                            </label>
-                            <select
-                                id="req-role"
-                                required
-                                autoFocus
-                                value={requestForm.data.requested_wp_role}
-                                onChange={(e) => requestForm.setData('requested_wp_role', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                            >
-                                {Object.entries(wpRoles).map(([val, label]) => (
-                                    <option key={val} value={val}>
-                                        {label}
-                                    </option>
-                                ))}
-                            </select>
-                            {requestForm.errors.requested_wp_role && (
-                                <p role="alert" className="text-xs text-rose-600">{requestForm.errors.requested_wp_role}</p>
-                            )}
-                        </div>
+                    <WordPressUserPicker
+                        idPrefix="ar-req-wp"
+                        label="Requested WordPress Account & Role *"
+                        users={requestSite?.wp_users || []}
+                        defaultUserId={requestSite?.default_wp_user_id}
+                        selectedUserId={requestForm.data.requested_wp_user_id}
+                        selectedRole={requestForm.data.requested_wp_role}
+                        wpRoles={wpRoles}
+                        onSelectUser={(wpUser) => {
+                            if (!wpUser) {
+                                requestForm.setData('requested_wp_user_id', '');
+                                return;
+                            }
+                            requestForm.setData((prev) => ({
+                                ...prev,
+                                requested_wp_user_id: String(wpUser.id),
+                                requested_wp_role: wpRoles[wpUser.wp_role] ? wpUser.wp_role : prev.requested_wp_role,
+                            }));
+                        }}
+                        onSelectRoleFallback={(role) => requestForm.setData((prev) => ({ ...prev, requested_wp_role: role, requested_wp_user_id: '' }))}
+                    />
+                    {requestForm.errors.requested_wp_role && (
+                        <p role="alert" className="text-xs text-rose-600">{requestForm.errors.requested_wp_role}</p>
+                    )}
 
-                        <div className="space-y-1.5">
-                            <label htmlFor="req-exp" className="block text-sm font-semibold text-slate-800">
-                                Temporary Access Until (Optional)
-                            </label>
-                            <input
-                                id="req-exp"
-                                type="datetime-local"
-                                value={requestForm.data.requested_expires_at}
-                                onChange={(e) => requestForm.setData('requested_expires_at', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
-                            />
-                            {requestForm.errors.requested_expires_at && (
-                                <p role="alert" className="text-xs text-rose-600">{requestForm.errors.requested_expires_at}</p>
-                            )}
-                        </div>
+                    <div className="space-y-1.5">
+                        <label htmlFor="req-exp" className="block text-sm font-semibold text-slate-800">
+                            Temporary Access Until (Optional)
+                        </label>
+                        <input
+                            id="req-exp"
+                            type="datetime-local"
+                            value={requestForm.data.requested_expires_at}
+                            onChange={(e) => requestForm.setData('requested_expires_at', e.target.value)}
+                            className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+                        />
+                        {requestForm.errors.requested_expires_at && (
+                            <p role="alert" className="text-xs text-rose-600">{requestForm.errors.requested_expires_at}</p>
+                        )}
                     </div>
 
                     <div className="space-y-1.5">
@@ -571,39 +593,40 @@ export default function AccessRequestsIndex({
                         </div>
                     )}
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <label htmlFor="app-role" className="block text-sm font-semibold text-slate-800">
-                                Granted WP Role <span className="text-rose-600">*</span>
-                            </label>
-                            <select
-                                id="app-role"
-                                required
-                                autoFocus
-                                value={approveForm.data.approved_wp_role}
-                                onChange={(e) => approveForm.setData('approved_wp_role', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                            >
-                                {Object.entries(wpRoles).map(([val, label]) => (
-                                    <option key={val} value={val}>
-                                        {label}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
+                    <WordPressUserPicker
+                        idPrefix="ar-app-wp"
+                        label="Granted WordPress Account & Role *"
+                        users={approveTarget?.website?.wp_users || []}
+                        defaultUserId={approveTarget?.website?.default_wp_user_id}
+                        selectedUserId={approveForm.data.approved_wp_user_id}
+                        selectedRole={approveForm.data.approved_wp_role}
+                        wpRoles={wpRoles}
+                        onSelectUser={(wpUser) => {
+                            if (!wpUser) {
+                                approveForm.setData((prev) => ({ ...prev, approved_wp_user_id: '', use_default_wp_user: false }));
+                                return;
+                            }
+                            approveForm.setData((prev) => ({
+                                ...prev,
+                                approved_wp_user_id: String(wpUser.id),
+                                approved_wp_role: wpRoles[wpUser.wp_role] ? wpUser.wp_role : prev.approved_wp_role,
+                                use_default_wp_user: Number(wpUser.id) === Number(approveTarget?.website?.default_wp_user_id),
+                            }));
+                        }}
+                        onSelectRoleFallback={(role) => approveForm.setData((prev) => ({ ...prev, approved_wp_role: role, approved_wp_user_id: '', use_default_wp_user: false }))}
+                    />
 
-                        <div className="space-y-1.5">
-                            <label htmlFor="app-exp" className="block text-sm font-semibold text-slate-800">
-                                Access Expiry (Optional)
-                            </label>
-                            <input
-                                id="app-exp"
-                                type="datetime-local"
-                                value={approveForm.data.expires_at}
-                                onChange={(e) => approveForm.setData('expires_at', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
-                            />
-                        </div>
+                    <div className="space-y-1.5">
+                        <label htmlFor="app-exp" className="block text-sm font-semibold text-slate-800">
+                            Access Expiry (Optional)
+                        </label>
+                        <input
+                            id="app-exp"
+                            type="datetime-local"
+                            value={approveForm.data.expires_at}
+                            onChange={(e) => approveForm.setData('expires_at', e.target.value)}
+                            className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+                        />
                     </div>
 
                     <div className="space-y-1.5">

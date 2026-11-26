@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\TwoFactorOtpMail;
 use App\Models\AccessRequest;
 use App\Models\ActivityLog;
 use App\Models\LoginToken;
@@ -18,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -1195,5 +1197,286 @@ class OneAccessPlatformTest extends TestCase
         $proof = (string) $recResp->json('recovery_proof');
         $this->assertTrue(hash_equals(hash_hmac('sha256', "recovery\n{$site->site_key}\n{$ts}", $challenge), $proof));
         $this->assertSame(Website::STATUS_DISCONNECTED, $site->fresh()->connection_status);
+    }
+
+    public function test_server_two_factor_toggles_and_both_app_and_email_otp_work_together(): void
+    {
+        Mail::fake();
+
+        $totp = app(TotpService::class);
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['password' => 'StrongPass123!']);
+
+        $session = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+
+        // 1. Enable Authenticator App 2FA
+        $session->post('/profile/2fa/init')->assertRedirect();
+        $superAdmin->refresh();
+        $this->assertNotNull($superAdmin->two_factor_secret);
+        $appCode = $totp->generateCodeAtStep($superAdmin->two_factor_secret, (int) floor(time() / 30));
+        $session->post('/profile/2fa/confirm', ['code' => $appCode])->assertRedirect();
+
+        // 2. Simultaneously enable Email OTP 2FA on the same user
+        $capturedOtp = null;
+        $session->post('/profile/2fa/email/init')->assertRedirect();
+        Mail::assertSent(TwoFactorOtpMail::class, function (TwoFactorOtpMail $mail) use (&$capturedOtp): bool {
+            $capturedOtp = $mail->code;
+
+            return true;
+        });
+        $this->assertNotNull($capturedOtp);
+
+        $session->post('/profile/2fa/email/confirm', ['code' => $capturedOtp])->assertRedirect();
+        $superAdmin->refresh();
+        $this->assertTrue($superAdmin->hasAppTwoFactorEnabled());
+        $this->assertTrue($superAdmin->hasEmailTwoFactorEnabled());
+        $this->assertTrue($superAdmin->hasTwoFactorEnabled());
+
+        // 3. Challenge accepts Email OTP method
+        $this->post('/logout');
+        $this->post('/login', [
+            'email' => $superAdmin->email,
+            'password' => 'StrongPass123!',
+        ])->assertRedirect(route('two-factor.challenge'));
+
+        $capturedLoginOtp = null;
+        $superAdmin->forceFill(['two_factor_email_sent_at' => now()->subSeconds(45)])->save();
+        $this->post('/two-factor-challenge/email')->assertRedirect();
+        Mail::assertSent(TwoFactorOtpMail::class, function (TwoFactorOtpMail $mail) use (&$capturedLoginOtp): bool {
+            $capturedLoginOtp = $mail->code;
+
+            return true;
+        });
+
+        $this->post('/two-factor-challenge', [
+            'method' => 'email',
+            'code' => $capturedLoginOtp,
+        ])->assertRedirect(route('dashboard'));
+
+        // 4. Can disable App 2FA under enforce_2fa_admins because Email 2FA remains active; cannot disable last method
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/profile/2fa/disable', ['password' => 'StrongPass123!'])
+            ->assertRedirect();
+        $superAdmin->refresh();
+        $this->assertFalse($superAdmin->hasAppTwoFactorEnabled());
+        $this->assertTrue($superAdmin->hasEmailTwoFactorEnabled());
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/profile/2fa/email/disable', ['password' => 'StrongPass123!'])
+            ->assertSessionHas('error');
+        $this->assertTrue($superAdmin->fresh()->hasEmailTwoFactorEnabled());
+
+        // 5. Server-wide 2FA Off toggle bypasses login challenge cleanly
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/settings', [
+                'platform_name' => 'Techvizo/RMB OneAccess',
+                'organisation_name' => 'Techvizo/RMB',
+                'two_factor_server_enabled' => false,
+                'allow_2fa_app' => true,
+                'allow_2fa_email' => true,
+                'enforce_2fa_all' => false,
+                'enforce_2fa_admins' => true,
+                'audit_retention_days' => 365,
+            ])->assertRedirect();
+
+        $this->assertFalse($superAdmin->fresh()->hasTwoFactorEnabled());
+        $this->post('/logout');
+        $this->post('/login', [
+            'email' => $superAdmin->email,
+            'password' => 'StrongPass123!',
+        ])->assertRedirect(route('dashboard'));
+    }
+
+    public function test_admin_and_super_admin_user_creation_and_edit_are_blocked_by_default_until_unlocked(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $admin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
+        $target = $this->createUser(User::ROLE_DEVELOPER);
+
+        $newUserPayload = [
+            'name' => 'Blocked Candidate',
+            'email' => 'candidate_'.uniqid().'@techvizo.com',
+            'role' => User::ROLE_DEVELOPER,
+            'password' => 'StrongPass123!',
+            'password_confirmation' => 'StrongPass123!',
+        ];
+        $updatePayload = [
+            'name' => 'Updated Name',
+            'email' => $target->email,
+            'role' => User::ROLE_DEVELOPER,
+        ];
+
+        // 1. Default policy blocks BOTH Admin and Super Admin from creating or editing users
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/employees', $newUserPayload)->assertForbidden();
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/employees/{$target->id}", $updatePayload)->assertForbidden();
+
+        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/employees', $newUserPayload)->assertForbidden();
+        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/employees/{$target->id}", $updatePayload)->assertForbidden();
+
+        // 2. Super Admin unlocks Super Admin management while keeping Admin blocked
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/settings', [
+                'platform_name' => 'Techvizo/RMB OneAccess',
+                'organisation_name' => 'Techvizo/RMB',
+                'enforce_2fa_all' => false,
+                'enforce_2fa_admins' => true,
+                'block_user_mgmt_admin' => true,
+                'block_user_mgmt_super_admin' => false,
+                'audit_retention_days' => 365,
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/employees', $newUserPayload)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('users', ['email' => $newUserPayload['email']]);
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/employees/{$target->id}", $updatePayload)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('Updated Name', $target->fresh()->name);
+
+        // Regular Admin remains blocked until Super Admin unlocks block_user_mgmt_admin
+        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/employees', [
+                'name' => 'Second Candidate',
+                'email' => 'candidate2_'.uniqid().'@techvizo.com',
+                'role' => User::ROLE_DEVELOPER,
+                'password' => 'StrongPass123!',
+                'password_confirmation' => 'StrongPass123!',
+            ])->assertForbidden();
+    }
+
+    public function test_wp_user_sync_default_user_login_and_permission_and_access_request_mapping(): void
+    {
+        $admin = $this->createUser(User::ROLE_ADMIN);
+        $dev = $this->createUser(User::ROLE_DEVELOPER);
+        $regKey = 'test_reg_key_'.uniqid();
+        SystemSetting::setValue('site_registration_key', $regKey, 'integrations', false);
+
+        // 1. Auto-connect syncs all existing WP users and marks connecting user as Default SSO Login User
+        $resp = $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => $regKey,
+            'site_name' => 'Synced Agency WP',
+            'site_url' => 'https://synced-agency.example.com',
+            'default_wp_user' => [
+                'id' => 7,
+                'user_login' => 'agency_owner',
+                'user_email' => 'owner@agency.test',
+                'display_name' => 'Agency Owner',
+                'wp_role' => 'administrator',
+            ],
+            'wp_users' => [
+                ['id' => 7, 'user_login' => 'agency_owner', 'user_email' => 'owner@agency.test', 'display_name' => 'Agency Owner', 'wp_role' => 'administrator', 'role_label' => 'Administrator'],
+                ['id' => 14, 'user_login' => 'content_editor', 'user_email' => 'editor@agency.test', 'display_name' => 'Content Editor', 'wp_role' => 'editor', 'role_label' => 'Editor'],
+            ],
+        ])->assertStatus(200);
+
+        $resp->assertJson([
+            'status' => 'connected',
+            'default_wp_user_id' => 7,
+            'default_wp_user_login' => 'agency_owner',
+            'default_wp_role' => 'administrator',
+        ]);
+
+        $site = Website::query()->where('url', 'https://synced-agency.example.com')->firstOrFail();
+        $this->assertSame(7, $site->default_wp_user_id);
+        $this->assertCount(2, $site->wp_users);
+
+        // Admin SSO token resolves automatically to default WP user #7
+        $connector = app(\App\Services\WordPressConnectorService::class);
+        $adminHandoff = $connector->issueLoginToken($admin, $site);
+        $this->assertSame('agency_owner', $adminHandoff['wp_user_login']);
+
+        // 2. Employee requests access picking synced WP user #14 and Admin approves
+        $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/access-requests', [
+                'website_id' => $site->id,
+                'requested_wp_role' => 'editor',
+                'requested_wp_user_id' => 14,
+                'reason' => 'Publish weekly blog posts using existing editor login.',
+            ])->assertRedirect();
+
+        $accessReq = AccessRequest::query()->where('user_id', $dev->id)->where('website_id', $site->id)->firstOrFail();
+        $this->assertSame(14, $accessReq->requested_wp_user_id);
+        $this->assertSame('content_editor', $accessReq->requested_wp_user_login);
+
+        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/access-requests/{$accessReq->id}/approve", [
+                'approved_wp_role' => 'editor',
+                'approved_wp_user_id' => 14,
+            ])->assertRedirect();
+
+        $perm = WebsitePermission::query()->where('user_id', $dev->id)->where('website_id', $site->id)->firstOrFail();
+        $this->assertSame(14, $perm->wp_user_id);
+        $this->assertSame('content_editor', $perm->wp_user_login);
+        $this->assertSame('editor', $perm->wp_role);
+
+        $devHandoff = $connector->issueLoginToken($dev->fresh(), $site->fresh());
+        $this->assertSame('content_editor', $devHandoff['wp_user_login']);
+    }
+
+    public function test_inertia_pages_include_2fa_governance_and_synced_wp_user_props(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $dev = $this->createUser(User::ROLE_DEVELOPER);
+        $site = $this->createWebsite([
+            'wp_users' => [
+                ['id' => 1, 'user_login' => 'wpadmin', 'user_email' => 'wp@client.test', 'display_name' => 'WP Admin', 'wp_role' => 'administrator', 'role_label' => 'Administrator'],
+            ],
+            'default_wp_user_id' => 1,
+            'default_wp_user_login' => 'wpadmin',
+            'default_wp_role' => 'administrator',
+        ]);
+
+        $session = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+
+        $session->get('/settings')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('SystemSettings/Index')
+            ->where('settings.two_factor_server_enabled', true)
+            ->where('settings.block_user_mgmt_admin', true)
+            ->where('settings.block_user_mgmt_super_admin', true)
+            ->has('github.repo')
+            ->has('github.branch')
+            ->has('github.webhook_url')
+            ->has('githubStatus.is_locked')
+            ->has('diagnostics.php_version')
+        );
+
+        $session->get('/profile')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('Profile/Show')
+            ->where('profile.two_factor_email_enabled', true)
+            ->has('serverTwoFactor.server_enabled')
+        );
+
+        $session->get('/employees')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('Employees/Index')
+            ->where('userManagementPolicy.blocked', true)
+        );
+
+        $session->get("/websites/{$site->id}")->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('Websites/Show')
+            ->where('website.default_wp_user_login', 'wpadmin')
+            ->has('website.wp_users', 1)
+        );
+
+        $session->get('/permissions')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('Permissions/Index')
+            ->where('websites.0.default_wp_user_login', 'wpadmin')
+        );
+
+        $devSession = $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true]);
+        $devSession->get('/access-requests')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('AccessRequests/Index')
+            ->where('requestableWebsites.0.default_wp_user_login', 'wpadmin')
+        );
+
+        // Non-admin blocked from changing Default Connected WP User
+        $devSession->put("/websites/{$site->id}/default-wp-user", ['wp_user_id' => 1])->assertForbidden();
+
+        // Admin/Super Admin can update Default Connected WP User
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/websites/{$site->id}/default-wp-user", ['wp_user_id' => 1])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
     }
 }

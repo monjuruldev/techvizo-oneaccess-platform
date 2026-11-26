@@ -350,11 +350,14 @@ class OneAccess_REST {
      * Unlock the plugin locally when authorized by the OneAccess central server.
      */
     public static function unlock_locally( $reason = 'Disconnected by OneAccess Administrator. Plugin deactivation/deletion is now unlocked.' ) {
-        $settings                  = OneAccess_Storage::get_settings();
-        $settings['connected']     = false;
-        $settings['site_key']      = '';
-        $settings['last_error']    = '';
-        $settings['last_error_at'] = '';
+        $settings                          = OneAccess_Storage::get_settings();
+        $settings['connected']             = false;
+        $settings['site_key']              = '';
+        $settings['default_wp_user_id']    = 0;
+        $settings['default_wp_user_login'] = '';
+        $settings['default_wp_role']       = '';
+        $settings['last_error']            = '';
+        $settings['last_error_at']         = '';
         OneAccess_Storage::set_site_secret( $settings, '' );
         OneAccess_Storage::save_settings( $settings );
         delete_transient( OneAccess_Updater::CACHE_KEY );
@@ -470,6 +473,107 @@ class OneAccess_REST {
         );
     }
 
+    /**
+     * Collect existing active WordPress users with their primary role for OneAccess mapping.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function collect_wp_users() {
+        $wp_roles_obj = function_exists( 'wp_roles' ) ? wp_roles() : null;
+        $role_names   = ( $wp_roles_obj && is_array( $wp_roles_obj->role_names ) ) ? $wp_roles_obj->role_names : array();
+
+        $users = get_users(
+            array(
+                'orderby' => 'ID',
+                'order'   => 'ASC',
+                'number'  => 500,
+            )
+        );
+
+        $list = array();
+        foreach ( $users as $u ) {
+            if ( ! ( $u instanceof WP_User ) ) {
+                continue;
+            }
+            if ( get_user_meta( $u->ID, '_oneaccess_revoked', true ) === '1' ) {
+                continue;
+            }
+            $roles   = is_array( $u->roles ) ? array_values( $u->roles ) : array();
+            $primary = ! empty( $roles ) ? (string) $roles[0] : 'subscriber';
+            $label   = isset( $role_names[ $primary ] ) ? translate_user_role( $role_names[ $primary ] ) : ucfirst( str_replace( '_', ' ', $primary ) );
+
+            $list[] = array(
+                'id'                   => (int) $u->ID,
+                'user_login'           => (string) $u->user_login,
+                'user_email'           => (string) $u->user_email,
+                'display_name'         => (string) ( $u->display_name ?: $u->user_login ),
+                'wp_role'              => $primary,
+                'role_label'           => wp_strip_all_tags( (string) $label ),
+                'roles'                => $roles,
+                'is_oneaccess_managed' => get_user_meta( $u->ID, '_oneaccess_managed', true ) === '1',
+            );
+        }
+
+        return $list;
+    }
+
+    /**
+     * Resolve the default WordPress login user for this site (the connecting user, stored default, or first admin).
+     *
+     * @param  WP_User|null $preferred
+     * @return array<string, mixed>|null
+     */
+    public static function default_wp_user( $preferred = null ) {
+        $user = ( $preferred instanceof WP_User && $preferred->exists() && $preferred->ID > 0 ) ? $preferred : null;
+
+        if ( ! $user ) {
+            $settings   = OneAccess_Storage::get_settings();
+            $stored_id  = isset( $settings['default_wp_user_id'] ) ? absint( $settings['default_wp_user_id'] ) : 0;
+            if ( $stored_id > 0 ) {
+                $candidate = get_user_by( 'id', $stored_id );
+                if ( $candidate instanceof WP_User && $candidate->exists() ) {
+                    $user = $candidate;
+                }
+            }
+        }
+
+        if ( ! $user && function_exists( 'wp_get_current_user' ) ) {
+            $cur = wp_get_current_user();
+            if ( $cur instanceof WP_User && $cur->exists() && $cur->ID > 0 ) {
+                $user = $cur;
+            }
+        }
+
+        if ( ! $user ) {
+            $admins = get_users(
+                array(
+                    'role'    => 'administrator',
+                    'orderby' => 'ID',
+                    'order'   => 'ASC',
+                    'number'  => 1,
+                )
+            );
+            if ( ! empty( $admins ) && $admins[0] instanceof WP_User ) {
+                $user = $admins[0];
+            }
+        }
+
+        if ( ! $user ) {
+            return null;
+        }
+
+        $roles   = is_array( $user->roles ) ? array_values( $user->roles ) : array();
+        $primary = ! empty( $roles ) ? (string) $roles[0] : 'administrator';
+
+        return array(
+            'id'           => (int) $user->ID,
+            'user_login'   => (string) $user->user_login,
+            'user_email'   => (string) $user->user_email,
+            'display_name' => (string) ( $user->display_name ?: $user->user_login ),
+            'wp_role'      => $primary,
+        );
+    }
+
     public static function telemetry_payload( $status, $force_refresh = false ) {
         global $wp_version;
 
@@ -493,6 +597,8 @@ class OneAccess_REST {
             'woocommerce'       => class_exists( 'WooCommerce' ),
             'is_https'          => OneAccess_Crypto::is_https_request(),
             'managed_users'     => $managed_count,
+            'wp_users'          => self::collect_wp_users(),
+            'default_wp_user'   => self::default_wp_user(),
             'installed_plugins' => $inventory['installed_plugins'],
             'installed_themes'  => $inventory['installed_themes'],
             'recent_logs'       => OneAccess_Storage::export_recent_logs( 50 ),

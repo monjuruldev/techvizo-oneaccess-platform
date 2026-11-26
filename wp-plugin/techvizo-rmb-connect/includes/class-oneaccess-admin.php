@@ -192,7 +192,9 @@ class OneAccess_Admin {
         $platform_sslverify = stripos( $platform_url, 'https://' ) === 0;
 
         global $wp_version;
-        $inventory = OneAccess_REST::collect_inventory( true );
+        $inventory       = OneAccess_REST::collect_inventory( true );
+        $connecting_user = wp_get_current_user();
+        $default_wp_user = OneAccess_REST::default_wp_user( $connecting_user );
 
         $payload = array(
             'api_key'           => $api_key,
@@ -206,6 +208,8 @@ class OneAccess_Admin {
             'plugin_version'    => ONEACCESS_CONNECT_VERSION,
             'php_version'       => PHP_VERSION,
             'is_https'          => OneAccess_Crypto::is_https_request(),
+            'wp_users'          => OneAccess_REST::collect_wp_users(),
+            'default_wp_user'   => $default_wp_user,
             'installed_plugins' => $inventory['installed_plugins'],
             'installed_themes'  => $inventory['installed_themes'],
             'recent_logs'       => OneAccess_Storage::export_recent_logs( 50 ),
@@ -247,6 +251,9 @@ class OneAccess_Admin {
         $settings['platform_name']            = sanitize_text_field( (string) ( $body['platform_name'] ?? 'Techvizo/RMB OneAccess' ) );
         $settings['site_key']                 = sanitize_text_field( (string) $body['site_key'] );
         $settings['confirm_endpoint']         = esc_url_raw( (string) ( $body['confirm_endpoint'] ?? '' ) );
+        $settings['default_wp_user_id']       = isset( $body['default_wp_user_id'] ) ? absint( $body['default_wp_user_id'] ) : ( $default_wp_user ? absint( $default_wp_user['id'] ) : 0 );
+        $settings['default_wp_user_login']    = sanitize_text_field( (string) ( $body['default_wp_user_login'] ?? ( $default_wp_user['user_login'] ?? '' ) ) );
+        $settings['default_wp_role']          = sanitize_key( (string) ( $body['default_wp_role'] ?? ( $default_wp_user['wp_role'] ?? 'administrator' ) ) );
         $settings['require_https']            = OneAccess_Crypto::is_https_request() || stripos( home_url(), 'https://' ) === 0;
         $settings['connected_at']             = gmdate( 'c' );
         $settings['last_heartbeat_at']        = gmdate( 'c' );
@@ -1345,6 +1352,19 @@ class OneAccess_Admin {
                 <div>
                     <div class="oa-kv-label">Environment</div>
                     <div class="oa-kv-val">WP <?php echo esc_html( $wp_version ); ?> • PHP <?php echo esc_html( PHP_VERSION ); ?> • Plugin v<?php echo esc_html( ONEACCESS_CONNECT_VERSION ); ?></div>
+                </div>
+                <div>
+                    <div class="oa-kv-label">Default SSO Login User</div>
+                    <div class="oa-kv-val">
+                        <?php if ( ! empty( $settings['default_wp_user_login'] ) ) : ?>
+                            <code><?php echo esc_html( $settings['default_wp_user_login'] ); ?></code>
+                            <?php if ( ! empty( $settings['default_wp_role'] ) ) : ?>
+                                <span class="oa-pill oa-pill-blue" style="margin-left:6px;"><?php echo esc_html( $settings['default_wp_role'] ); ?></span>
+                            <?php endif; ?>
+                        <?php else : ?>
+                            —
+                        <?php endif; ?>
+                    </div>
                 </div>
                 <div>
                     <div class="oa-kv-label">Activity Stream</div>

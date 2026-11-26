@@ -39,6 +39,9 @@ Route::middleware(['auth', 'active'])->group(function (): void {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
     Route::get('/two-factor-challenge', [TwoFactorController::class, 'show'])->name('two-factor.challenge');
     Route::post('/two-factor-challenge', [TwoFactorController::class, 'verify'])->name('two-factor.verify');
+    Route::post('/two-factor-challenge/email', [TwoFactorController::class, 'sendEmailCode'])
+        ->middleware('throttle:10,1')
+        ->name('two-factor.email.send');
 });
 
 // Full Authenticated Platform Routes (2FA verified)
@@ -53,6 +56,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::post('/websites', [WebsiteController::class, 'store'])->middleware('role:super_admin,admin')->name('websites.store');
     Route::get('/websites/{website}', [WebsiteController::class, 'show'])->name('websites.show');
     Route::put('/websites/{website}', [WebsiteController::class, 'update'])->middleware('role:super_admin,admin')->name('websites.update');
+    Route::put('/websites/{website}/default-wp-user', [WebsiteController::class, 'updateDefaultWpUser'])->middleware('role:super_admin,admin')->name('websites.default-wp-user');
     Route::delete('/websites/{website}', [WebsiteController::class, 'destroy'])->middleware('role:super_admin,admin')->name('websites.destroy');
     Route::post('/websites/{website}/verify', [WebsiteController::class, 'verify'])->middleware('role:super_admin,admin')->name('websites.verify');
     Route::post('/websites/{website}/health-check', [WebsiteController::class, 'healthCheck'])->middleware('role:super_admin,admin,project_manager')->name('websites.health');
@@ -135,14 +139,20 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::put('/profile', [ProfileController::class, 'updateProfile'])->name('profile.update');
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
     Route::post('/profile/2fa/init', [ProfileController::class, 'initTwoFactor'])->name('profile.2fa.init');
+    Route::post('/profile/2fa/cancel', [ProfileController::class, 'cancelTwoFactor'])->name('profile.2fa.cancel');
     Route::post('/profile/2fa/confirm', [ProfileController::class, 'confirmTwoFactor'])->name('profile.2fa.confirm');
     Route::post('/profile/2fa/disable', [ProfileController::class, 'disableTwoFactor'])->name('profile.2fa.disable');
+    Route::post('/profile/2fa/email/init', [ProfileController::class, 'initEmailTwoFactor'])->name('profile.2fa.email.init');
+    Route::post('/profile/2fa/email/cancel', [ProfileController::class, 'cancelEmailTwoFactor'])->name('profile.2fa.email.cancel');
+    Route::post('/profile/2fa/email/confirm', [ProfileController::class, 'confirmEmailTwoFactor'])->name('profile.2fa.email.confirm');
+    Route::post('/profile/2fa/email/disable', [ProfileController::class, 'disableEmailTwoFactor'])->name('profile.2fa.email.disable');
     Route::post('/profile/2fa/recovery-codes', [ProfileController::class, 'regenerateRecoveryCodes'])->name('profile.2fa.recovery');
 
     // 10. System Settings & Platform GitHub Updates (Super Administrator Only)
     Route::middleware('role:super_admin')->group(function (): void {
         Route::get('/settings', [SystemSettingsController::class, 'index'])->name('settings.index');
         Route::put('/settings', [SystemSettingsController::class, 'update'])->name('settings.update');
+    Route::post('/settings/mail/test', [SystemSettingsController::class, 'sendTestEmail'])->name('settings.mail.test');
         Route::post('/settings/prune-logs', [SystemSettingsController::class, 'pruneLogs'])->name('settings.prune-logs');
         Route::put('/settings/github', [SystemSettingsController::class, 'saveGitHubConfig'])->name('settings.github.save');
         Route::post('/settings/github/check', [SystemSettingsController::class, 'checkGitHubUpdate'])->name('settings.github.check');

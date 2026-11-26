@@ -37,6 +37,7 @@ class OneClickLoginController extends Controller
                 'token' => $handoff['token'],
                 'siteKey' => $website->site_key,
                 'wpRole' => $handoff['wp_role'],
+                'wpUserLogin' => $handoff['wp_user_login'] ?? null,
                 'ttl' => $handoff['ttl'],
             ])
             ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')

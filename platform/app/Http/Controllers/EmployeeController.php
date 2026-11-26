@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\Project;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\AuditLogger;
@@ -21,6 +22,36 @@ class EmployeeController extends Controller
         private readonly OffboardingService $offboarding,
         private readonly AuditLogger $audit,
     ) {}
+
+    private function userManagementBlockedMessage(User $actor): ?string
+    {
+        if ($actor->isSuperAdmin() && SystemSetting::getBool('block_user_mgmt_super_admin', true)) {
+            return 'User creation & editing is blocked for Super Administrators by Server Security Policy. Toggle it in System Settings to unlock.';
+        }
+
+        if (! $actor->isSuperAdmin() && $actor->isAdmin() && SystemSetting::getBool('block_user_mgmt_admin', true)) {
+            return 'User creation & editing is blocked for Administrators by Server Security Policy.';
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{blocked: bool, block_admin: bool, block_super_admin: bool, message: string|null}
+     */
+    private function userManagementPolicyFor(User $actor): array
+    {
+        $blockAdmin = SystemSetting::getBool('block_user_mgmt_admin', true);
+        $blockSuperAdmin = SystemSetting::getBool('block_user_mgmt_super_admin', true);
+        $message = $this->userManagementBlockedMessage($actor);
+
+        return [
+            'blocked' => $message !== null,
+            'block_admin' => $blockAdmin,
+            'block_super_admin' => $blockSuperAdmin,
+            'message' => $message,
+        ];
+    }
 
     public function index(Request $request): Response
     {
@@ -66,6 +97,8 @@ class EmployeeController extends Controller
                 'phone' => $u->phone,
                 'is_active' => $u->is_active,
                 'two_factor_enabled' => $u->hasTwoFactorEnabled(),
+                'two_factor_app_enabled' => $u->hasAppTwoFactorEnabled(),
+                'two_factor_email_enabled' => $u->hasEmailTwoFactorEnabled(),
                 'websites_count' => $u->websites_count,
                 'projects_count' => $u->projects_count,
                 'last_login_at' => $u->last_login_at?->toIso8601String(),
@@ -81,6 +114,7 @@ class EmployeeController extends Controller
             'employees' => $employees,
             'roles' => $assignableRoles,
             'allRoles' => config('oneaccess.roles'),
+            'userManagementPolicy' => $this->userManagementPolicyFor($actor),
             'filters' => [
                 'search' => $search,
                 'role' => $role,
@@ -94,6 +128,10 @@ class EmployeeController extends Controller
         /** @var User $actor */
         $actor = $request->user();
         abort_unless($actor->isAdmin(), 403);
+
+        if ($blockMessage = $this->userManagementBlockedMessage($actor)) {
+            abort(403, $blockMessage);
+        }
 
         $allowedRoles = $actor->isSuperAdmin()
             ? User::ROLES
@@ -216,6 +254,8 @@ class EmployeeController extends Controller
                 'phone' => $employee->phone,
                 'is_active' => $employee->is_active,
                 'two_factor_enabled' => $employee->hasTwoFactorEnabled(),
+                'two_factor_app_enabled' => $employee->hasAppTwoFactorEnabled(),
+                'two_factor_email_enabled' => $employee->hasEmailTwoFactorEnabled(),
                 'last_login_at' => $employee->last_login_at?->toIso8601String(),
                 'last_login_ip' => $employee->last_login_ip,
                 'deactivated_at' => $employee->deactivated_at?->toIso8601String(),
@@ -225,10 +265,11 @@ class EmployeeController extends Controller
             'projects' => $projects,
             'revocations' => $revocations,
             'logs' => $logs,
-            'availableWebsites' => Website::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'url', 'platform_type', 'connection_status']),
+            'availableWebsites' => Website::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'url', 'platform_type', 'connection_status', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role']),
             'availableProjects' => Project::query()->where('status', Project::STATUS_ACTIVE)->orderBy('name')->get(['id', 'name', 'code', 'client_name']),
             'roles' => $assignableRoles,
             'wpRoles' => config('oneaccess.wp_roles'),
+            'userManagementPolicy' => $this->userManagementPolicyFor($actor),
         ]);
     }
 
@@ -237,6 +278,10 @@ class EmployeeController extends Controller
         /** @var User $actor */
         $actor = $request->user();
         abort_unless($actor->isAdmin(), 403);
+
+        if ($blockMessage = $this->userManagementBlockedMessage($actor)) {
+            abort(403, $blockMessage);
+        }
 
         // Regular Admins cannot edit Super Administrators
         if ($employee->isSuperAdmin() && ! $actor->isSuperAdmin()) {
@@ -371,6 +416,11 @@ class EmployeeController extends Controller
             'two_factor_recovery_codes' => null,
             'two_factor_confirmed_at' => null,
             'two_factor_last_step' => null,
+            'two_factor_app_enabled' => false,
+            'two_factor_email_enabled' => false,
+            'two_factor_email_code_hash' => null,
+            'two_factor_email_expires_at' => null,
+            'two_factor_email_sent_at' => null,
         ])->save();
 
         $this->audit->log('security', 'employee.2fa_reset', "Reset 2FA configuration for {$employee->email}.", [

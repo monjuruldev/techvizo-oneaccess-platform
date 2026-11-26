@@ -51,7 +51,7 @@ class AccessRequestController extends Controller
             $queue = AccessRequest::query()
                 ->with([
                     'user:id,name,email,role,job_title,is_active',
-                    'website:id,name,url,platform_type,environment,connection_status,project_id',
+                    'website:id,name,url,platform_type,environment,connection_status,project_id,wp_users,default_wp_user_id,default_wp_user_login,default_wp_role',
                     'website.project:id,name,client_name',
                     'reviewer:id,name',
                 ]);
@@ -96,7 +96,7 @@ class AccessRequestController extends Controller
                 ->whereNotIn('id', $activePermittedSiteIds)
                 ->with(['project:id,name,client_name'])
                 ->orderBy('name')
-                ->get(['id', 'name', 'url', 'platform_type', 'environment', 'connection_status', 'project_id'])
+                ->get(['id', 'name', 'url', 'platform_type', 'environment', 'connection_status', 'project_id', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role'])
                 ->map(fn (Website $site) => [
                     'id' => $site->id,
                     'name' => $site->name,
@@ -105,6 +105,10 @@ class AccessRequestController extends Controller
                     'environment' => $site->environment,
                     'connection_status' => $site->connection_status,
                     'project' => $site->project?->only(['id', 'name', 'client_name']),
+                    'wp_users' => $site->wp_users ?? [],
+                    'default_wp_user_id' => $site->default_wp_user_id,
+                    'default_wp_user_login' => $site->default_wp_user_login,
+                    'default_wp_role' => $site->default_wp_role,
                     'has_pending_request' => $pendingBySite->has($site->id),
                     'pending_request_id' => $pendingBySite->get($site->id),
                 ]);
@@ -112,7 +116,7 @@ class AccessRequestController extends Controller
             $myRequests = AccessRequest::query()
                 ->where('user_id', $user->id)
                 ->with([
-                    'website:id,name,url,platform_type,environment,connection_status,project_id',
+                    'website:id,name,url,platform_type,environment,connection_status,project_id,wp_users,default_wp_user_id,default_wp_user_login,default_wp_role',
                     'website.project:id,name,client_name',
                     'reviewer:id,name',
                 ])
@@ -149,6 +153,7 @@ class AccessRequestController extends Controller
         $validated = $request->validate([
             'website_id' => ['required', 'integer', 'exists:websites,id'],
             'requested_wp_role' => ['required', Rule::in(array_keys(config('oneaccess.wp_roles')))],
+            'requested_wp_user_id' => ['nullable', 'integer', 'min:1'],
             'requested_expires_at' => ['nullable', 'date', 'after:now'],
             'reason' => ['required', 'string', 'min:5', 'max:500'],
         ]);
@@ -175,23 +180,45 @@ class AccessRequestController extends Controller
             return back()->with('warning', "You already have a pending access request for {$website->name}.");
         }
 
+        $reqWpUserId = null;
+        $reqWpUserLogin = null;
+        $reqWpUserEmail = null;
+        $reqRole = $validated['requested_wp_role'];
+
+        if (! empty($validated['requested_wp_user_id'])) {
+            $synced = $website->findSyncedWpUser((int) $validated['requested_wp_user_id']);
+            if ($synced !== null) {
+                $reqWpUserId = (int) $synced['id'];
+                $reqWpUserLogin = (string) ($synced['user_login'] ?? '');
+                $reqWpUserEmail = (string) ($synced['user_email'] ?? '');
+                if (! empty($synced['wp_role']) && in_array($synced['wp_role'], array_keys(config('oneaccess.wp_roles')), true)) {
+                    $reqRole = (string) $synced['wp_role'];
+                }
+            }
+        }
+
         $accessRequest = AccessRequest::query()->create([
             'user_id' => $actor->id,
             'website_id' => $website->id,
-            'requested_wp_role' => $validated['requested_wp_role'],
+            'requested_wp_role' => $reqRole,
+            'requested_wp_user_id' => $reqWpUserId,
+            'requested_wp_user_login' => $reqWpUserLogin,
+            'requested_wp_user_email' => $reqWpUserEmail,
             'requested_expires_at' => $validated['requested_expires_at'] ?? null,
             'reason' => trim($validated['reason']),
             'status' => AccessRequest::STATUS_PENDING,
         ]);
 
-        $this->audit->log('permission', 'access_request.created', "{$actor->email} requested {$validated['requested_wp_role']} access to {$website->name}.", [
+        $this->audit->log('permission', 'access_request.created', "{$actor->email} requested {$reqRole}".($reqWpUserLogin ? " ({$reqWpUserLogin})" : '')." access to {$website->name}.", [
             'actor_id' => $actor->id,
             'target_user_id' => $actor->id,
             'website_id' => $website->id,
             'project_id' => $website->project_id,
             'metadata' => [
                 'access_request_id' => $accessRequest->id,
-                'requested_wp_role' => $validated['requested_wp_role'],
+                'requested_wp_role' => $reqRole,
+                'requested_wp_user_id' => $reqWpUserId,
+                'requested_wp_user_login' => $reqWpUserLogin,
                 'requested_expires_at' => $validated['requested_expires_at'] ?? null,
             ],
         ], 'info', 'success', $request);
@@ -217,6 +244,8 @@ class AccessRequestController extends Controller
 
         $validated = $request->validate([
             'approved_wp_role' => ['required', Rule::in(array_keys(config('oneaccess.wp_roles')))],
+            'approved_wp_user_id' => ['nullable', 'integer', 'min:1'],
+            'use_default_wp_user' => ['sometimes', 'boolean'],
             'expires_at' => ['nullable', 'date', 'after:now'],
             'review_notes' => ['nullable', 'string', 'max:500'],
         ]);
@@ -224,6 +253,29 @@ class AccessRequestController extends Controller
         $website = $accessRequest->website;
         $employee = $accessRequest->user;
         $wpRole = $validated['approved_wp_role'];
+        $appWpUserId = null;
+        $appWpUserLogin = null;
+        $appWpUserEmail = null;
+
+        if (! empty($validated['approved_wp_user_id'])) {
+            $synced = $website->findSyncedWpUser((int) $validated['approved_wp_user_id']);
+            if ($synced !== null) {
+                $appWpUserId = (int) $synced['id'];
+                $appWpUserLogin = (string) ($synced['user_login'] ?? '');
+                $appWpUserEmail = (string) ($synced['user_email'] ?? '');
+                if (! empty($synced['wp_role']) && in_array($synced['wp_role'], array_keys(config('oneaccess.wp_roles')), true)) {
+                    $wpRole = (string) $synced['wp_role'];
+                }
+            }
+        } elseif (! empty($validated['use_default_wp_user']) && $website->default_wp_user_id) {
+            $appWpUserId = (int) $website->default_wp_user_id;
+            $appWpUserLogin = $website->default_wp_user_login;
+            $appWpUserEmail = $website->default_wp_user_email;
+            if ($website->default_wp_role && in_array($website->default_wp_role, array_keys(config('oneaccess.wp_roles')), true)) {
+                $wpRole = (string) $website->default_wp_role;
+            }
+        }
+
         $expiresAt = array_key_exists('expires_at', $validated) && $validated['expires_at'] !== null && $validated['expires_at'] !== ''
             ? $validated['expires_at']
             : null;
@@ -242,12 +294,15 @@ class AccessRequestController extends Controller
             ],
             [
                 'wp_role' => $wpRole,
+                'wp_user_id' => $appWpUserId,
+                'wp_user_login' => $appWpUserLogin,
+                'wp_user_email' => $appWpUserEmail,
                 'is_active' => true,
                 'expires_at' => $expiresAt,
                 'granted_by' => $actor->id,
                 'revoked_at' => null,
                 'revoked_by' => null,
-                'notes' => $validated['review_notes'] ?: ("Approved request #{$accessRequest->id}: {$accessRequest->reason}"),
+                'notes' => ! empty($validated['review_notes']) ? $validated['review_notes'] : ("Approved request #{$accessRequest->id}: {$accessRequest->reason}"),
             ]
         );
 
@@ -258,12 +313,15 @@ class AccessRequestController extends Controller
         $accessRequest->forceFill([
             'status' => AccessRequest::STATUS_APPROVED,
             'approved_wp_role' => $wpRole,
+            'approved_wp_user_id' => $appWpUserId,
+            'approved_wp_user_login' => $appWpUserLogin,
+            'approved_wp_user_email' => $appWpUserEmail,
             'reviewed_by' => $actor->id,
             'reviewed_at' => now(),
             'review_notes' => $validated['review_notes'] ?? null,
         ])->save();
 
-        $this->audit->log('permission', 'access_request.approved', "Approved {$employee->email}'s access request for {$website->name} ({$wpRole}).", [
+        $this->audit->log('permission', 'access_request.approved', "Approved {$employee->email}'s access request for {$website->name} ({$wpRole}".($appWpUserLogin ? " -> {$appWpUserLogin}" : '').').', [
             'actor_id' => $actor->id,
             'target_user_id' => $employee->id,
             'website_id' => $website->id,
@@ -271,6 +329,8 @@ class AccessRequestController extends Controller
             'metadata' => [
                 'access_request_id' => $accessRequest->id,
                 'approved_wp_role' => $wpRole,
+                'approved_wp_user_id' => $appWpUserId,
+                'approved_wp_user_login' => $appWpUserLogin,
                 'expires_at' => $expiresAt,
             ],
         ], 'info', 'success', $request);
@@ -350,7 +410,13 @@ class AccessRequestController extends Controller
             'id' => $r->id,
             'status' => $r->status,
             'requested_wp_role' => $r->requested_wp_role,
+            'requested_wp_user_id' => $r->requested_wp_user_id,
+            'requested_wp_user_login' => $r->requested_wp_user_login,
+            'requested_wp_user_email' => $r->requested_wp_user_email,
             'approved_wp_role' => $r->approved_wp_role,
+            'approved_wp_user_id' => $r->approved_wp_user_id,
+            'approved_wp_user_login' => $r->approved_wp_user_login,
+            'approved_wp_user_email' => $r->approved_wp_user_email,
             'requested_expires_at' => $r->requested_expires_at?->toIso8601String(),
             'reason' => $r->reason,
             'review_notes' => $r->review_notes,
@@ -366,6 +432,10 @@ class AccessRequestController extends Controller
                 'environment' => $r->website->environment,
                 'connection_status' => $r->website->connection_status,
                 'project_name' => $r->website->project?->name,
+                'wp_users' => $r->website->wp_users ?? [],
+                'default_wp_user_id' => $r->website->default_wp_user_id,
+                'default_wp_user_login' => $r->website->default_wp_user_login,
+                'default_wp_role' => $r->website->default_wp_role,
             ] : null,
         ];
     }

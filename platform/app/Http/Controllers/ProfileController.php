@@ -6,6 +6,7 @@ use App\Models\ActivityLog;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\EmailOtpService;
 use App\Services\TotpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,6 +20,7 @@ class ProfileController extends Controller
 {
     public function __construct(
         private readonly TotpService $totp,
+        private readonly EmailOtpService $emailOtp,
         private readonly AuditLogger $audit,
     ) {}
 
@@ -27,8 +29,17 @@ class ProfileController extends Controller
         /** @var User $user */
         $user = $request->user();
 
+        $serverEnabled = SystemSetting::getBool('two_factor_server_enabled', true);
+        $allowAppSetting = SystemSetting::getBool('allow_2fa_app', true);
+        $allowEmailSetting = SystemSetting::getBool('allow_2fa_email', true);
+        $allowApp = $serverEnabled && $allowAppSetting;
+        $allowEmail = $serverEnabled && $allowEmailSetting;
+        $enforceAll = SystemSetting::getBool('enforce_2fa_all', false);
+        $enforceAdmins = SystemSetting::getBool('enforce_2fa_admins', true);
+        $policyEnforced = $serverEnabled && ($enforceAll || ($enforceAdmins && $user->isAdmin()));
+
         $pendingSetup = null;
-        if (! $user->hasTwoFactorEnabled() && $user->two_factor_secret) {
+        if ($allowApp && ! $user->hasAppTwoFactorEnabled() && $user->two_factor_secret) {
             $issuer = (string) SystemSetting::getValue('platform_name', config('oneaccess.platform_name'));
             $uri = $this->totp->provisioningUri($issuer, $user->email, $user->two_factor_secret);
             $pendingSetup = [
@@ -55,6 +66,14 @@ class ProfileController extends Controller
                 'created_at' => $l->created_at?->toIso8601String(),
             ]);
 
+        $emailCooldown = 0;
+        if ($user->two_factor_email_sent_at && $user->two_factor_email_sent_at->isAfter(now()->subSeconds(EmailOtpService::RESEND_COOLDOWN_SECONDS))) {
+            $emailCooldown = max(1, EmailOtpService::RESEND_COOLDOWN_SECONDS - (now()->getTimestamp() - $user->two_factor_email_sent_at->getTimestamp()));
+        }
+        $pendingEmailSetup = (bool) $request->session()->get('oneaccess_pending_email_2fa', false)
+            && $allowEmail
+            && ! $user->hasEmailTwoFactorEnabled();
+
         return Inertia::render('Profile/Show', [
             'profile' => [
                 'id' => $user->id,
@@ -66,12 +85,26 @@ class ProfileController extends Controller
                 'department' => $user->department,
                 'phone' => $user->phone,
                 'two_factor_enabled' => $user->hasTwoFactorEnabled(),
+                'two_factor_app_enabled' => $user->hasAppTwoFactorEnabled(),
+                'two_factor_email_enabled' => $user->hasEmailTwoFactorEnabled(),
+                'two_factor_email_masked' => $this->emailOtp->maskEmail($user->email),
                 'two_factor_confirmed_at' => $user->two_factor_confirmed_at?->toIso8601String(),
                 'recovery_codes_remaining' => is_array($user->two_factor_recovery_codes) ? count($user->two_factor_recovery_codes) : 0,
                 'last_login_at' => $user->last_login_at?->toIso8601String(),
                 'last_login_ip' => $user->last_login_ip,
             ],
             'pendingTwoFactor' => $pendingSetup,
+            'pendingEmailTwoFactor' => $pendingEmailSetup ? [
+                'email' => $user->email,
+                'masked_email' => $this->emailOtp->maskEmail($user->email),
+                'cooldown' => $emailCooldown,
+            ] : null,
+            'serverTwoFactor' => [
+                'server_enabled' => $serverEnabled,
+                'allow_app' => $allowAppSetting,
+                'allow_email' => $allowEmailSetting,
+                'policy_enforced' => $policyEnforced,
+            ],
             'recentLogins' => $recentLogins,
         ]);
     }
@@ -135,13 +168,144 @@ class ProfileController extends Controller
         /** @var User $user */
         $user = $request->user();
 
+        if (! (SystemSetting::getBool('two_factor_server_enabled', true) && SystemSetting::getBool('allow_2fa_app', true))) {
+            return back()->with('error', 'Authenticator App 2FA is currently disabled by server policy.');
+        }
+
         $user->forceFill([
             'two_factor_secret' => $this->totp->generateSecret(),
+            'two_factor_app_enabled' => false,
             'two_factor_confirmed_at' => null,
             'two_factor_last_step' => null,
         ])->save();
 
-        return back()->with('success', 'Scan the QR code with Google Authenticator, 1Password, or Authy and enter the 6-digit code to activate 2FA.');
+        return back()->with('success', 'Scan the QR code with Google Authenticator, 1Password, or Authy and enter the 6-digit code to activate Authenticator 2FA.');
+    }
+
+    public function cancelTwoFactor(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if (! $user->hasAppTwoFactorEnabled()) {
+            $user->forceFill([
+                'two_factor_secret' => null,
+                'two_factor_last_step' => null,
+            ])->save();
+        }
+
+        return back()->with('success', 'Authenticator App setup cancelled.');
+    }
+
+    public function initEmailTwoFactor(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if (! (SystemSetting::getBool('two_factor_server_enabled', true) && SystemSetting::getBool('allow_2fa_email', true))) {
+            return back()->with('error', 'Email Two-Factor Authentication is currently disabled by server policy.');
+        }
+
+        $result = $this->emailOtp->issueAndSend($user, 'setup', $request->ip(), force: false);
+        if (! $result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+
+        $request->session()->put('oneaccess_pending_email_2fa', true);
+
+        return back()->with('success', $result['message']);
+    }
+
+    public function cancelEmailTwoFactor(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $request->session()->forget('oneaccess_pending_email_2fa');
+
+        if (! $user->hasEmailTwoFactorEnabled()) {
+            $user->forceFill([
+                'two_factor_email_code_hash' => null,
+                'two_factor_email_expires_at' => null,
+            ])->save();
+        }
+
+        return back()->with('success', 'Email 2FA verification cancelled.');
+    }
+
+    public function confirmEmailTwoFactor(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        if (! (SystemSetting::getBool('two_factor_server_enabled', true) && SystemSetting::getBool('allow_2fa_email', true))) {
+            return back()->with('error', 'Email Two-Factor Authentication is currently disabled by server policy.');
+        }
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'min:6', 'max:12'],
+        ]);
+
+        if (! $this->emailOtp->verifyCode($user, (string) $validated['code'])) {
+            return back()->withErrors([
+                'email_code' => 'Invalid or expired 6-digit email verification code.',
+            ]);
+        }
+
+        $user->forceFill([
+            'two_factor_email_enabled' => true,
+        ])->save();
+
+        $request->session()->forget('oneaccess_pending_email_2fa');
+        $request->session()->put('oneaccess_2fa_verified', true);
+
+        $this->audit->log('security', 'profile.2fa_email_enabled', "Enabled Email Two-Factor Authentication for {$user->email}.", [
+            'actor_id' => $user->id,
+            'target_user_id' => $user->id,
+        ], 'info', 'success', $request);
+
+        return back()->with('success', 'Email Two-Factor Authentication is now active.');
+    }
+
+    public function disableEmailTwoFactor(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'password' => ['required', 'string'],
+        ]);
+
+        if (! \Illuminate\Support\Facades\Hash::check($validated['password'], $user->password)) {
+            return back()->withErrors([
+                'password' => 'Incorrect password.',
+            ]);
+        }
+
+        $serverEnabled = SystemSetting::getBool('two_factor_server_enabled', true);
+        $allowApp = $serverEnabled && SystemSetting::getBool('allow_2fa_app', true);
+        $enforceAll = SystemSetting::getBool('enforce_2fa_all', false);
+        $enforceAdmins = SystemSetting::getBool('enforce_2fa_admins', true);
+        $policyRequires2fa = $serverEnabled && ($enforceAll || ($enforceAdmins && $user->isAdmin()));
+
+        if ($policyRequires2fa && ! ($user->hasAppTwoFactorEnabled() && $allowApp)) {
+            return back()->with('error', 'Organisation security policy requires at least one active 2FA method on your account.');
+        }
+
+        $user->forceFill([
+            'two_factor_email_enabled' => false,
+            'two_factor_email_code_hash' => null,
+            'two_factor_email_expires_at' => null,
+            'two_factor_email_sent_at' => null,
+        ])->save();
+
+        $request->session()->forget('oneaccess_pending_email_2fa');
+
+        $this->audit->log('security', 'profile.2fa_email_disabled', "Disabled Email Two-Factor Authentication for {$user->email}.", [
+            'actor_id' => $user->id,
+            'target_user_id' => $user->id,
+        ], 'warning', 'success', $request);
+
+        return back()->with('success', 'Email Two-Factor Authentication disabled.');
     }
 
     public function confirmTwoFactor(Request $request): RedirectResponse
@@ -164,11 +328,18 @@ class ProfileController extends Controller
 
         $recovery = $this->totp->generateRecoveryCodes(8);
 
+        if (! (SystemSetting::getBool('two_factor_server_enabled', true) && SystemSetting::getBool('allow_2fa_app', true))) {
+            return back()->with('error', 'Authenticator App 2FA is currently disabled by server policy.');
+        }
+
         $user->forceFill([
+            'two_factor_app_enabled' => true,
             'two_factor_confirmed_at' => now(),
             'two_factor_last_step' => $step,
             'two_factor_recovery_codes' => $recovery['hashed'],
         ])->save();
+
+        $request->session()->put('oneaccess_2fa_verified', true);
 
         $request->session()->put('oneaccess_2fa_verified', true);
 
@@ -194,13 +365,18 @@ class ProfileController extends Controller
             return back()->withErrors(['disable_password' => 'Password verification failed.']);
         }
 
+        $serverEnabled = SystemSetting::getBool('two_factor_server_enabled', true);
+        $allowEmail = $serverEnabled && SystemSetting::getBool('allow_2fa_email', true);
         $enforceAll = SystemSetting::getBool('enforce_2fa_all', false);
-        $enforceAdmins = SystemSetting::getBool('enforce_2fa_admins', false);
-        if ($enforceAll || ($enforceAdmins && $user->isAdmin())) {
-            return back()->with('error', 'Organisation security policy requires 2FA on your account.');
+        $enforceAdmins = SystemSetting::getBool('enforce_2fa_admins', true);
+        $policyRequires2fa = $serverEnabled && ($enforceAll || ($enforceAdmins && $user->isAdmin()));
+
+        if ($policyRequires2fa && ! ($user->hasEmailTwoFactorEnabled() && $allowEmail)) {
+            return back()->with('error', 'Organisation security policy requires at least one active 2FA method on your account.');
         }
 
         $user->forceFill([
+            'two_factor_app_enabled' => false,
             'two_factor_secret' => null,
             'two_factor_recovery_codes' => null,
             'two_factor_confirmed_at' => null,
@@ -219,7 +395,7 @@ class ProfileController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        if (! $user->hasTwoFactorEnabled()) {
+        if (! $user->hasAppTwoFactorEnabled()) {
             return back()->with('error', 'Enable 2FA before regenerating recovery codes.');
         }
 

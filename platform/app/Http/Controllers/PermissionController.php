@@ -81,6 +81,9 @@ class PermissionController extends Controller
                     'project_name' => $p->website->project?->name,
                 ] : null,
                 'wp_role' => $p->wp_role,
+                'wp_user_id' => $p->wp_user_id,
+                'wp_user_login' => $p->wp_user_login,
+                'wp_user_email' => $p->wp_user_email,
                 'is_active' => $p->is_active,
                 'expires_at' => $p->expires_at?->toIso8601String(),
                 'revoked_at' => $p->revoked_at?->toIso8601String(),
@@ -92,7 +95,7 @@ class PermissionController extends Controller
         $websites = Website::query()
             ->when($manageableSiteIds !== null, fn ($q) => $q->whereIn('id', $manageableSiteIds))
             ->orderBy('name')
-            ->get(['id', 'name', 'url', 'project_id', 'connection_status']);
+            ->get(['id', 'name', 'url', 'project_id', 'connection_status', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role']);
 
         $projects = Project::query()
             ->when(! $user->isAdmin(), fn ($q) => $q->whereIn('id', $user->managedProjects()->pluck('projects.id')))
@@ -131,6 +134,8 @@ class PermissionController extends Controller
             'website_ids.*' => ['integer', 'exists:websites,id'],
             'project_id' => ['nullable', 'exists:projects,id'],
             'wp_role' => ['required', Rule::in(array_keys(config('oneaccess.wp_roles')))],
+            'wp_user_id' => ['nullable', 'integer', 'min:1'],
+            'use_default_wp_user' => ['sometimes', 'boolean'],
             'expires_at' => ['nullable', 'date', 'after:now'],
             'notes' => ['nullable', 'string', 'max:255'],
         ]);
@@ -160,6 +165,7 @@ class PermissionController extends Controller
             }
         }
 
+        $allowedWpRoleKeys = array_keys(config('oneaccess.wp_roles'));
         $assignedCount = 0;
         foreach ($websites as $website) {
             $existing = WebsitePermission::query()
@@ -169,13 +175,40 @@ class PermissionController extends Controller
 
             $wasRevoked = $existing && ! $existing->is_active;
 
+            $targetWpUserId = null;
+            $targetWpUserLogin = null;
+            $targetWpUserEmail = null;
+            $effectiveRole = $validated['wp_role'];
+
+            if (! empty($validated['wp_user_id'])) {
+                $synced = $website->findSyncedWpUser((int) $validated['wp_user_id']);
+                if ($synced !== null) {
+                    $targetWpUserId = (int) $synced['id'];
+                    $targetWpUserLogin = (string) ($synced['user_login'] ?? '');
+                    $targetWpUserEmail = (string) ($synced['user_email'] ?? '');
+                    if (! empty($synced['wp_role']) && in_array($synced['wp_role'], $allowedWpRoleKeys, true)) {
+                        $effectiveRole = (string) $synced['wp_role'];
+                    }
+                }
+            } elseif (! empty($validated['use_default_wp_user']) && $website->default_wp_user_id) {
+                $targetWpUserId = (int) $website->default_wp_user_id;
+                $targetWpUserLogin = $website->default_wp_user_login;
+                $targetWpUserEmail = $website->default_wp_user_email;
+                if ($website->default_wp_role && in_array($website->default_wp_role, $allowedWpRoleKeys, true)) {
+                    $effectiveRole = (string) $website->default_wp_role;
+                }
+            }
+
             WebsitePermission::query()->updateOrCreate(
                 [
                     'website_id' => $website->id,
                     'user_id' => $employee->id,
                 ],
                 [
-                    'wp_role' => $validated['wp_role'],
+                    'wp_role' => $effectiveRole,
+                    'wp_user_id' => $targetWpUserId,
+                    'wp_user_login' => $targetWpUserLogin,
+                    'wp_user_email' => $targetWpUserEmail,
                     'is_active' => true,
                     'expires_at' => $validated['expires_at'] ?? null,
                     'granted_by' => $actor->id,
@@ -186,15 +219,20 @@ class PermissionController extends Controller
             );
 
             if ($wasRevoked && $website->connection_status === Website::STATUS_CONNECTED) {
-                $this->connector->restoreEmployeeOnWebsite($employee, $website, $validated['wp_role'], $actor);
+                $this->connector->restoreEmployeeOnWebsite($employee, $website, $effectiveRole, $actor);
             }
 
-            $this->audit->log('permission', 'permission.granted', "Granted {$employee->email} ({$validated['wp_role']}) access to {$website->name}.", [
+            $this->audit->log('permission', 'permission.granted', "Granted {$employee->email} ({$effectiveRole}".($targetWpUserLogin ? " -> {$targetWpUserLogin}" : '').") access to {$website->name}.", [
                 'actor_id' => $actor->id,
                 'target_user_id' => $employee->id,
                 'website_id' => $website->id,
                 'project_id' => $website->project_id,
-                'metadata' => ['wp_role' => $validated['wp_role'], 'expires_at' => $validated['expires_at'] ?? null],
+                'metadata' => [
+                    'wp_role' => $effectiveRole,
+                    'wp_user_id' => $targetWpUserId,
+                    'wp_user_login' => $targetWpUserLogin,
+                    'expires_at' => $validated['expires_at'] ?? null,
+                ],
             ], 'info', 'success', $request);
 
             $assignedCount++;

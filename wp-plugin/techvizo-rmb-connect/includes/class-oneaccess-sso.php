@@ -101,12 +101,12 @@ class OneAccess_SSO {
         }
 
         self::$in_sso_login = true;
-        $wp_user            = $this->provision_or_sync_user( $payload, $requested_role );
+        $wp_user            = $this->resolve_login_user( $payload, $requested_role, $settings );
         if ( is_wp_error( $wp_user ) ) {
             self::$in_sso_login = false;
             OneAccess_Storage::log_event( 'sso.provision_failed', 'failure', $wp_user->get_error_message() );
             $this->report_outcome_to_platform( $settings, $secret, $jti, 'rejected', $wp_user->get_error_message() );
-            $this->fail_sso( 'provision_failed', $wp_user->get_error_message() );
+            $this->fail_sso( $wp_user->get_error_code(), $wp_user->get_error_message() );
         }
 
         // Establish WordPress authenticated session
@@ -142,20 +142,33 @@ class OneAccess_SSO {
     }
 
     /**
-     * Find or provision a dedicated managed WordPress user for the OneAccess employee and sync their permitted role.
+     * Resolve an existing WordPress user to sign into without creating unwanted new WP accounts.
+     *
+     * Priority:
+     * 1) Explicit mapped wp_user_id chosen in OneAccess / site default connected user
+     * 2) Existing WP user linked by _oneaccess_employee_id or matching employee email
+     * 3) Saved site default_wp_user_id (if its WP role aligns with the authorized role)
+     * 4) First non-revoked existing WP user holding the authorized role
      *
      * @return WP_User|WP_Error
      */
-    private function provision_or_sync_user( array $payload, $wp_role ) {
+    private function resolve_login_user( array $payload, $wp_role, array $settings ) {
         $employee_id    = absint( $payload['employee_id'] );
         $employee_email = sanitize_email( (string) $payload['employee_email'] );
-        $employee_name  = sanitize_text_field( (string) ( $payload['employee_name'] ?? $employee_email ) );
+        $target_wp_id   = isset( $payload['wp_user_id'] ) ? absint( $payload['wp_user_id'] ) : 0;
 
-        if ( ! is_email( $employee_email ) ) {
-            return new WP_Error( 'invalid_email', 'Invalid employee email address in authentication token.' );
+        // 1. Explicit WP User ID selected in OneAccess or mapped to the site's default user
+        if ( $target_wp_id > 0 ) {
+            $explicit = get_user_by( 'id', $target_wp_id );
+            if ( $explicit instanceof WP_User && $explicit->exists() ) {
+                if ( get_user_meta( $explicit->ID, '_oneaccess_revoked', true ) === '1' ) {
+                    return new WP_Error( 'user_revoked', 'The mapped WordPress user is currently locked by OneAccess.' );
+                }
+                return $explicit;
+            }
         }
 
-        // 1. Locate by _oneaccess_employee_id meta
+        // 2. Previously linked OneAccess user or matching email already present in WordPress (never auto-creates)
         $matches = get_users(
             array(
                 'meta_key'   => '_oneaccess_employee_id',
@@ -163,59 +176,50 @@ class OneAccess_SSO {
                 'number'     => 1,
             )
         );
+        $user = ! empty( $matches ) ? $matches[0] : ( is_email( $employee_email ) ? get_user_by( 'email', $employee_email ) : false );
 
-        $user = ! empty( $matches ) ? $matches[0] : get_user_by( 'email', $employee_email );
-
-        if ( ! $user ) {
-            $base_login = 'oa_' . sanitize_user( strstr( $employee_email, '@', true ), true );
-            if ( strlen( $base_login ) < 4 ) {
-                $base_login = 'oa_emp_' . $employee_id;
+        if ( $user instanceof WP_User && $user->exists() ) {
+            if ( get_user_meta( $user->ID, '_oneaccess_revoked', true ) === '1' ) {
+                return new WP_Error( 'user_revoked', 'Access for this WordPress account is currently revoked.' );
             }
-            $username = $base_login;
-            $suffix   = 1;
-            while ( username_exists( $username ) ) {
-                $username = $base_login . '_' . $suffix;
-                $suffix++;
+            if ( get_user_meta( $user->ID, '_oneaccess_managed', true ) === '1' ) {
+                $user->set_role( $wp_role );
+                update_user_meta( $user->ID, '_oneaccess_last_login', gmdate( 'Y-m-d H:i:s' ) );
             }
-
-            // Generate high-entropy unshared password so native WP password login is impossible
-            $unusable_password = bin2hex( random_bytes( 32 ) );
-
-            $user_id = wp_insert_user(
-                array(
-                    'user_login'   => $username,
-                    'user_email'   => $employee_email,
-                    'user_pass'    => $unusable_password,
-                    'display_name' => $employee_name,
-                    'role'         => $wp_role,
-                )
-            );
-
-            if ( is_wp_error( $user_id ) ) {
-                return $user_id;
-            }
-
-            $user = get_user_by( 'id', $user_id );
-            update_user_meta( $user_id, '_oneaccess_managed', '1' );
+            return $user;
         }
 
-        // Sync role, name, and clear any prior revocation flag since OneAccess explicitly authorized this login
-        update_user_meta( $user->ID, '_oneaccess_employee_id', (string) $employee_id );
-        delete_user_meta( $user->ID, '_oneaccess_revoked' );
-        update_user_meta( $user->ID, '_oneaccess_last_login', gmdate( 'Y-m-d H:i:s' ) );
-
-        $user->set_role( $wp_role );
-
-        if ( $employee_name !== '' && $user->display_name !== $employee_name ) {
-            wp_update_user(
-                array(
-                    'ID'           => $user->ID,
-                    'display_name' => $employee_name,
-                )
-            );
+        // 3. Connected site default WP user (when its role matches or for administrators)
+        $default_id = isset( $settings['default_wp_user_id'] ) ? absint( $settings['default_wp_user_id'] ) : 0;
+        if ( $default_id > 0 ) {
+            $default_user = get_user_by( 'id', $default_id );
+            if ( $default_user instanceof WP_User && $default_user->exists() && get_user_meta( $default_user->ID, '_oneaccess_revoked', true ) !== '1' ) {
+                $roles = is_array( $default_user->roles ) ? $default_user->roles : array();
+                if ( in_array( $wp_role, $roles, true ) ) {
+                    return $default_user;
+                }
+            }
         }
 
-        return $user;
+        // 4. First active existing WordPress account holding the permitted role
+        $role_matches = get_users(
+            array(
+                'role'    => $wp_role,
+                'orderby' => 'ID',
+                'order'   => 'ASC',
+                'number'  => 20,
+            )
+        );
+        foreach ( $role_matches as $candidate ) {
+            if ( $candidate instanceof WP_User && $candidate->exists() && get_user_meta( $candidate->ID, '_oneaccess_revoked', true ) !== '1' ) {
+                return $candidate;
+            }
+        }
+
+        return new WP_Error(
+            'no_matching_wp_user',
+            "No existing WordPress user found for role '{$wp_role}' on this website. Assign a specific existing WordPress user in OneAccess or create one in WordPress Users."
+        );
     }
 
     /**

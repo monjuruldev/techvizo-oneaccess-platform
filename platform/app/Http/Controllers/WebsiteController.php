@@ -207,6 +207,9 @@ class WebsiteController extends Controller
                 'user_id' => $p->user_id,
                 'user' => $p->user?->only(['id', 'name', 'email', 'role', 'job_title', 'is_active']),
                 'wp_role' => $p->wp_role,
+                'wp_user_id' => $p->wp_user_id,
+                'wp_user_login' => $p->wp_user_login,
+                'wp_user_email' => $p->wp_user_email,
                 'is_active' => $p->is_active,
                 'expires_at' => $p->expires_at?->toIso8601String(),
                 'revoked_at' => $p->revoked_at?->toIso8601String(),
@@ -245,6 +248,12 @@ class WebsiteController extends Controller
                 'php_version' => $website->php_version,
                 'installed_plugins' => $website->installed_plugins ?? [],
                 'installed_themes' => $website->installed_themes ?? [],
+                'wp_users' => $website->wp_users ?? [],
+                'default_wp_user_id' => $website->default_wp_user_id,
+                'default_wp_user_login' => $website->default_wp_user_login,
+                'default_wp_user_email' => $website->default_wp_user_email,
+                'default_wp_role' => $website->default_wp_role,
+                'users_synced_at' => $website->users_synced_at?->toIso8601String(),
                 'plugins_updates_count' => (int) $website->plugins_updates_count,
                 'themes_updates_count' => (int) $website->themes_updates_count,
                 'total_updates_count' => $website->totalUpdatesCount(),
@@ -319,6 +328,44 @@ class WebsiteController extends Controller
         ], 'info', 'success', $request);
 
         return back()->with('success', 'Website configuration updated.');
+    }
+
+    public function updateDefaultWpUser(Request $request, Website $website): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isAdmin(), 403);
+
+        $validated = $request->validate([
+            'wp_user_id' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $synced = $website->findSyncedWpUser((int) $validated['wp_user_id']);
+        if (! $synced) {
+            return back()->withErrors([
+                'wp_user_id' => 'Selected WordPress user was not found in synced users. Run Health Check to refresh.',
+            ]);
+        }
+
+        $website->forceFill([
+            'default_wp_user_id' => (int) $synced['id'],
+            'default_wp_user_login' => (string) ($synced['user_login'] ?? ''),
+            'default_wp_user_email' => (string) ($synced['user_email'] ?? ''),
+            'default_wp_role' => (string) ($synced['wp_role'] ?? 'administrator'),
+        ])->save();
+
+        $this->audit->log('website', 'website.default_wp_user_updated', "Set default login WordPress user on {$website->name} to {$website->default_wp_user_login} ({$website->default_wp_role}).", [
+            'actor_id' => $actor->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => [
+                'default_wp_user_id' => $website->default_wp_user_id,
+                'default_wp_user_login' => $website->default_wp_user_login,
+                'default_wp_role' => $website->default_wp_role,
+            ],
+        ], 'info', 'success', $request);
+
+        return back()->with('success', "Default WordPress login user updated to {$website->default_wp_user_login} ({$website->default_wp_role}).");
     }
 
     public function destroy(Request $request, Website $website): RedirectResponse

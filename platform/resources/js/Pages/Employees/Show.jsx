@@ -1,17 +1,21 @@
-import { useState } from 'react';
-import { Head, Link, router, useForm } from '@inertiajs/react';
-import { ArrowLeft, KeyRound, Pencil, ShieldOff, UserCheck, UserX } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { ArrowLeft, KeyRound, Lock, Pencil, Search, ShieldOff, UserCheck, UserX } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
+import WordPressUserPicker from '@/Components/WordPressUserPicker';
 
-export default function EmployeesShow({ employee, permissions, projects, revocations, logs, availableWebsites, availableProjects, roles, wpRoles }) {
+export default function EmployeesShow({ employee, permissions, projects, revocations, logs, availableWebsites, availableProjects, roles, wpRoles, userManagementPolicy }) {
+    const { auth } = usePage().props;
+    const isBlocked = Boolean(userManagementPolicy?.blocked);
     const [showEdit, setShowEdit] = useState(false);
     const [showOffboard, setShowOffboard] = useState(false);
     const [showGrant, setShowGrant] = useState(false);
+    const [siteFilter, setSiteFilter] = useState('');
 
     const editForm = useForm({
         name: employee.name,
@@ -29,16 +33,47 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
         website_ids: [],
         project_id: '',
         wp_role: 'administrator',
+        wp_user_id: '',
+        use_default_wp_user: true,
         expires_at: '',
         notes: '',
     });
 
+    const filteredSites = useMemo(() => {
+        const q = siteFilter.trim().toLowerCase();
+        if (!q) return availableWebsites;
+        return availableWebsites.filter(
+            (s) => String(s.name || '').toLowerCase().includes(q) || String(s.url || '').toLowerCase().includes(q)
+        );
+    }, [availableWebsites, siteFilter]);
+
+    const selectedSingleSite = useMemo(() => {
+        if (grantForm.data.website_ids.length !== 1 || grantForm.data.project_id) return null;
+        return availableWebsites.find((w) => Number(w.id) === Number(grantForm.data.website_ids[0])) || null;
+    }, [grantForm.data.website_ids, grantForm.data.project_id, availableWebsites]);
+
     const toggleSiteId = (id) => {
         const exists = grantForm.data.website_ids.includes(id);
-        grantForm.setData(
-            'website_ids',
-            exists ? grantForm.data.website_ids.filter((x) => x !== id) : [...grantForm.data.website_ids, id]
-        );
+        const nextIds = exists
+            ? grantForm.data.website_ids.filter((x) => x !== id)
+            : [...grantForm.data.website_ids, id];
+
+        if (nextIds.length === 1 && !grantForm.data.project_id) {
+            const site = availableWebsites.find((w) => Number(w.id) === Number(nextIds[0]));
+            grantForm.setData((prev) => ({
+                ...prev,
+                website_ids: nextIds,
+                wp_user_id: site?.default_wp_user_id ? String(site.default_wp_user_id) : '',
+                wp_role: site?.default_wp_role && wpRoles[site.default_wp_role] ? site.default_wp_role : prev.wp_role,
+                use_default_wp_user: true,
+            }));
+        } else {
+            grantForm.setData((prev) => ({
+                ...prev,
+                website_ids: nextIds,
+                wp_user_id: '',
+            }));
+        }
     };
 
     const handleEdit = (e) => {
@@ -75,14 +110,16 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                         <span>Back</span>
                     </Link>
 
-                    <button
-                        type="button"
-                        onClick={() => setShowEdit(true)}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
-                    >
-                        <Pencil className="h-4 w-4" aria-hidden="true" />
-                        <span>Edit</span>
-                    </button>
+                    {!isBlocked && (
+                        <button
+                            type="button"
+                            onClick={() => setShowEdit(true)}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                            <span>Edit</span>
+                        </button>
+                    )}
 
                     {employee.is_active ? (
                         <button
@@ -108,6 +145,23 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
         >
             <Head title={employee.name} />
 
+            {isBlocked && (
+                <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-5 py-3 text-xs text-amber-950">
+                    <div className="flex items-center gap-2.5">
+                        <Lock className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                        <span>{userManagementPolicy?.message}</span>
+                    </div>
+                    {auth?.user?.role === 'super_admin' && (
+                        <Link
+                            href="/settings"
+                            className="inline-flex min-h-[30px] items-center rounded-lg bg-zinc-950 px-3 text-[11px] font-semibold text-white hover:bg-zinc-800"
+                        >
+                            Configure in System Settings &rarr;
+                        </Link>
+                    )}
+                </div>
+            )}
+
             <section className="grid gap-4 md:grid-cols-3">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs md:col-span-2">
                     <div className="flex items-center justify-between">
@@ -126,7 +180,13 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                         <div>
                             <dt className="text-xs font-semibold text-slate-500">Two-Factor Authentication</dt>
                             <dd className="mt-0.5 font-medium text-slate-800">
-                                {employee.two_factor_enabled ? 'Enabled (TOTP)' : 'Not configured'}
+                                {employee.two_factor_enabled
+                                    ? employee.two_factor_app_enabled && employee.two_factor_email_enabled
+                                        ? 'Enabled (App + Email)'
+                                        : employee.two_factor_email_enabled
+                                          ? 'Enabled (Email OTP)'
+                                          : 'Enabled (Authenticator App)'
+                                    : 'Not configured'}
                             </dd>
                         </div>
                         <div>
@@ -189,7 +249,12 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                             </th>
                             <td data-label="Project" className="px-4 py-3 text-xs text-slate-600">{perm.website?.project_name || '—'}</td>
                             <td data-label="WP Role" className="px-4 py-3">
-                                <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">{perm.wp_role}</span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">{perm.wp_role}</span>
+                                    {perm.wp_user_login && (
+                                        <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-700">@{perm.wp_user_login}</span>
+                                    )}
+                                </div>
                             </td>
                             <td data-label="Status" className="px-4 py-3"><StatusBadge status={perm.is_active ? 'active' : 'revoked'} /></td>
                             <td data-label="Expires" className="px-4 py-3 text-xs text-slate-500">{perm.expires_at ? formatDateTime(perm.expires_at) : 'No expiry'}</td>
@@ -268,51 +333,100 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                 open={showGrant}
                 onClose={() => setShowGrant(false)}
                 title={`Assign Website Access — ${employee.name}`}
-                description="Select individual websites or an entire client project and choose the permitted WordPress role."
+                description="Select website(s) or an entire project and choose the synced WordPress user or role."
             >
                 <form onSubmit={handleGrant} className="space-y-4">
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <label htmlFor="eg-role" className="block text-sm font-semibold text-slate-800">Permitted WP Role *</label>
-                            <select id="eg-role" value={grantForm.data.wp_role} onChange={(e) => grantForm.setData('wp_role', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
-                                {Object.entries(wpRoles).map(([val, label]) => (
-                                    <option key={val} value={val}>{label}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <div className="space-y-1.5">
-                            <label htmlFor="eg-proj" className="block text-sm font-semibold text-slate-800">Or Assign Entire Project</label>
-                            <select id="eg-proj" value={grantForm.data.project_id} onChange={(e) => grantForm.setData('project_id', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
-                                <option value="">Select project (optional)…</option>
-                                {availableProjects.map((p) => (
-                                    <option key={p.id} value={p.id}>{p.name} ({p.client_name})</option>
-                                ))}
-                            </select>
-                        </div>
-                    </div>
-
                     <fieldset className="space-y-2 rounded-xl border border-slate-200 p-3">
                         <legend className="px-1 text-xs font-semibold text-slate-600 uppercase">Individual Client Websites</legend>
-                        <div className="max-h-48 space-y-1.5 overflow-y-auto">
-                            {availableWebsites.map((site) => (
-                                <label key={site.id} className="flex items-center gap-2.5 rounded-lg p-1.5 text-sm hover:bg-slate-50">
-                                    <input
-                                        type="checkbox"
-                                        checked={grantForm.data.website_ids.includes(site.id)}
-                                        onChange={() => toggleSiteId(site.id)}
-                                        className="h-4 w-4 accent-sky-600"
-                                    />
-                                    <span className="font-medium text-slate-900">{site.name}</span>
-                                    <span className="text-xs text-slate-500">({site.url})</span>
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
+                            <input
+                                type="search"
+                                value={siteFilter}
+                                onChange={(e) => setSiteFilter(e.target.value)}
+                                placeholder="Search client websites…"
+                                className="min-h-[36px] w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs"
+                            />
+                        </div>
+                        <div className="max-h-44 space-y-1.5 overflow-y-auto pt-1">
+                            {filteredSites.map((site) => (
+                                <label key={site.id} className="flex items-center justify-between gap-2 rounded-lg p-1.5 text-sm hover:bg-slate-50">
+                                    <span className="flex min-w-0 items-center gap-2.5">
+                                        <input
+                                            type="checkbox"
+                                            checked={grantForm.data.website_ids.includes(site.id)}
+                                            onChange={() => toggleSiteId(site.id)}
+                                            className="h-4 w-4 accent-zinc-900"
+                                        />
+                                        <span className="truncate font-medium text-slate-900">{site.name}</span>
+                                        <span className="truncate text-xs text-slate-500">({site.url})</span>
+                                    </span>
+                                    {site.default_wp_user_login && (
+                                        <span className="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700">
+                                            @{site.default_wp_user_login} ({site.default_wp_role || 'admin'})
+                                        </span>
+                                    )}
                                 </label>
                             ))}
-                            {availableWebsites.length === 0 && <p className="text-xs text-slate-500">No active websites registered yet.</p>}
+                            {filteredSites.length === 0 && <p className="text-xs text-slate-500">No matching websites.</p>}
                         </div>
                     </fieldset>
 
+                    {selectedSingleSite ? (
+                        <WordPressUserPicker
+                            idPrefix="eg-wp"
+                            users={selectedSingleSite.wp_users || []}
+                            defaultUserId={selectedSingleSite.default_wp_user_id}
+                            selectedUserId={grantForm.data.wp_user_id}
+                            selectedRole={grantForm.data.wp_role}
+                            wpRoles={wpRoles}
+                            onSelectUser={(wpUser) => {
+                                if (!wpUser) {
+                                    grantForm.setData((prev) => ({ ...prev, wp_user_id: '', use_default_wp_user: false }));
+                                    return;
+                                }
+                                grantForm.setData((prev) => ({
+                                    ...prev,
+                                    wp_user_id: String(wpUser.id),
+                                    wp_role: wpRoles[wpUser.wp_role] ? wpUser.wp_role : prev.wp_role,
+                                    use_default_wp_user: Number(wpUser.id) === Number(selectedSingleSite.default_wp_user_id),
+                                }));
+                            }}
+                            onSelectRoleFallback={(role) => grantForm.setData((prev) => ({ ...prev, wp_role: role, wp_user_id: '', use_default_wp_user: false }))}
+                        />
+                    ) : (
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <label htmlFor="eg-role" className="block text-sm font-semibold text-slate-800">Fallback WP Role *</label>
+                                <select id="eg-role" value={grantForm.data.wp_role} onChange={(e) => grantForm.setData('wp_role', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
+                                    {Object.entries(wpRoles).map(([val, label]) => (
+                                        <option key={val} value={val}>{label}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="space-y-1.5">
+                                <label htmlFor="eg-proj" className="block text-sm font-semibold text-slate-800">Or Assign Entire Project</label>
+                                <select id="eg-proj" value={grantForm.data.project_id} onChange={(e) => grantForm.setData('project_id', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
+                                    <option value="">Select project (optional)…</option>
+                                    {availableProjects.map((p) => (
+                                        <option key={p.id} value={p.id}>{p.name} ({p.client_name})</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <label className="sm:col-span-2 flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs font-medium text-zinc-700">
+                                <input
+                                    type="checkbox"
+                                    checked={grantForm.data.use_default_wp_user}
+                                    onChange={(e) => grantForm.setData('use_default_wp_user', e.target.checked)}
+                                />
+                                <span>Automatically map each selected website to its connected Default WordPress User when available</span>
+                            </label>
+                        </div>
+                    )}
+
                     <div className="flex justify-end gap-3 border-t border-slate-200 pt-4">
                         <button type="button" onClick={() => setShowGrant(false)} className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700">Cancel</button>
-                        <button type="submit" disabled={grantForm.processing} className="min-h-[42px] rounded-xl bg-sky-600 px-5 text-sm font-semibold text-white">Save Permissions</button>
+                        <button type="submit" disabled={grantForm.processing} className="min-h-[42px] rounded-xl bg-zinc-950 px-5 text-sm font-semibold text-white hover:bg-zinc-800">Save Permissions</button>
                     </div>
                 </form>
             </ModalDialog>

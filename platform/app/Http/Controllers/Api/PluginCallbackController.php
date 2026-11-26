@@ -88,6 +88,7 @@ class PluginCallbackController extends Controller
             'is_https' => (bool) ($validated['is_https'] ?? str_starts_with(strtolower($validated['site_url']), 'https://')),
         ]);
         $website->applyInventoryPayload($request->only(['installed_plugins', 'installed_themes', 'wp_new_version']));
+        $website->applyWpUsersPayload($request->only(['wp_users', 'default_wp_user']));
         $website->save();
         if (is_array($request->input('recent_logs'))) {
             $this->connector->ingestWordPressLogs($website, $request->input('recent_logs'));
@@ -106,6 +107,9 @@ class PluginCallbackController extends Controller
             'status' => 'connected',
             'site_key' => $website->site_key,
             'site_secret' => $website->site_secret,
+            'default_wp_user_id' => $website->default_wp_user_id,
+            'default_wp_user_login' => $website->default_wp_user_login,
+            'default_wp_role' => $website->default_wp_role,
             'platform_url' => rtrim((string) config('app.url'), '/'),
             'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
             'confirm_endpoint' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
@@ -238,6 +242,7 @@ class PluginCallbackController extends Controller
         }
 
         $website->applyInventoryPayload($request->only(['installed_plugins', 'installed_themes', 'wp_new_version']));
+        $website->applyWpUsersPayload($request->only(['wp_users', 'default_wp_user']));
         $website->save();
         if (is_array($request->input('recent_logs'))) {
             $this->connector->ingestWordPressLogs($website, $request->input('recent_logs'));
@@ -259,6 +264,9 @@ class PluginCallbackController extends Controller
             'website_id' => $website->id,
             'site_key' => $website->site_key,
             'site_secret' => $siteSecret,
+            'default_wp_user_id' => $website->default_wp_user_id,
+            'default_wp_user_login' => $website->default_wp_user_login,
+            'default_wp_role' => $website->default_wp_role,
             'platform_url' => rtrim((string) config('app.url'), '/'),
             'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
             'confirm_endpoint' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
@@ -507,6 +515,7 @@ class PluginCallbackController extends Controller
             'is_https' => isset($validated['is_https']) ? (bool) $validated['is_https'] : $website->is_https,
         ]);
         $website->applyInventoryPayload($request->only(['installed_plugins', 'installed_themes', 'wp_new_version']));
+        $website->applyWpUsersPayload($request->only(['wp_users', 'default_wp_user']));
         $website->save();
         if (is_array($request->input('recent_logs'))) {
             $this->connector->ingestWordPressLogs($website, $request->input('recent_logs'));

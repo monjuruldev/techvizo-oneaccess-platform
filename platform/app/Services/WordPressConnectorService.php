@@ -50,8 +50,8 @@ class WordPressConnectorService
             throw new RuntimeException('HTTPS-only policy is enabled. This website must use HTTPS.');
         }
 
-        $wpRole = $user->permittedWpRoleFor($website);
-        if ($wpRole === null) {
+        $target = $user->permittedWpLoginTargetFor($website);
+        if ($target === null) {
             $this->audit->log('security', 'sso.login.unauthorized', "Unauthorized website login attempt by {$user->email} for {$website->name}.", [
                 'actor_id' => $user->id,
                 'website_id' => $website->id,
@@ -60,6 +60,10 @@ class WordPressConnectorService
 
             throw new RuntimeException('You are not authorized to access this website.');
         }
+
+        $wpRole = $target['wp_role'];
+        $wpUserId = $target['wp_user_id'];
+        $wpUserLogin = $target['wp_user_login'];
 
         $ttl = max(15, min(300, SystemSetting::getInt('token_ttl_seconds', (int) config('oneaccess.security.token_ttl_seconds', 60))));
         $now = time();
@@ -77,6 +81,8 @@ class WordPressConnectorService
             'employee_email' => $user->email,
             'employee_name' => $user->name,
             'wp_role' => $wpRole,
+            'wp_user_id' => $wpUserId,
+            'wp_user_login' => $wpUserLogin,
             'redirect_to' => $website->admin_path ?: '/wp-admin/',
         ];
 
@@ -102,6 +108,8 @@ class WordPressConnectorService
             'metadata' => [
                 'jti' => $jti,
                 'wp_role' => $wpRole,
+                'wp_user_id' => $wpUserId,
+                'wp_user_login' => $wpUserLogin,
                 'ttl' => $ttl,
             ],
         ], 'info', 'success', $request);
@@ -113,6 +121,7 @@ class WordPressConnectorService
             'expires_at' => now()->addSeconds($ttl)->toIso8601String(),
             'ttl' => $ttl,
             'wp_role' => $wpRole,
+            'wp_user_login' => $wpUserLogin,
         ];
     }
 
@@ -149,6 +158,7 @@ class WordPressConnectorService
                 'pairing_token_expires_at' => null,
             ]);
             $website->applyInventoryPayload($data);
+            $website->applyWpUsersPayload($data);
             $website->save();
             $this->ingestWordPressLogs($website, $data['recent_logs'] ?? []);
 
@@ -217,6 +227,7 @@ class WordPressConnectorService
                 'is_https' => (bool) ($data['is_https'] ?? str_starts_with(strtolower($website->url), 'https://')),
             ]);
             $website->applyInventoryPayload($data);
+            $website->applyWpUsersPayload($data);
             $website->save();
             $this->ingestWordPressLogs($website, $data['recent_logs'] ?? []);
 

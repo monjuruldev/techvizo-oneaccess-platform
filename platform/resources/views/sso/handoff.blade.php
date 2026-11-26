@@ -68,7 +68,7 @@
     <main class="card">
         <div class="spinner" aria-hidden="true"></div>
         <h1>Authenticating with {{ $websiteName }}</h1>
-        <p>Establishing a single-use, signed WordPress session as <strong>{{ $wpRole }}</strong>. Token expires in {{ $ttl }}s.</p>
+        <p>Establishing a single-use, signed WordPress session as <strong>{{ ! empty($wpUserLogin) ? $wpUserLogin . ' (' . $wpRole . ')' : $wpRole }}</strong>. Token expires in {{ $ttl }}s.</p>
         <div class="meta">{{ $websiteUrl }}</div>
 
         <form id="oneaccess-sso-form" method="POST" action="{{ $callbackUrl }}">

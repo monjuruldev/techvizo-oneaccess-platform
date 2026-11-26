@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Head, Link, useForm } from '@inertiajs/react';
-import { Loader2, Search, ShieldCheck, UserPlus } from 'lucide-react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Loader2, Lock, Search, ShieldCheck, UserPlus } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
@@ -9,8 +9,10 @@ import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function EmployeesIndex({ employees, roles, allRoles, filters }) {
+export default function EmployeesIndex({ employees, roles, allRoles, userManagementPolicy, filters }) {
+    const { auth } = usePage().props;
     const [showCreate, setShowCreate] = useState(false);
+    const isBlocked = Boolean(userManagementPolicy?.blocked);
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/employees', {
         search: filters.search || '',
         role: filters.role || '',
@@ -48,17 +50,41 @@ export default function EmployeesIndex({ employees, roles, allRoles, filters }) 
             title="Employee Management"
             subtitle="Create employee accounts, enforce role-based access, and execute immediate offboarding revocation."
             actions={
-                <button
-                    type="button"
-                    onClick={() => setShowCreate(true)}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
-                >
-                    <UserPlus className="h-4 w-4" aria-hidden="true" />
-                    <span>Add Employee</span>
-                </button>
+                !isBlocked ? (
+                    <button
+                        type="button"
+                        onClick={() => setShowCreate(true)}
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white hover:bg-zinc-800"
+                    >
+                        <UserPlus className="h-4 w-4" aria-hidden="true" />
+                        <span>Add Employee</span>
+                    </button>
+                ) : (
+                    <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900">
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>User Creation Blocked by Policy</span>
+                    </span>
+                )
             }
         >
             <Head title="Employee Management" />
+
+            {isBlocked && (
+                <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-5 py-3 text-xs text-amber-950">
+                    <div className="flex items-center gap-2.5">
+                        <Lock className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                        <span>{userManagementPolicy?.message}</span>
+                    </div>
+                    {auth?.user?.role === 'super_admin' && (
+                        <Link
+                            href="/settings"
+                            className="inline-flex min-h-[30px] items-center rounded-lg bg-zinc-950 px-3 text-[11px] font-semibold text-white hover:bg-zinc-800"
+                        >
+                            Configure in System Settings &rarr;
+                        </Link>
+                    )}
+                </div>
+            )}
 
             <search>
                 <form
@@ -148,7 +174,12 @@ export default function EmployeesIndex({ employees, roles, allRoles, filters }) 
                         <td data-label="2FA" className="px-4 py-3.5">
                             {emp.two_factor_enabled ? (
                                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                                    <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Enabled
+                                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                                    {emp.two_factor_app_enabled && emp.two_factor_email_enabled
+                                        ? 'App + Email'
+                                        : emp.two_factor_email_enabled
+                                          ? 'Email OTP'
+                                          : 'App (TOTP)'}
                                 </span>
                             ) : (
                                 <span className="text-xs text-slate-400">Not set</span>

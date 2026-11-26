@@ -25,6 +25,7 @@ import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import RotateSecretModal from '@/Components/RotateSecretModal';
 import StatusBadge from '@/Components/StatusBadge';
+import WordPressUserPicker from '@/Components/WordPressUserPicker';
 
 export default function WebsitesShow({ website, permissions, employees, projects, wpRoles, platforms }) {
     const { auth } = usePage().props;
@@ -35,6 +36,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
     const [showThemesModal, setShowThemesModal] = useState(false);
     const [showEmployeesModal, setShowEmployeesModal] = useState(false);
     const [showGrant, setShowGrant] = useState(false);
+    const [showDefaultUserModal, setShowDefaultUserModal] = useState(false);
     const [showEdit, setShowEdit] = useState(false);
     const [showRotateSecret, setShowRotateSecret] = useState(false);
     const [showDisconnect, setShowDisconnect] = useState(false);
@@ -61,10 +63,24 @@ export default function WebsitesShow({ website, permissions, employees, projects
     const grantForm = useForm({
         user_id: '',
         website_ids: [website.id],
-        wp_role: 'administrator',
+        wp_role: website.default_wp_role && wpRoles[website.default_wp_role] ? website.default_wp_role : 'administrator',
+        wp_user_id: website.default_wp_user_id ? String(website.default_wp_user_id) : '',
+        use_default_wp_user: true,
         expires_at: '',
         notes: '',
     });
+
+    const defaultUserForm = useForm({
+        wp_user_id: website.default_wp_user_id ? String(website.default_wp_user_id) : '',
+    });
+
+    const submitDefaultWpUser = (e) => {
+        e.preventDefault();
+        defaultUserForm.put(`/websites/${website.id}/default-wp-user`, {
+            preserveScroll: true,
+            onSuccess: () => setShowDefaultUserModal(false),
+        });
+    };
 
     const installedPlugins = website.installed_plugins || [];
     const installedThemes = website.installed_themes || [];
@@ -322,6 +338,40 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                 {formatDateTime(website.inventory_synced_at || website.last_health_check_at)}
                                 {website.last_health_latency_ms ? ` (${website.last_health_latency_ms}ms)` : ''}
                             </dd>
+                        </div>
+                        <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5">
+                            <div>
+                                <dt className="text-xs font-medium text-zinc-500">Default WordPress SSO User ({(website.wp_users || []).length} synced)</dt>
+                                <dd className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-900">
+                                    {website.default_wp_user_login ? (
+                                        <>
+                                            <code className="rounded bg-white px-2 py-0.5 font-mono font-semibold text-zinc-900 ring-1 ring-zinc-200">
+                                                @{website.default_wp_user_login}
+                                            </code>
+                                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
+                                                {wpRoles[website.default_wp_role] || website.default_wp_role || 'administrator'}
+                                            </span>
+                                            {website.default_wp_user_email && (
+                                                <span className="text-zinc-500">{website.default_wp_user_email}</span>
+                                            )}
+                                        </>
+                                    ) : (
+                                        <span className="text-zinc-500">Run Verify Connection or Health Check to sync WordPress users.</span>
+                                    )}
+                                </dd>
+                            </div>
+                            {user?.can_manage_websites && (website.wp_users || []).length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        defaultUserForm.setData('wp_user_id', website.default_wp_user_id ? String(website.default_wp_user_id) : '');
+                                        setShowDefaultUserModal(true);
+                                    }}
+                                    className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
+                                >
+                                    Change Default User
+                                </button>
+                            )}
                         </div>
                     </dl>
 
@@ -606,7 +656,12 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                     <div className="text-xs font-normal text-zinc-500">{perm.user?.email}</div>
                                 </th>
                                 <td data-label="WP Role" className="px-4 py-2.5">
-                                    <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">{perm.wp_role}</span>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">{perm.wp_role}</span>
+                                        {perm.wp_user_login && (
+                                            <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-700">@{perm.wp_user_login}</span>
+                                        )}
+                                    </div>
                                 </td>
                                 <td data-label="Status" className="px-4 py-2.5">
                                     <StatusBadge status={perm.is_active ? 'active' : 'revoked'} />
@@ -646,7 +701,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
                 open={showGrant}
                 onClose={() => setShowGrant(false)}
                 title={`Assign Employee to ${website.name}`}
-                description="Select an active employee and their permitted WordPress role."
+                description="Select an active employee and pick an existing WordPress user (with role) to sign into without creating extra WP accounts."
             >
                 <form onSubmit={handleGrant} method="POST" action="/permissions" className="space-y-4">
                     <div className="space-y-1.5">
@@ -670,24 +725,29 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         {grantForm.errors.user_id && <p role="alert" className="text-xs text-rose-600">{grantForm.errors.user_id}</p>}
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <label htmlFor="grant-role" className="block text-sm font-semibold text-zinc-800">
-                                Permitted WordPress Role <span className="text-rose-600">*</span>
-                            </label>
-                            <select
-                                id="grant-role"
-                                name="wp_role"
-                                value={grantForm.data.wp_role}
-                                onChange={(e) => grantForm.setData('wp_role', e.target.value)}
-                                className="min-h-[44px] w-full border px-3"
-                            >
-                                {Object.entries(wpRoles).map(([val, label]) => (
-                                    <option key={val} value={val}>{label}</option>
-                                ))}
-                            </select>
-                        </div>
+                    <WordPressUserPicker
+                        idPrefix="ws-grant"
+                        users={website.wp_users || []}
+                        defaultUserId={website.default_wp_user_id}
+                        selectedUserId={grantForm.data.wp_user_id}
+                        selectedRole={grantForm.data.wp_role}
+                        wpRoles={wpRoles}
+                        onSelectUser={(wpUser) => {
+                            if (!wpUser) {
+                                grantForm.setData((prev) => ({ ...prev, wp_user_id: '', use_default_wp_user: false }));
+                                return;
+                            }
+                            grantForm.setData((prev) => ({
+                                ...prev,
+                                wp_user_id: String(wpUser.id),
+                                wp_role: wpRoles[wpUser.wp_role] ? wpUser.wp_role : prev.wp_role,
+                                use_default_wp_user: Number(wpUser.id) === Number(website.default_wp_user_id),
+                            }));
+                        }}
+                        onSelectRoleFallback={(role) => grantForm.setData((prev) => ({ ...prev, wp_role: role, wp_user_id: '', use_default_wp_user: false }))}
+                    />
 
+                    <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
                             <label htmlFor="grant-exp" className="block text-sm font-semibold text-zinc-800">
                                 Access Expiry (Optional)
@@ -701,18 +761,18 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                 className="min-h-[44px] w-full border px-3"
                             />
                         </div>
-                    </div>
 
-                    <div className="space-y-1.5">
-                        <label htmlFor="grant-notes" className="block text-sm font-semibold text-zinc-800">Notes</label>
-                        <input
-                            id="grant-notes"
-                            name="notes"
-                            type="text"
-                            value={grantForm.data.notes}
-                            onChange={(e) => grantForm.setData('notes', e.target.value)}
-                            className="min-h-[44px] w-full border px-3.5"
-                        />
+                        <div className="space-y-1.5">
+                            <label htmlFor="grant-notes" className="block text-sm font-semibold text-zinc-800">Notes</label>
+                            <input
+                                id="grant-notes"
+                                name="notes"
+                                type="text"
+                                value={grantForm.data.notes}
+                                onChange={(e) => grantForm.setData('notes', e.target.value)}
+                                className="min-h-[44px] w-full border px-3.5"
+                            />
+                        </div>
                     </div>
 
                     <div className="flex justify-end gap-3 border-t border-zinc-200 pt-4">
@@ -721,6 +781,40 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         </button>
                         <button type="submit" disabled={grantForm.processing} className="min-h-[42px] rounded-xl bg-zinc-950 px-5 text-sm font-semibold text-white hover:bg-zinc-800">
                             {grantForm.processing ? 'Saving…' : 'Grant Access'}
+                        </button>
+                    </div>
+                </form>
+            </ModalDialog>
+
+            {/* Change Default Connected WP User Modal */}
+            <ModalDialog
+                open={showDefaultUserModal}
+                onClose={() => setShowDefaultUserModal(false)}
+                title={`Default WordPress Login User — ${website.name}`}
+                description="Choose which existing WordPress account Administrators log into by default (and preselect when assigning this site)."
+            >
+                <form onSubmit={submitDefaultWpUser} className="space-y-4">
+                    <WordPressUserPicker
+                        idPrefix="ws-default-user"
+                        users={website.wp_users || []}
+                        defaultUserId={website.default_wp_user_id}
+                        selectedUserId={defaultUserForm.data.wp_user_id}
+                        wpRoles={wpRoles}
+                        onSelectUser={(wpUser) => {
+                            if (wpUser) {
+                                defaultUserForm.setData('wp_user_id', String(wpUser.id));
+                            }
+                        }}
+                    />
+                    {defaultUserForm.errors.wp_user_id && (
+                        <p role="alert" className="text-xs text-rose-600">{defaultUserForm.errors.wp_user_id}</p>
+                    )}
+                    <div className="flex justify-end gap-3 border-t border-zinc-200 pt-4">
+                        <button type="button" onClick={() => setShowDefaultUserModal(false)} className="min-h-[40px] rounded-xl border border-zinc-300 px-4 text-xs font-semibold text-zinc-700">
+                            Cancel
+                        </button>
+                        <button type="submit" disabled={defaultUserForm.processing || !defaultUserForm.data.wp_user_id} className="min-h-[40px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50">
+                            Save Default User
                         </button>
                     </div>
                 </form>

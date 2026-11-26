@@ -43,6 +43,11 @@ class User extends Authenticatable
         'two_factor_recovery_codes',
         'two_factor_confirmed_at',
         'two_factor_last_step',
+        'two_factor_app_enabled',
+        'two_factor_email_enabled',
+        'two_factor_email_code_hash',
+        'two_factor_email_expires_at',
+        'two_factor_email_sent_at',
         'last_login_at',
         'last_login_ip',
         'must_change_password',
@@ -53,6 +58,7 @@ class User extends Authenticatable
         'remember_token',
         'two_factor_secret',
         'two_factor_recovery_codes',
+        'two_factor_email_code_hash',
     ];
 
     protected function casts(): array
@@ -66,6 +72,10 @@ class User extends Authenticatable
             'two_factor_recovery_codes' => 'encrypted:array',
             'two_factor_confirmed_at' => 'datetime',
             'two_factor_last_step' => 'integer',
+            'two_factor_app_enabled' => 'boolean',
+            'two_factor_email_enabled' => 'boolean',
+            'two_factor_email_expires_at' => 'datetime',
+            'two_factor_email_sent_at' => 'datetime',
             'last_login_at' => 'datetime',
             'must_change_password' => 'boolean',
         ];
@@ -91,9 +101,44 @@ class User extends Authenticatable
         return $this->role === self::ROLE_DEVELOPER;
     }
 
+    public function hasAppTwoFactorEnabled(): bool
+    {
+        return ! empty($this->two_factor_secret)
+            && $this->two_factor_confirmed_at !== null
+            && ($this->two_factor_app_enabled || $this->two_factor_confirmed_at !== null);
+    }
+
+    public function hasEmailTwoFactorEnabled(): bool
+    {
+        return (bool) $this->two_factor_email_enabled;
+    }
+
+    /**
+     * Active 2FA methods enabled on this account that are also permitted by the server policy.
+     *
+     * @return array{app: bool, email: bool, recovery: bool}
+     */
+    public function allowedTwoFactorMethods(): array
+    {
+        if (! SystemSetting::getBool('two_factor_server_enabled', true)) {
+            return ['app' => false, 'email' => false, 'recovery' => false];
+        }
+
+        $appEnabled = SystemSetting::getBool('allow_2fa_app', true) && $this->hasAppTwoFactorEnabled();
+        $emailEnabled = SystemSetting::getBool('allow_2fa_email', true) && $this->hasEmailTwoFactorEnabled();
+
+        return [
+            'app' => $appEnabled,
+            'email' => $emailEnabled,
+            'recovery' => $appEnabled && is_array($this->two_factor_recovery_codes) && count($this->two_factor_recovery_codes) > 0,
+        ];
+    }
+
     public function hasTwoFactorEnabled(): bool
     {
-        return ! empty($this->two_factor_secret) && $this->two_factor_confirmed_at !== null;
+        $methods = $this->allowedTwoFactorMethods();
+
+        return $methods['app'] || $methods['email'];
     }
 
     public function roleLabel(): string
@@ -199,9 +244,11 @@ class User extends Authenticatable
     }
 
     /**
-     * Determine the WordPress role this user may log in as on the given website, or null if unauthorized.
+     * Determine the WordPress login target (role + optional synced existing WP user) for the given website.
+     *
+     * @return array{wp_role: string, wp_user_id: int|null, wp_user_login: string|null, wp_user_email: string|null}|null
      */
-    public function permittedWpRoleFor(Website $website): ?string
+    public function permittedWpLoginTargetFor(Website $website): ?array
     {
         if (! $this->is_active || ! $website->is_active || $website->connection_status !== Website::STATUS_CONNECTED) {
             return null;
@@ -212,15 +259,32 @@ class User extends Authenticatable
             ->first();
 
         if ($permission !== null) {
-            return $permission->wp_role;
+            return [
+                'wp_role' => $permission->wp_role,
+                'wp_user_id' => $permission->wp_user_id ? (int) $permission->wp_user_id : null,
+                'wp_user_login' => $permission->wp_user_login,
+                'wp_user_email' => $permission->wp_user_email,
+            ];
         }
 
-        // Super Admin and Admin always retain explicit administrator capability on connected websites
-        // unless restricted, ensuring break-glass access while still logging every session.
+        // Super Admin and Admin log in using the connected website's default WP account (or administrator fallback).
         if ($this->isAdmin()) {
-            return 'administrator';
+            return [
+                'wp_role' => $website->default_wp_role ?: 'administrator',
+                'wp_user_id' => $website->default_wp_user_id ? (int) $website->default_wp_user_id : null,
+                'wp_user_login' => $website->default_wp_user_login,
+                'wp_user_email' => $website->default_wp_user_email,
+            ];
         }
 
         return null;
+    }
+
+    /**
+     * Determine the WordPress role this user may log in as on the given website, or null if unauthorized.
+     */
+    public function permittedWpRoleFor(Website $website): ?string
+    {
+        return $this->permittedWpLoginTargetFor($website)['wp_role'] ?? null;
     }
 }

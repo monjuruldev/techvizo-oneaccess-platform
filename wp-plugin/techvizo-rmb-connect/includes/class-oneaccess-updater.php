@@ -348,6 +348,8 @@ class OneAccess_Updater {
                 'plugin_version'    => ONEACCESS_CONNECT_VERSION,
                 'php_version'       => PHP_VERSION,
                 'is_https'          => OneAccess_Crypto::is_https_request(),
+                'wp_users'          => OneAccess_REST::collect_wp_users(),
+                'default_wp_user'   => OneAccess_REST::default_wp_user(),
                 'installed_plugins' => $inventory['installed_plugins'],
                 'installed_themes'  => $inventory['installed_themes'],
                 'recent_logs'       => OneAccess_Storage::export_recent_logs( 50 ),

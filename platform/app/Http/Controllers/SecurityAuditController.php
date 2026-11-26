@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\LoginToken;
 use App\Models\RevocationTask;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\AuditLogger;
@@ -29,7 +30,26 @@ class SecurityAuditController extends Controller
         abort_unless($actor->isAdmin(), 403);
 
         $activeUsersCount = User::query()->where('is_active', true)->count();
-        $twoFactorEnabledCount = User::query()->where('is_active', true)->whereNotNull('two_factor_confirmed_at')->count();
+        $server2faEnabled = SystemSetting::getBool('two_factor_server_enabled', true);
+        $allowApp2fa = SystemSetting::getBool('allow_2fa_app', true);
+        $allowEmail2fa = SystemSetting::getBool('allow_2fa_email', true);
+
+        if (! $server2faEnabled || (! $allowApp2fa && ! $allowEmail2fa)) {
+            $twoFactorEnabledCount = 0;
+        } else {
+            $twoFactorEnabledCount = User::query()
+                ->where('is_active', true)
+                ->where(function ($q) use ($allowApp2fa, $allowEmail2fa): void {
+                    if ($allowApp2fa) {
+                        $q->orWhere('two_factor_app_enabled', true)
+                            ->orWhereNotNull('two_factor_confirmed_at');
+                    }
+                    if ($allowEmail2fa) {
+                        $q->orWhere('two_factor_email_enabled', true);
+                    }
+                })
+                ->count();
+        }
         $totalWebsites = Website::query()->count();
         $httpsWebsites = Website::query()->where('is_https', true)->count();
 

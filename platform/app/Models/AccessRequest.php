@@ -19,7 +19,13 @@ class AccessRequest extends Model
         'user_id',
         'website_id',
         'requested_wp_role',
+        'requested_wp_user_id',
+        'requested_wp_user_login',
+        'requested_wp_user_email',
         'approved_wp_role',
+        'approved_wp_user_id',
+        'approved_wp_user_login',
+        'approved_wp_user_email',
         'requested_expires_at',
         'reason',
         'status',
@@ -31,6 +37,8 @@ class AccessRequest extends Model
     protected function casts(): array
     {
         return [
+            'requested_wp_user_id' => 'integer',
+            'approved_wp_user_id' => 'integer',
             'requested_expires_at' => 'datetime',
             'reviewed_at' => 'datetime',
         ];

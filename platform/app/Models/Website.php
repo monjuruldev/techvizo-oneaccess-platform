@@ -50,6 +50,12 @@ class Website extends Model
         'plugins_updates_count',
         'themes_updates_count',
         'inventory_synced_at',
+        'wp_users',
+        'default_wp_user_id',
+        'default_wp_user_login',
+        'default_wp_user_email',
+        'default_wp_role',
+        'users_synced_at',
         'notes',
         'created_by',
     ];
@@ -77,6 +83,9 @@ class Website extends Model
             'plugins_updates_count' => 'integer',
             'themes_updates_count' => 'integer',
             'inventory_synced_at' => 'datetime',
+            'wp_users' => 'array',
+            'default_wp_user_id' => 'integer',
+            'users_synced_at' => 'datetime',
         ];
     }
 
@@ -213,5 +222,92 @@ class Website extends Model
         $coreUpdate = (! empty($this->wp_new_version) && ! empty($this->wp_version) && version_compare($this->wp_version, $this->wp_new_version, '<')) ? 1 : 0;
 
         return (int) $this->plugins_updates_count + (int) $this->themes_updates_count + $coreUpdate;
+    }
+
+    /**
+     * Find a synced WordPress user entry by its WordPress ID.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findSyncedWpUser(?int $wpUserId): ?array
+    {
+        if (! $wpUserId || ! is_array($this->wp_users)) {
+            return null;
+        }
+
+        foreach ($this->wp_users as $wpUser) {
+            if (is_array($wpUser) && (int) ($wpUser['id'] ?? 0) === $wpUserId) {
+                return $wpUser;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Normalize and store the WordPress users directory and default connected login user.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function applyWpUsersPayload(array $data): void
+    {
+        $hasUsers = array_key_exists('wp_users', $data) && is_array($data['wp_users']);
+        $hasDefault = array_key_exists('default_wp_user', $data) && is_array($data['default_wp_user']);
+
+        if (! $hasUsers && ! $hasDefault) {
+            return;
+        }
+
+        if ($hasUsers) {
+            $normalized = collect($data['wp_users'])
+                ->filter(fn ($u) => is_array($u) && (int) ($u['id'] ?? 0) > 0 && ! empty($u['user_login']))
+                ->map(function (array $u): array {
+                    $roles = is_array($u['roles'] ?? null) ? array_values(array_map('strval', $u['roles'])) : [];
+                    $primaryRole = (string) ($u['wp_role'] ?? ($roles[0] ?? 'subscriber'));
+
+                    return [
+                        'id' => (int) $u['id'],
+                        'user_login' => mb_substr((string) $u['user_login'], 0, 120),
+                        'user_email' => mb_substr((string) ($u['user_email'] ?? ''), 0, 190),
+                        'display_name' => mb_substr((string) ($u['display_name'] ?? $u['user_login']), 0, 150),
+                        'wp_role' => mb_substr($primaryRole, 0, 64),
+                        'role_label' => mb_substr((string) ($u['role_label'] ?? ucfirst(str_replace('_', ' ', $primaryRole))), 0, 80),
+                        'roles' => $roles,
+                        'is_oneaccess_managed' => (bool) ($u['is_oneaccess_managed'] ?? false),
+                    ];
+                })
+                ->values()
+                ->all();
+
+            $this->wp_users = $normalized;
+            $this->users_synced_at = now();
+        }
+
+        // Preserve manually selected default WP user if it still exists in the synced list;
+        // otherwise default to the connecting WP user or first Administrator user.
+        $currentDefaultStillValid = $this->default_wp_user_id && $this->findSyncedWpUser((int) $this->default_wp_user_id) !== null;
+        $candidate = null;
+
+        if ($hasDefault && (int) ($data['default_wp_user']['id'] ?? 0) > 0 && ! $currentDefaultStillValid) {
+            $d = $data['default_wp_user'];
+            $candidate = [
+                'id' => (int) $d['id'],
+                'user_login' => mb_substr((string) ($d['user_login'] ?? ''), 0, 120),
+                'user_email' => mb_substr((string) ($d['user_email'] ?? ''), 0, 190),
+                'wp_role' => mb_substr((string) ($d['wp_role'] ?? 'administrator'), 0, 64),
+            ];
+        } elseif (! $this->default_wp_user_id || ($hasUsers && ! $currentDefaultStillValid)) {
+            $users = is_array($this->wp_users) ? $this->wp_users : [];
+            $candidate = collect($users)->firstWhere('wp_role', 'administrator') ?? ($users[0] ?? null);
+        } elseif ($currentDefaultStillValid) {
+            $candidate = $this->findSyncedWpUser((int) $this->default_wp_user_id);
+        }
+
+        if (is_array($candidate) && ! empty($candidate['id'])) {
+            $this->default_wp_user_id = (int) $candidate['id'];
+            $this->default_wp_user_login = (string) ($candidate['user_login'] ?? '');
+            $this->default_wp_user_email = (string) ($candidate['user_email'] ?? '');
+            $this->default_wp_role = (string) ($candidate['wp_role'] ?? 'administrator');
+        }
     }
 }
