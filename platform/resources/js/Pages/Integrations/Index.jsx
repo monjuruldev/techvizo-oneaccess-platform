@@ -5,11 +5,13 @@ import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import RotateSecretModal from '@/Components/RotateSecretModal';
 import StatusBadge from '@/Components/StatusBadge';
 
 export default function IntegrationsIndex({ settings, registrationKey, plugin, releases, outdatedSites = [], platformUrl, connectedCount, totalCount }) {
     const releaseRows = releases?.data || [];
     const [showPublish, setShowPublish] = useState(false);
+    const [showRotateKey, setShowRotateKey] = useState(false);
     const [copiedRegKey, setCopiedRegKey] = useState(false);
 
     const copyRegKey = async () => {
@@ -164,7 +166,7 @@ export default function IntegrationsIndex({ settings, registrationKey, plugin, r
                     </div>
                     <button
                         type="button"
-                        onClick={() => router.post('/integrations/registration-key/rotate')}
+                        onClick={() => setShowRotateKey(true)}
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3.5 text-xs font-semibold text-amber-900 hover:bg-amber-50"
                     >
                         <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -502,6 +504,16 @@ export default function IntegrationsIndex({ settings, registrationKey, plugin, r
                     </div>
                 </form>
             </ModalDialog>
+            {/* Rotate Agency API Key Modal */}
+            <RotateSecretModal
+                open={showRotateKey}
+                onClose={() => setShowRotateKey(false)}
+                postUrl="/integrations/registration-key/rotate"
+                title="Rotate Agency Connection API Key?"
+                description="Generates a new oa_reg_ registration API Key for connecting new WordPress sites."
+                safeNote="Your already-connected WordPress websites will stay connected cleanly—only new site installations will need the new API Key."
+                submitLabel="Rotate API Key"
+            />
         </AppLayout>
     );
 }

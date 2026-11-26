@@ -80,6 +80,7 @@ class HandleInertiaRequests extends Middleware
                     'can_manage_security' => $user->isAdmin(),
                     'can_manage_integrations' => $user->isAdmin(),
                     'can_manage_settings' => $user->isSuperAdmin(),
+                    'is_super_admin' => $user->isSuperAdmin(),
                 ] : null,
             ],
             'alerts' => [

@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\Website;
 use App\Services\AuditLogger;
 use App\Services\SigningService;
+use App\Services\SuperAdminAuthorizer;
 use App\Services\WordPressConnectorService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,6 +23,7 @@ class WebsiteController extends Controller
         private readonly SigningService $signer,
         private readonly WordPressConnectorService $connector,
         private readonly AuditLogger $audit,
+        private readonly SuperAdminAuthorizer $superAdminAuth,
     ) {}
 
     public function index(Request $request): Response
@@ -381,33 +383,26 @@ class WebsiteController extends Controller
         $actor = $request->user();
         abort_unless($actor->isAdmin(), 403);
 
-        $newSecret = $this->signer->generateSiteSecret();
-        $pairingToken = $this->signer->generatePairingToken();
-        $pairingTtl = (int) config('oneaccess.security.pairing_ttl_minutes', 30);
-
-        $website->forceFill([
-            'site_secret' => $newSecret,
-            'pairing_token_hash' => hash('sha256', $pairingToken),
-            'pairing_token_expires_at' => now()->addMinutes($pairingTtl),
-            'connection_status' => Website::STATUS_PENDING,
-        ])->save();
-
-        $this->audit->log('security', 'website.credentials_rotated', "Rotated integration credentials for {$website->name}.", [
-            'actor_id' => $actor->id,
+        $authorizer = $this->superAdminAuth->authorize($actor, $request, 'website.credentials_rotated', [
             'website_id' => $website->id,
             'project_id' => $website->project_id,
-        ], 'warning', 'success', $request);
+        ]);
 
-        return back()
-            ->with('success', 'Integration credentials rotated. Update Techvizo/RMB Connect on WordPress and re-verify.')
-            ->with('credentials', [
+        $result = $this->connector->rotateSiteSecret($website, $actor, $authorizer);
+
+        $redirect = back()->with($result['ok'] ? 'success' : 'error', $result['message']);
+        if ($result['ok'] && ! $result['remote_synced'] && ! empty($result['pairing_token'])) {
+            $redirect->with('credentials', [
                 'website_id' => $website->id,
                 'website_name' => $website->name,
                 'platform_url' => rtrim((string) config('app.url'), '/'),
                 'site_key' => $website->site_key,
-                'site_secret' => $newSecret,
-                'pairing_token' => $pairingToken,
+                'site_secret' => $result['site_secret'],
+                'pairing_token' => $result['pairing_token'],
                 'pairing_expires_at' => $website->pairing_token_expires_at?->toIso8601String(),
             ]);
+        }
+
+        return $redirect;
     }
 }

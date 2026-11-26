@@ -896,4 +896,91 @@ class OneAccessPlatformTest extends TestCase
         $this->assertTrue($newLock->get());
         $newLock->release();
     }
+
+    public function test_all_secret_rotations_require_super_admin_password_and_keep_connected_sites_online(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['password' => 'SuperSecret!2026']);
+        $admin = $this->createUser(User::ROLE_ADMIN, ['password' => 'RegularAdmin!2026']);
+        $site = $this->createWebsite(['url' => 'https://seamless-rotate.example.com']);
+        $originalSecret = $site->site_secret;
+
+        SystemSetting::setValue('site_registration_key', 'oa_reg_original_key', 'integration', true);
+        SystemSetting::setValue('github_webhook_secret', 'oa_ghwh_original_secret', 'github', true);
+
+        // 1. Missing or wrong password is rejected across all three rotate endpoints
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$site->id}/regenerate-credentials", ['super_admin_password' => 'WrongPass'])
+            ->assertSessionHasErrors('super_admin_password');
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/integrations/registration-key/rotate', ['super_admin_password' => 'WrongPass'])
+            ->assertSessionHasErrors('super_admin_password');
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/settings/github/rotate-webhook', ['super_admin_password' => 'WrongPass'])
+            ->assertSessionHasErrors('super_admin_password');
+
+        $this->assertSame($originalSecret, $site->fresh()->site_secret);
+        $this->assertSame('oa_reg_original_key', SystemSetting::getValue('site_registration_key'));
+        $this->assertSame('oa_ghwh_original_secret', SystemSetting::getValue('github_webhook_secret'));
+
+        // 2. Regular Admin cannot authorize using their own password
+        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/integrations/registration-key/rotate', ['super_admin_password' => 'RegularAdmin!2026'])
+            ->assertSessionHasErrors('super_admin_password');
+
+        // 3. Connected site rotation aborts safely without disconnecting if WordPress rejects/is unreachable
+        $wpOnline = false;
+        Http::fake(function ($request) use (&$wpOnline) {
+            $url = $request->url();
+            if (! $wpOnline) {
+                return Http::response(['message' => 'WP offline'], 503);
+            }
+            if (str_contains($url, 'oneaccess_api=rotate-secret')) {
+                return Http::response(['status' => 'rotated', 'connected' => true], 200);
+            }
+
+            return Http::response(['message' => 'Not found'], 404);
+        });
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$site->id}/regenerate-credentials", ['super_admin_password' => 'SuperSecret!2026'])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $site->refresh();
+        $this->assertSame(Website::STATUS_CONNECTED, $site->connection_status);
+        $this->assertSame($originalSecret, $site->site_secret);
+
+        // 4. Connected site rotation succeeds seamlessly (via REST/query fallback) while staying CONNECTED
+        $wpOnline = true;
+
+        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$site->id}/regenerate-credentials", [
+                'super_admin_email' => $superAdmin->email,
+                'super_admin_password' => 'SuperSecret!2026',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $site->refresh();
+        $this->assertSame(Website::STATUS_CONNECTED, $site->connection_status);
+        $this->assertNotSame($originalSecret, $site->site_secret);
+        $this->assertNull($site->last_error);
+
+        // 5. Agency API Key and GitHub Webhook Secret rotate cleanly with Super Admin password without disconnecting sites
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/integrations/registration-key/rotate', ['super_admin_password' => 'SuperSecret!2026'])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/settings/github/rotate-webhook', ['super_admin_password' => 'SuperSecret!2026'])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertNotSame('oa_reg_original_key', SystemSetting::getValue('site_registration_key'));
+        $this->assertNotSame('oa_ghwh_original_secret', SystemSetting::getValue('github_webhook_secret'));
+        $this->assertSame(Website::STATUS_CONNECTED, $site->fresh()->connection_status);
+    }
 }

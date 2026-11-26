@@ -260,6 +260,104 @@ class WordPressConnectorService
     }
 
     /**
+     * Rotate a website's encryption secret without disconnecting an active WordPress site.
+     *
+     * @return array{ok: bool, remote_synced: bool, message: string, site_secret?: string, pairing_token?: string}
+     */
+    public function rotateSiteSecret(Website $website, ?User $actor = null, ?User $authorizer = null): array
+    {
+        $newSecret = $this->signer->generateSiteSecret();
+        $wasConnected = $website->connection_status === Website::STATUS_CONNECTED;
+
+        if ($wasConnected) {
+            try {
+                $remoteResult = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/rotate-secret', [
+                    'site_key' => $website->site_key,
+                    'new_secret' => $newSecret,
+                ], allowHttpFallback: true);
+            } catch (\Throwable $e) {
+                $remoteResult = [
+                    'ok' => false,
+                    'latency_ms' => 0,
+                    'data' => [],
+                    'error' => $e->getMessage(),
+                ];
+            }
+
+            if (! $remoteResult['ok']) {
+                $this->audit->log('security', 'website.credentials_rotate_aborted', "Aborted secret rotation for {$website->name} to avoid disconnecting the live site: {$remoteResult['error']}", [
+                    'actor_id' => $actor?->id,
+                    'website_id' => $website->id,
+                    'project_id' => $website->project_id,
+                    'metadata' => [
+                        'authorized_by_id' => $authorizer?->id,
+                        'remote_error' => $remoteResult['error'],
+                    ],
+                ], 'warning', 'failure');
+
+                return [
+                    'ok' => false,
+                    'remote_synced' => false,
+                    'message' => "Site secret rotation cancelled so '{$website->name}' stays connected: WordPress could not receive the new secret ({$remoteResult['error']}). Update Techvizo/RMB Connect on WordPress to v1.1.3 or check connectivity first.",
+                ];
+            }
+
+            $website->forceFill([
+                'site_secret' => $newSecret,
+                'pairing_token_hash' => null,
+                'pairing_token_expires_at' => null,
+                'connection_status' => Website::STATUS_CONNECTED,
+                'last_connected_at' => now(),
+                'last_error' => null,
+            ])->save();
+
+            $this->audit->log('security', 'website.credentials_rotated', "Rotated site secret for {$website->name} seamlessly without disconnecting.", [
+                'actor_id' => $actor?->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+                'metadata' => [
+                    'remote_synced' => true,
+                    'authorized_by_id' => $authorizer?->id,
+                ],
+            ], 'warning', 'success');
+
+            return [
+                'ok' => true,
+                'remote_synced' => true,
+                'message' => "Site secret rotated on both OneAccess and {$website->name}. Website remains connected seamlessly.",
+                'site_secret' => $newSecret,
+            ];
+        }
+
+        $pairingToken = $this->signer->generatePairingToken();
+        $pairingTtl = (int) config('oneaccess.security.pairing_ttl_minutes', 30);
+
+        $website->forceFill([
+            'site_secret' => $newSecret,
+            'pairing_token_hash' => hash('sha256', $pairingToken),
+            'pairing_token_expires_at' => now()->addMinutes($pairingTtl),
+        ])->save();
+
+        $this->audit->log('security', 'website.credentials_rotated', "Rotated integration credentials for {$website->name} (status kept {$website->connection_status}).", [
+            'actor_id' => $actor?->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => [
+                'remote_synced' => false,
+                'authorized_by_id' => $authorizer?->id,
+            ],
+        ], 'warning', 'success');
+
+        return [
+            'ok' => true,
+            'remote_synced' => false,
+            'message' => 'Integration credentials rotated without changing connection status. Use these credentials when pairing WordPress.',
+            'site_secret' => $newSecret,
+            'pairing_token' => $pairingToken,
+        ];
+    }
+
+    /**
      * Securely disconnect a client website and revoke pending tokens.
      */
     public function disconnect(Website $website, ?User $actor = null): array

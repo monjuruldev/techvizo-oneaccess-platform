@@ -23,6 +23,7 @@ import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPag
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import RotateSecretModal from '@/Components/RotateSecretModal';
 import StatusBadge from '@/Components/StatusBadge';
 
 export default function WebsitesShow({ website, permissions, employees, projects, wpRoles, platforms }) {
@@ -35,6 +36,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
     const [showEmployeesModal, setShowEmployeesModal] = useState(false);
     const [showGrant, setShowGrant] = useState(false);
     const [showEdit, setShowEdit] = useState(false);
+    const [showRotateSecret, setShowRotateSecret] = useState(false);
     const [showDisconnect, setShowDisconnect] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
 
@@ -358,7 +360,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
 
                             <button
                                 type="button"
-                                onClick={() => router.post(`/websites/${website.id}/regenerate-credentials`)}
+                                onClick={() => setShowRotateSecret(true)}
                                 className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-3 text-xs font-semibold text-sky-900 hover:bg-sky-100"
                             >
                                 <KeyRound className="h-4 w-4" aria-hidden="true" />
@@ -779,6 +781,21 @@ export default function WebsitesShow({ website, permissions, employees, projects
                     </div>
                 </form>
             </ModalDialog>
+
+            {/* Rotate Site Secret (Super Admin Password Required, No Disconnect) */}
+            <RotateSecretModal
+                open={showRotateSecret}
+                onClose={() => setShowRotateSecret(false)}
+                postUrl={`/websites/${website.id}/regenerate-credentials`}
+                title={`Rotate Secret for ${website.name}?`}
+                description="Generates a new AES-encrypted HMAC signing secret for this website."
+                safeNote={
+                    website.connection_status === 'connected'
+                        ? 'Zero-downtime rotation: OneAccess pushes the new secret to WordPress first so your site stays connected. If WordPress cannot accept the update, the old secret is preserved safely.'
+                        : 'Generates updated pairing credentials while preserving your website status.'
+                }
+                submitLabel="Rotate Site Secret"
+            />
 
             {/* Disconnect & Unlock Confirmation Modal */}
             <ModalDialog

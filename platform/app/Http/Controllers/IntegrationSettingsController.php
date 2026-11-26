@@ -7,6 +7,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\AuditLogger;
+use App\Services\SuperAdminAuthorizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
@@ -17,7 +18,10 @@ use ZipArchive;
 
 class IntegrationSettingsController extends Controller
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly SuperAdminAuthorizer $superAdminAuth,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -324,14 +328,17 @@ class IntegrationSettingsController extends Controller
         $actor = $request->user();
         abort_unless($actor->isAdmin(), 403);
 
+        $authorizer = $this->superAdminAuth->authorize($actor, $request, 'integration.registration_key_rotated');
+
         $newKey = 'oa_reg_'.bin2hex(random_bytes(24));
         SystemSetting::setValue('site_registration_key', $newKey, 'integration', true, $actor->id);
 
         $this->audit->log('security', 'integration.registration_key_rotated', 'Rotated Agency Site Registration Key for WordPress auto-connect.', [
             'actor_id' => $actor->id,
+            'metadata' => ['authorized_by_id' => $authorizer->id],
         ], 'warning', 'success', $request);
 
-        return back()->with('success', 'Agency Site Registration Key rotated. Previous key can no longer register new WordPress sites.');
+        return back()->with('success', 'Agency Connection API Key rotated safely. Existing connected WordPress sites remain connected.');
     }
 
     private function registerBundledZip(string $sourceZip, ?int $userId): PluginRelease

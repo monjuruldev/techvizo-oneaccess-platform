@@ -7,6 +7,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\GitHubPlatformUpdater;
+use App\Services\SuperAdminAuthorizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -17,6 +18,7 @@ class SystemSettingsController extends Controller
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly GitHubPlatformUpdater $githubUpdater,
+        private readonly SuperAdminAuthorizer $superAdminAuth,
     ) {}
 
     public function index(Request $request): Response
@@ -157,14 +159,17 @@ class SystemSettingsController extends Controller
         $actor = $request->user();
         abort_unless($actor->isSuperAdmin(), 403);
 
+        $authorizer = $this->superAdminAuth->authorize($actor, $request, 'github.webhook_secret_rotated');
+
         $secret = 'oa_ghwh_'.bin2hex(random_bytes(24));
         SystemSetting::setValue('github_webhook_secret', $secret, 'github', true, $actor->id);
 
         $this->audit->log('security', 'github.webhook_secret_rotated', 'Rotated GitHub webhook secret.', [
             'actor_id' => $actor->id,
+            'metadata' => ['authorized_by_id' => $authorizer->id],
         ], 'warning', 'success', $request);
 
-        return back()->with('success', 'GitHub webhook secret rotated. Update the secret in your GitHub repository webhook settings.');
+        return back()->with('success', 'GitHub webhook secret rotated safely (connected sites are unaffected). Update the secret in your GitHub repository webhook settings.');
     }
 
     public function pruneLogs(Request $request): RedirectResponse

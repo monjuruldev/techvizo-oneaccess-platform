@@ -26,9 +26,10 @@ class OneAccess_REST {
         $routes   = array(
             'verify'     => array( 'method' => array( $this, 'handle_verify' ), 'allow_http' => false ),
             'health'     => array( 'method' => array( $this, 'handle_health' ), 'allow_http' => false ),
-            'revoke'     => array( 'method' => array( $this, 'handle_revoke' ), 'allow_http' => true ),
-            'restore'    => array( 'method' => array( $this, 'handle_restore' ), 'allow_http' => false ),
-            'disconnect' => array( 'method' => array( $this, 'handle_disconnect' ), 'allow_http' => true ),
+            'revoke'        => array( 'method' => array( $this, 'handle_revoke' ), 'allow_http' => true ),
+            'restore'       => array( 'method' => array( $this, 'handle_restore' ), 'allow_http' => false ),
+            'rotate-secret' => array( 'method' => array( $this, 'handle_rotate_secret' ), 'allow_http' => true ),
+            'disconnect'    => array( 'method' => array( $this, 'handle_disconnect' ), 'allow_http' => true ),
         );
 
         if ( ! isset( $routes[ $endpoint ] ) ) {
@@ -118,6 +119,18 @@ class OneAccess_REST {
                 'callback'            => array( $this, 'handle_restore' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
                     return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/restore' );
+                },
+            )
+        );
+
+        register_rest_route(
+            $namespace,
+            '/rotate-secret',
+            array(
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => array( $this, 'handle_rotate_secret' ),
+                'permission_callback' => function ( WP_REST_Request $req ) {
+                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/rotate-secret', true );
                 },
             )
         );
@@ -263,6 +276,42 @@ class OneAccess_REST {
         );
 
         return new WP_REST_Response( array( 'status' => 'restored', 'affected' => count( $users ) ), 200 );
+    }
+
+    /**
+     * Rotate the site encryption secret in-place when requested by an authorized Super Administrator,
+     * keeping the site seamlessly connected without unlocking or re-pairing.
+     */
+    public function handle_rotate_secret( WP_REST_Request $request ) {
+        $params     = $request->get_json_params();
+        $new_secret = is_array( $params ) && isset( $params['new_secret'] ) ? trim( (string) $params['new_secret'] ) : '';
+
+        if ( strlen( $new_secret ) < 32 ) {
+            return new WP_REST_Response( array( 'message' => 'Invalid replacement site secret.' ), 422 );
+        }
+
+        $settings                      = OneAccess_Storage::get_settings();
+        $settings['connected']         = true;
+        $settings['last_heartbeat_at'] = gmdate( 'c' );
+        $settings['last_error']        = '';
+        $settings['last_error_at']     = '';
+        OneAccess_Storage::set_site_secret( $settings, $new_secret );
+        OneAccess_Storage::save_settings( $settings );
+
+        OneAccess_Storage::log_event(
+            'site.secret_rotated',
+            'success',
+            'Rotated site encryption secret seamlessly with OneAccess without disconnecting.'
+        );
+
+        return new WP_REST_Response(
+            array(
+                'status'         => 'rotated',
+                'connected'      => true,
+                'plugin_version' => ONEACCESS_CONNECT_VERSION,
+            ),
+            200
+        );
     }
 
     /**

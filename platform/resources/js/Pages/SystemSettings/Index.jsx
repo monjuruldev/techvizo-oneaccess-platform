@@ -3,10 +3,12 @@ import { Head, router, useForm } from '@inertiajs/react';
 import { AlertTriangle, Check, Copy, Database, DownloadCloud, GitBranch, RefreshCw, Server, Shield, Trash2, Unlock } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
+import RotateSecretModal from '@/Components/RotateSecretModal';
 import StatusBadge from '@/Components/StatusBadge';
 
 export default function SystemSettingsIndex({ settings, github, githubStatus, diagnostics }) {
     const [showConfirmUpdate, setShowConfirmUpdate] = useState(false);
+    const [showRotateWebhook, setShowRotateWebhook] = useState(false);
     const [copiedField, setCopiedField] = useState(null);
 
     const form = useForm({
@@ -262,7 +264,7 @@ export default function SystemSettingsIndex({ settings, github, githubStatus, di
                                 <span className="font-bold text-slate-800">GitHub Webhook Setup (Optional Auto-Deploy)</span>
                                 <button
                                     type="button"
-                                    onClick={() => router.post('/settings/github/rotate-webhook')}
+                                    onClick={() => setShowRotateWebhook(true)}
                                     className="font-semibold text-sky-700 hover:underline"
                                 >
                                     Rotate Secret
@@ -464,6 +466,15 @@ export default function SystemSettingsIndex({ settings, github, githubStatus, di
                     </button>
                 </div>
             </ModalDialog>
+            <RotateSecretModal
+                open={showRotateWebhook}
+                onClose={() => setShowRotateWebhook(false)}
+                postUrl="/settings/github/rotate-webhook"
+                title="Rotate GitHub Webhook Secret?"
+                description="Generates a new HMAC webhook secret for GitHub push auto-deployments. Update the secret inside your GitHub repository webhook settings afterwards."
+                safeNote="Connected WordPress websites will remain connected without interruption."
+                submitLabel="Rotate Webhook Secret"
+            />
         </AppLayout>
     );
 }
