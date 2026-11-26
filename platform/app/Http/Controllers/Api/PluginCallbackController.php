@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\Website;
 use App\Services\AuditLogger;
 use App\Services\SigningService;
+use App\Services\SuperAdminAuthorizer;
 use App\Services\WordPressConnectorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,7 @@ class PluginCallbackController extends Controller
         private readonly SigningService $signer,
         private readonly AuditLogger $audit,
         private readonly WordPressConnectorService $connector,
+        private readonly SuperAdminAuthorizer $superAdminAuth,
     ) {}
 
     /**
@@ -352,6 +354,65 @@ class PluginCallbackController extends Controller
     }
 
     /**
+     * Authorize disconnecting a website directly from the WordPress plugin when a valid
+     * OneAccess Super Administrator password is provided.
+     */
+    public function remoteDisconnect(Request $request): JsonResponse
+    {
+        $website = $this->resolveWebsiteOrUnlock($request, '/api/v1/plugin/remote-disconnect');
+        if ($website instanceof JsonResponse) {
+            return $website;
+        }
+
+        $validated = $request->validate([
+            'super_admin_password' => ['required', 'string', 'max:190'],
+            'super_admin_email' => ['nullable', 'email', 'max:190'],
+            'wp_user_login' => ['nullable', 'string', 'max:80'],
+            'wp_user_email' => ['nullable', 'email', 'max:190'],
+        ]);
+
+        $auth = $this->superAdminAuth->authorizeFromPlugin(
+            $website,
+            $request,
+            (string) $validated['super_admin_password'],
+            $validated['super_admin_email'] ?? null
+        );
+
+        if (! $auth['ok']) {
+            return response()->json(['message' => $auth['message']], $auth['status']);
+        }
+
+        /** @var User $authorizer */
+        $authorizer = $auth['user'];
+
+        LoginToken::query()
+            ->where('website_id', $website->id)
+            ->where('status', LoginToken::STATUS_ISSUED)
+            ->update([
+                'status' => LoginToken::STATUS_REVOKED,
+                'revoked_at' => now(),
+            ]);
+
+        $website->forceFill([
+            'connection_status' => Website::STATUS_DISCONNECTED,
+            'last_error' => null,
+        ])->save();
+
+        $this->audit->log('website', 'website.disconnected_from_wp', "Disconnected website {$website->name} directly from WordPress plugin (authorized by {$authorizer->email}).", [
+            'actor_id' => $authorizer->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => [
+                'authorized_by_id' => $authorizer->id,
+                'wp_user_login' => $validated['wp_user_login'] ?? null,
+                'wp_user_email' => $validated['wp_user_email'] ?? null,
+            ],
+        ], 'warning', 'success', $request);
+
+        return $this->signedUnlockResponseFor($website->site_key, $website->site_secret, 200);
+    }
+
+    /**
      * Signed heartbeat from WordPress connector plugin.
      */
     public function heartbeat(Request $request): JsonResponse
@@ -601,7 +662,7 @@ class PluginCallbackController extends Controller
     /**
      * Return a cryptographically signed unlock instruction when WordPress polls a disconnected or deleted site.
      */
-    private function signedUnlockResponseFor(string $siteKey, string $siteSecret): JsonResponse
+    private function signedUnlockResponseFor(string $siteKey, string $siteSecret, int $statusCode = 410): JsonResponse
     {
         $ts = (string) time();
         $sig = hash_hmac('sha256', "unlock\n{$siteKey}\n{$ts}", $siteSecret);
@@ -612,6 +673,6 @@ class PluginCallbackController extends Controller
             'message' => 'This website was disconnected or removed by an Administrator on OneAccess.',
             'ts' => $ts,
             'unlock_sig' => $sig,
-        ], 410);
+        ], $statusCode);
     }
 }

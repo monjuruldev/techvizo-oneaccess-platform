@@ -19,6 +19,7 @@ class OneAccess_Admin {
         // Admin form handlers
         add_action( 'admin_post_oneaccess_auto_connect', array( $this, 'handle_auto_connect' ) );
         add_action( 'admin_post_oneaccess_test_connection', array( $this, 'handle_test_connection' ) );
+        add_action( 'admin_post_oneaccess_disconnect_site', array( $this, 'handle_disconnect_site' ) );
         add_action( 'admin_post_oneaccess_check_updates', array( $this, 'handle_check_updates' ) );
         add_action( 'admin_post_oneaccess_export_logs', array( $this, 'handle_export_logs' ) );
         add_action( 'admin_post_oneaccess_dismiss_error', array( $this, 'handle_dismiss_error' ) );
@@ -274,6 +275,20 @@ class OneAccess_Admin {
         }
 
         $this->redirect_notice( $result['ok'] ? 'success' : 'error', $msg, 'connection' );
+    }
+
+    public function handle_disconnect_site() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_die( 'Insufficient permissions.' );
+        }
+        check_admin_referer( 'oneaccess_disconnect_site_action', 'oneaccess_disconnect_site_nonce' );
+
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        $password = isset( $_POST['oa_super_admin_password'] ) ? wp_unslash( $_POST['oa_super_admin_password'] ) : '';
+        $email    = isset( $_POST['oa_super_admin_email'] ) ? sanitize_email( wp_unslash( $_POST['oa_super_admin_email'] ) ) : '';
+
+        $result = OneAccess_Updater::request_remote_disconnect( $password, $email );
+        $this->redirect_notice( $result['ok'] ? 'success' : 'error', $result['message'], 'connection' );
     }
 
     public function handle_check_updates() {
@@ -1027,11 +1042,23 @@ class OneAccess_Admin {
                 <p>Link this WordPress site to Techvizo/RMB OneAccess with a single encrypted API key.</p>
             </div>
             <?php if ( $has_secret ) : ?>
-                <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-                    <input type="hidden" name="action" value="oneaccess_test_connection">
-                    <?php wp_nonce_field( 'oneaccess_test_conn_action', 'oneaccess_test_conn_nonce' ); ?>
-                    <button type="submit" class="oa-btn oa-btn-primary">Sync Inventory, Logs &amp; Check Lock Status</button>
-                </form>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                    <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
+                        <input type="hidden" name="action" value="oneaccess_test_connection">
+                        <?php wp_nonce_field( 'oneaccess_test_conn_action', 'oneaccess_test_conn_nonce' ); ?>
+                        <button type="submit" class="oa-btn oa-btn-primary">Sync Inventory, Logs &amp; Check Lock Status</button>
+                    </form>
+                    <?php if ( $is_connected ) : ?>
+                        <button
+                            type="button"
+                            id="oa-open-disconnect-btn"
+                            class="oa-btn oa-btn-secondary"
+                            style="border-color:#fca5a5;color:#991b1b;background:#fef2f2;"
+                        >
+                            Disconnect Website
+                        </button>
+                    <?php endif; ?>
+                </div>
             <?php endif; ?>
         </div>
 
@@ -1080,9 +1107,87 @@ class OneAccess_Admin {
         <?php else : ?>
             <div class="oa-alert oa-alert-success" style="margin-bottom:18px;">
                 <span>
-                    <strong>Protected Connection Active:</strong> Managed by <strong><?php echo esc_html( $settings['platform_name'] ); ?></strong>. Plugin deactivation and removal are locked inside WordPress until an Administrator disconnects this site from OneAccess.
+                    <strong>Protected Connection Active:</strong> Managed by <strong><?php echo esc_html( $settings['platform_name'] ); ?></strong>. Plugin deactivation and removal remain locked inside WordPress until authorized with a OneAccess Super Administrator password.
                 </span>
             </div>
+
+            <dialog id="oa-disconnect-modal" style="border:1px solid #e4e4e7;border-radius:16px;padding:0;max-width:440px;width:calc(100% - 32px);box-shadow:0 20px 50px rgba(9,9,11,0.18);">
+                <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
+                    <input type="hidden" name="action" value="oneaccess_disconnect_site">
+                    <?php wp_nonce_field( 'oneaccess_disconnect_site_action', 'oneaccess_disconnect_site_nonce' ); ?>
+                    <div style="padding:18px 20px;border-bottom:1px solid #f4f4f5;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                        <div>
+                            <h3 style="margin:0;font-size:15px;font-weight:700;color:#09090b;">Disconnect Website from OneAccess?</h3>
+                            <div style="font-size:12px;color:#71717a;margin-top:2px;">Super Administrator authorization required</div>
+                        </div>
+                        <button type="button" id="oa-disc-close" class="oa-btn oa-btn-secondary oa-btn-sm">Cancel</button>
+                    </div>
+                    <div style="padding:18px 20px;display:flex;flex-direction:column;gap:12px;">
+                        <p style="margin:0;font-size:12.5px;color:#3f3f46;line-height:1.5;">
+                            Enter your <strong>OneAccess Super Administrator password</strong> to disconnect this website on both OneAccess and WordPress and unlock plugin deactivation.
+                        </p>
+                        <div>
+                            <label for="oa_disc_email" style="display:block;font-size:12px;font-weight:600;color:#18181b;margin-bottom:5px;">
+                                Super Admin Email <span style="font-weight:400;color:#71717a;">(optional if single Super Admin)</span>
+                            </label>
+                            <input
+                                id="oa_disc_email"
+                                name="oa_super_admin_email"
+                                type="email"
+                                autocomplete="username"
+                                placeholder="superadmin@company.com"
+                                class="oa-input"
+                                style="width:100%;"
+                            >
+                        </div>
+                        <div>
+                            <label for="oa_disc_pass" style="display:block;font-size:12px;font-weight:600;color:#18181b;margin-bottom:5px;">
+                                OneAccess Super Admin Password <span style="color:#dc2626;">*</span>
+                            </label>
+                            <input
+                                id="oa_disc_pass"
+                                name="oa_super_admin_password"
+                                type="password"
+                                required
+                                autocomplete="current-password"
+                                placeholder="Enter OneAccess Super Admin password"
+                                class="oa-input"
+                                style="width:100%;"
+                            >
+                        </div>
+                        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #f4f4f5;">
+                            <button type="button" id="oa-disc-cancel" class="oa-btn oa-btn-secondary">Cancel</button>
+                            <button type="submit" class="oa-btn" style="background:#dc2626;color:#ffffff;">Authorize &amp; Disconnect</button>
+                        </div>
+                    </div>
+                </form>
+            </dialog>
+            <script>
+            (function() {
+                var openBtn = document.getElementById('oa-open-disconnect-btn');
+                var dialog = document.getElementById('oa-disconnect-modal');
+                var closeBtn = document.getElementById('oa-disc-close');
+                var cancelBtn = document.getElementById('oa-disc-cancel');
+                var passInput = document.getElementById('oa_disc_pass');
+                if (!openBtn || !dialog) return;
+
+                function closeModal() {
+                    if (passInput) passInput.value = '';
+                    if (typeof dialog.close === 'function') dialog.close();
+                    else dialog.removeAttribute('open');
+                }
+                openBtn.addEventListener('click', function() {
+                    if (typeof dialog.showModal === 'function') dialog.showModal();
+                    else dialog.setAttribute('open', 'open');
+                    if (passInput) setTimeout(function() { passInput.focus(); }, 20);
+                });
+                if (closeBtn) closeBtn.addEventListener('click', closeModal);
+                if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+                dialog.addEventListener('click', function(e) {
+                    if (e.target === dialog) closeModal();
+                });
+            })();
+            </script>
         <?php endif; ?>
 
         <div class="oa-card">

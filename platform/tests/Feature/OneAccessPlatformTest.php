@@ -1061,4 +1061,57 @@ class OneAccessPlatformTest extends TestCase
         $this->assertContains(['POST', 'http://redirect-site.example.com/wp-admin/admin-ajax.php?action=oneaccess_api&endpoint=disconnect'], $visited);
         $this->assertSame(Website::STATUS_DISCONNECTED, $site->fresh()->connection_status);
     }
+
+    public function test_wp_plugin_remote_disconnect_requires_super_admin_password_and_returns_signed_unlock(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['password' => 'OwnerPass!2026']);
+        $regularAdmin = $this->createUser(User::ROLE_ADMIN, ['password' => 'AdminPass!2026']);
+        $site = $this->createWebsite();
+        $signer = app(SigningService::class);
+        $path = '/api/v1/plugin/remote-disconnect';
+
+        $callEndpoint = function (array $payload) use ($signer, $site, $path) {
+            $raw = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            $headers = $signer->buildRequestHeaders($site->site_key, $site->site_secret, 'POST', $path, $raw);
+
+            return $this->call('POST', $path, [], [], [], array_merge([
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT' => 'application/json',
+            ], collect($headers)->mapWithKeys(fn ($v, $k) => ['HTTP_'.strtoupper(str_replace('-', '_', $k)) => $v])->all()), $raw);
+        };
+
+        // 1. Regular admin or wrong password is rejected (403) and keeps website connected
+        $callEndpoint([
+            'site_key' => $site->site_key,
+            'super_admin_password' => 'AdminPass!2026',
+            'wp_user_email' => 'wpadmin@client.test',
+        ])->assertStatus(403);
+
+        $this->assertSame(Website::STATUS_CONNECTED, $site->fresh()->connection_status);
+
+        // 2. Valid Super Admin password disconnects in OneAccess and returns signed unlock instruction
+        $okResp = $callEndpoint([
+            'site_key' => $site->site_key,
+            'super_admin_password' => 'OwnerPass!2026',
+            'super_admin_email' => $superAdmin->email,
+            'wp_user_login' => 'wp_owner',
+            'wp_user_email' => 'wpadmin@client.test',
+        ]);
+
+        $okResp->assertStatus(200)
+            ->assertJson([
+                'status' => 'disconnected',
+                'action' => 'unlock',
+            ]);
+
+        $ts = (string) $okResp->json('ts');
+        $sig = (string) $okResp->json('unlock_sig');
+        $this->assertTrue(hash_equals(hash_hmac('sha256', "unlock\n{$site->site_key}\n{$ts}", $site->site_secret), $sig));
+        $this->assertSame(Website::STATUS_DISCONNECTED, $site->fresh()->connection_status);
+        $this->assertDatabaseHas('activity_logs', [
+            'website_id' => $site->id,
+            'event' => 'website.disconnected_from_wp',
+            'status' => 'success',
+        ]);
+    }
 }

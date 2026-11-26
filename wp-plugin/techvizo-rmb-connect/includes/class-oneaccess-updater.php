@@ -436,6 +436,90 @@ class OneAccess_Updater {
     }
 
     /**
+     * Request signed remote disconnect & unlock directly from OneAccess by verifying a
+     * OneAccess Super Administrator password.
+     *
+     * @return array{ok: bool, message: string}
+     */
+    public static function request_remote_disconnect( $password, $email = '' ) {
+        $settings = OneAccess_Storage::get_settings();
+        $secret   = OneAccess_Storage::get_site_secret();
+
+        if ( empty( $settings['connected'] ) || empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || empty( $secret ) ) {
+            return array(
+                'ok'      => false,
+                'message' => 'This WordPress site is not actively connected to OneAccess.',
+            );
+        }
+
+        if ( trim( (string) $password ) === '' ) {
+            return array(
+                'ok'      => false,
+                'message' => 'OneAccess Super Administrator password is required to disconnect.',
+            );
+        }
+
+        $wp_user  = wp_get_current_user();
+        $path     = '/api/v1/plugin/remote-disconnect';
+        $endpoint = rtrim( $settings['platform_url'], '/' ) . $path;
+        $raw_body = wp_json_encode(
+            array(
+                'site_key'             => $settings['site_key'],
+                'super_admin_password' => (string) $password,
+                'super_admin_email'    => sanitize_email( (string) $email ),
+                'wp_user_login'        => $wp_user ? (string) $wp_user->user_login : '',
+                'wp_user_email'        => $wp_user ? (string) $wp_user->user_email : '',
+            )
+        );
+        $headers  = OneAccess_Crypto::build_request_headers(
+            $settings['site_key'],
+            $secret,
+            'POST',
+            $path,
+            $raw_body
+        );
+
+        $response = wp_remote_post(
+            $endpoint,
+            array(
+                'timeout'   => 12,
+                'sslverify' => self::platform_sslverify( $settings ),
+                'headers'   => $headers,
+                'body'      => $raw_body,
+            )
+        );
+
+        if ( is_wp_error( $response ) ) {
+            $err = 'Could not reach OneAccess to authorize disconnect: ' . $response->get_error_message();
+            OneAccess_Storage::set_last_error( $err );
+            OneAccess_Storage::log_event( 'site.disconnect_failed', 'failure', $err );
+            return array(
+                'ok'      => false,
+                'message' => $err,
+            );
+        }
+
+        $code = wp_remote_retrieve_response_code( $response );
+        $body = json_decode( wp_remote_retrieve_body( $response ), true );
+
+        if ( self::handle_remote_unlock_response( $settings, $secret, $body ) ) {
+            return array(
+                'ok'      => true,
+                'message' => 'Authorized! Website disconnected in OneAccess and unlocked in WordPress.',
+            );
+        }
+
+        $err = is_array( $body ) && ! empty( $body['message'] ) ? $body['message'] : 'Disconnect rejected (HTTP ' . $code . ').';
+        OneAccess_Storage::set_last_error( $err );
+        OneAccess_Storage::log_event( 'site.disconnect_rejected', 'failure', $err );
+
+        return array(
+            'ok'      => false,
+            'message' => $err,
+        );
+    }
+
+    /**
      * Lightweight live status check against OneAccess so removed or disconnected sites unlock immediately
      * when opening WP Admin -> Plugins or Settings -> OneAccess Connect.
      *
