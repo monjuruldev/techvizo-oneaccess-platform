@@ -28,95 +28,121 @@ dialog[open] {
 }
 
 /* Premium non-native form controls & branded select styling (modern-web-guidance: forms, branded-select-styling) */
-input:not([type='checkbox']):not([type='radio']):not([type='file']),
-select,
-textarea {
-    font: inherit;
-    font-size: max(0.875rem, 1em);
-    appearance: none;
-    -webkit-appearance: none;
-    background-color: #ffffff;
-    border-color: #e4e4e7;
-    border-radius: 0.75rem;
-    box-shadow: 0 1px 2px rgba(9, 9, 11, 0.03);
-    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
-}
-
-input:not([type='checkbox']):not([type='radio']):not([type='file']):hover,
-select:hover,
-textarea:hover {
-    border-color: #a1a1aa;
-}
-
-input:not([type='checkbox']):not([type='radio']):not([type='file']):focus,
-select:focus,
-textarea:focus {
-    outline: none;
-    border-color: #09090b;
-    box-shadow: 0 0 0 3px rgba(9, 9, 11, 0.08);
-}
-
-input:user-invalid,
-select:user-invalid,
-textarea:user-invalid {
-    border-color: #dc2626;
-}
-
-/* Custom minimalist chevron for <select> across all browsers */
-select {
-    cursor: pointer;
-    padding-inline-end: 2.25rem;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 0.7rem center;
-    background-size: 1rem 1rem;
-}
-
-/* Progressive enhancement: customizable <select> top-layer picker (modern-web-guidance: branded-select-styling) */
-@supports (appearance: base-select) {
+@layer base {
+    input:not([type='checkbox']):not([type='radio']):not([type='file']),
     select,
-    select::picker(select) {
-        appearance: base-select;
-    }
-
-    select {
-        background-image: none;
-        padding-inline-end: 0.75rem;
-        align-items: center;
-    }
-
-    select::picker-icon {
-        color: #71717a;
-        margin-inline-start: auto;
-        transition: transform 150ms ease;
-    }
-
-    select:open::picker-icon {
-        transform: rotate(180deg);
-    }
-
-    select::picker(select) {
-        border: 1px solid #e4e4e7;
-        border-radius: 0.75rem;
-        padding: 0.3rem;
+    textarea {
+        font: inherit;
+        font-size: 0.8125rem;
+        line-height: 1.35;
+        appearance: none;
+        -webkit-appearance: none;
         background-color: #ffffff;
-        box-shadow: 0 12px 28px rgba(9, 9, 11, 0.12);
-        margin-block-start: 0.25rem;
+        border-color: #e4e4e7;
+        border-radius: 0.75rem;
+        box-shadow: 0 1px 2px rgba(9, 9, 11, 0.03);
+        transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
     }
 
-    select option {
-        padding: 0.45rem 0.65rem;
-        border-radius: 0.5rem;
-        font-size: 0.875rem;
-        color: #18181b;
+    @media (pointer: coarse) {
+        input:not([type='checkbox']):not([type='radio']):not([type='file']),
+        select,
+        textarea {
+            font-size: max(1rem, 1em);
+        }
     }
 
-    select option:hover {
-        background-color: #f4f4f5;
+    input:not([type='checkbox']):not([type='radio']):not([type='file']):hover,
+    select:hover,
+    textarea:hover {
+        border-color: #a1a1aa;
     }
 
-    select option::checkmark {
-        color: #0284c7;
+    input:not([type='checkbox']):not([type='radio']):not([type='file']):focus,
+    select:focus,
+    textarea:focus {
+        outline: none;
+        border-color: #09090b;
+        box-shadow: 0 0 0 3px rgba(9, 9, 11, 0.08);
+    }
+
+    input:user-invalid,
+    select:user-invalid,
+    textarea:user-invalid {
+        border-color: #dc2626;
+    }
+
+    /* Single-line minimalist <select> with custom chevron across all browsers */
+    select {
+        cursor: pointer;
+        min-inline-size: 0;
+        max-inline-size: 100%;
+        padding-inline-end: 2.25rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 0.7rem center;
+        background-size: 1rem 1rem;
+    }
+
+    /* Progressive enhancement: customizable <select> top-layer picker (modern-web-guidance: branded-select-styling) */
+    @supports (appearance: base-select) {
+        select,
+        select::picker(select) {
+            appearance: base-select;
+        }
+
+        select {
+            background-image: none;
+            padding-inline-end: 0.75rem;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.45rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        select::picker-icon {
+            color: #71717a;
+            margin-inline-start: auto;
+            flex-shrink: 0;
+            transition: transform 150ms ease;
+        }
+
+        select:open::picker-icon {
+            transform: rotate(180deg);
+        }
+
+        select::picker(select) {
+            border: 1px solid #e4e4e7;
+            border-radius: 0.75rem;
+            padding: 0.3rem;
+            background-color: #ffffff;
+            box-shadow: 0 12px 28px rgba(9, 9, 11, 0.12);
+            margin-block-start: 0.25rem;
+        }
+
+        select option {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            padding: 0.4rem 0.6rem;
+            border-radius: 0.5rem;
+            font-size: 0.8125rem;
+            line-height: 1.35;
+            color: #18181b;
+        }
+
+        select option:hover {
+            background-color: #f4f4f5;
+        }
+
+        select option::checkmark {
+            color: #0284c7;
+        }
     }
 }
 

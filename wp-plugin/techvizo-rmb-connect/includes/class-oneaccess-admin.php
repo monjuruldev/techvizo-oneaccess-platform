@@ -24,9 +24,10 @@ class OneAccess_Admin {
         add_action( 'admin_post_oneaccess_export_logs', array( $this, 'handle_export_logs' ) );
         add_action( 'admin_post_oneaccess_dismiss_error', array( $this, 'handle_dismiss_error' ) );
 
-        // AJAX live filtering & pagination endpoints
+        // AJAX live filtering, pagination, and inline disconnect handlers
         add_action( 'wp_ajax_oneaccess_filter_logs', array( $this, 'ajax_filter_logs' ) );
         add_action( 'wp_ajax_oneaccess_filter_users', array( $this, 'ajax_filter_users' ) );
+        add_action( 'wp_ajax_oneaccess_disconnect_site', array( $this, 'ajax_disconnect_site' ) );
     }
 
     /**
@@ -292,6 +293,40 @@ class OneAccess_Admin {
 
         $result = OneAccess_Updater::request_remote_disconnect( $password );
         $this->redirect_notice( $result['ok'] ? 'success' : 'error', $result['message'], 'connection' );
+    }
+
+    /**
+     * AJAX disconnect handler so password errors show cleanly inside the popup without reloading the page.
+     */
+    public function ajax_disconnect_site() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => 'Insufficient permissions.' ), 403 );
+        }
+        check_ajax_referer( 'oneaccess_disconnect_site_action', 'nonce' );
+
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        $password = isset( $_POST['oa_disconnect_password'] ) ? (string) wp_unslash( $_POST['oa_disconnect_password'] ) : '';
+        $result   = OneAccess_Updater::request_remote_disconnect( $password );
+
+        if ( ! empty( $result['ok'] ) ) {
+            $redirect_url = add_query_arg(
+                array(
+                    'page'           => 'techvizo-oneaccess-connect',
+                    'tab'            => 'connection',
+                    'oa_notice_type' => 'success',
+                    'oa_notice_msg'  => rawurlencode( $result['message'] ),
+                ),
+                admin_url( 'options-general.php' )
+            );
+            wp_send_json_success(
+                array(
+                    'message'      => $result['message'],
+                    'redirect_url' => $redirect_url,
+                )
+            );
+        }
+
+        wp_send_json_error( array( 'message' => $result['message'] ), 403 );
     }
 
     public function handle_check_updates() {
@@ -702,12 +737,13 @@ class OneAccess_Admin {
                 border-radius: 11px !important;
                 background-color: #ffffff !important;
                 color: #09090b !important;
-                font-size: 13px !important;
+                font-size: 12.5px !important;
                 font-weight: 450 !important;
-                line-height: 1.4 !important;
+                line-height: 1.35 !important;
                 box-shadow: 0 1px 2px rgba(9, 9, 11, 0.03) !important;
                 transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease !important;
                 max-width: 100% !important;
+                min-width: 0 !important;
             }
             #oa-connect-app input.oa-input-has-icon { padding-inline-start: 36px !important; }
             #oa-connect-app input.oa-input::placeholder { color: #a1a1aa !important; }
@@ -722,6 +758,9 @@ class OneAccess_Admin {
             #oa-connect-app select.oa-select {
                 padding-inline-end: 34px !important;
                 cursor: pointer;
+                white-space: nowrap !important;
+                overflow: hidden !important;
+                text-overflow: ellipsis !important;
                 background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
                 background-repeat: no-repeat !important;
                 background-position: right 10px center !important;
@@ -736,10 +775,16 @@ class OneAccess_Admin {
                     background-image: none !important;
                     padding-inline-end: 12px !important;
                     align-items: center;
+                    justify-content: space-between;
+                    gap: 6px;
+                    white-space: nowrap !important;
+                    overflow: hidden !important;
+                    text-overflow: ellipsis !important;
                 }
                 #oa-connect-app select.oa-select::picker-icon {
                     color: #71717a;
                     margin-inline-start: auto;
+                    flex-shrink: 0;
                     transition: transform 0.15s ease;
                 }
                 #oa-connect-app select.oa-select:open::picker-icon { transform: rotate(180deg); }
@@ -752,9 +797,13 @@ class OneAccess_Admin {
                     margin-block-start: 4px;
                 }
                 #oa-connect-app select.oa-select option {
-                    padding: 7px 10px;
+                    white-space: nowrap !important;
+                    overflow: hidden !important;
+                    text-overflow: ellipsis !important;
+                    padding: 6px 10px;
                     border-radius: 8px;
-                    font-size: 13px;
+                    font-size: 12.5px;
+                    line-height: 1.35;
                     color: #18181b;
                 }
                 #oa-connect-app select.oa-select option:hover { background: #f4f4f5; }
@@ -1115,7 +1164,7 @@ class OneAccess_Admin {
             </div>
 
             <dialog id="oa-disconnect-modal" style="border:1px solid #e4e4e7;border-radius:16px;padding:0;max-width:420px;width:calc(100% - 32px);box-shadow:0 20px 50px rgba(9,9,11,0.18);">
-                <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
+                <form id="oa-disconnect-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
                     <input type="hidden" name="action" value="oneaccess_disconnect_site">
                     <?php wp_nonce_field( 'oneaccess_disconnect_site_action', 'oneaccess_disconnect_site_nonce' ); ?>
                     <div style="padding:18px 20px;border-bottom:1px solid #f4f4f5;display:flex;align-items:center;justify-content:space-between;gap:12px;">
@@ -1129,6 +1178,7 @@ class OneAccess_Admin {
                         <p style="margin:0;font-size:12.5px;color:#3f3f46;line-height:1.5;">
                             Enter your <strong>WordPress Admin password</strong> OR the <strong>OneAccess password</strong> of a Super Admin, Admin, or employee assigned to this website/project.
                         </p>
+                        <div id="oa-disc-error" role="alert" style="display:none;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45;"></div>
                         <div>
                             <label for="oa_disc_pass" style="display:block;font-size:12px;font-weight:600;color:#18181b;margin-bottom:5px;">
                                 Password <span style="color:#dc2626;">*</span>
@@ -1146,7 +1196,7 @@ class OneAccess_Admin {
                         </div>
                         <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid #f4f4f5;">
                             <button type="button" id="oa-disc-cancel" class="oa-btn oa-btn-secondary">Cancel</button>
-                            <button type="submit" class="oa-btn" style="background:#dc2626;color:#ffffff;">Authorize &amp; Disconnect</button>
+                            <button type="submit" id="oa-disc-submit" class="oa-btn" style="background:#dc2626;color:#ffffff;">Authorize &amp; Disconnect</button>
                         </div>
                     </div>
                 </form>
@@ -1155,17 +1205,35 @@ class OneAccess_Admin {
             (function() {
                 var openBtn = document.getElementById('oa-open-disconnect-btn');
                 var dialog = document.getElementById('oa-disconnect-modal');
+                var form = document.getElementById('oa-disconnect-form');
                 var closeBtn = document.getElementById('oa-disc-close');
                 var cancelBtn = document.getElementById('oa-disc-cancel');
                 var passInput = document.getElementById('oa_disc_pass');
+                var errBox = document.getElementById('oa-disc-error');
+                var submitBtn = document.getElementById('oa-disc-submit');
+                var ajaxNonce = <?php echo wp_json_encode( wp_create_nonce( 'oneaccess_disconnect_site_action' ) ); ?>;
                 if (!openBtn || !dialog) return;
 
+                function clearError() {
+                    if (errBox) {
+                        errBox.style.display = 'none';
+                        errBox.textContent = '';
+                    }
+                }
+                function showError(msg) {
+                    if (errBox) {
+                        errBox.textContent = msg;
+                        errBox.style.display = 'block';
+                    }
+                }
                 function closeModal() {
+                    clearError();
                     if (passInput) passInput.value = '';
                     if (typeof dialog.close === 'function') dialog.close();
                     else dialog.removeAttribute('open');
                 }
                 openBtn.addEventListener('click', function() {
+                    clearError();
                     if (typeof dialog.showModal === 'function') dialog.showModal();
                     else dialog.setAttribute('open', 'open');
                     if (passInput) setTimeout(function() { passInput.focus(); }, 20);
@@ -1175,6 +1243,55 @@ class OneAccess_Admin {
                 dialog.addEventListener('click', function(e) {
                     if (e.target === dialog) closeModal();
                 });
+
+                if (form && typeof ajaxurl !== 'undefined') {
+                    form.addEventListener('submit', function(e) {
+                        e.preventDefault();
+                        clearError();
+                        var pwd = passInput ? passInput.value : '';
+                        if (!pwd.trim()) {
+                            showError('Please enter your WordPress Admin or OneAccess password.');
+                            if (passInput) passInput.focus();
+                            return;
+                        }
+                        if (submitBtn) {
+                            submitBtn.disabled = true;
+                            submitBtn.textContent = 'Authorizing...';
+                        }
+                        var fd = new FormData();
+                        fd.append('action', 'oneaccess_disconnect_site');
+                        fd.append('nonce', ajaxNonce);
+                        fd.append('oa_disconnect_password', pwd);
+
+                        fetch(ajaxurl, { method: 'POST', credentials: 'same-origin', body: fd })
+                            .then(function(r) {
+                                return r.json().catch(function() {
+                                    return { success: false, data: { message: 'Unexpected server response (HTTP ' + r.status + ').' } };
+                                });
+                            })
+                            .then(function(res) {
+                                if (res && res.success) {
+                                    window.location.href = (res.data && res.data.redirect_url) ? res.data.redirect_url : window.location.href;
+                                    return;
+                                }
+                                var errMsg = (res && res.data && res.data.message) ? res.data.message : 'Disconnect rejected. Verify your password.';
+                                showError(errMsg);
+                                if (passInput) {
+                                    passInput.value = '';
+                                    passInput.focus();
+                                }
+                            })
+                            .catch(function() {
+                                showError('Network request failed while disconnecting. Please try again.');
+                            })
+                            .finally(function() {
+                                if (submitBtn) {
+                                    submitBtn.disabled = false;
+                                    submitBtn.textContent = 'Authorize & Disconnect';
+                                }
+                            });
+                    });
+                }
             })();
             </script>
         <?php endif; ?>

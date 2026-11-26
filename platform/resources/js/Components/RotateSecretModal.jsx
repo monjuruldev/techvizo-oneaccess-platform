@@ -1,4 +1,4 @@
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useForm } from '@inertiajs/react';
 import { KeyRound, ShieldCheck } from 'lucide-react';
 import ModalDialog from '@/Components/ModalDialog';
@@ -13,6 +13,7 @@ export default function RotateSecretModal({
     submitLabel = 'Confirm & Rotate Secret',
 }) {
     const pwdId = useId();
+    const [flashError, setFlashError] = useState('');
 
     const { data, setData, post, processing, errors, reset, clearErrors } = useForm({
         super_admin_password: '',
@@ -21,6 +22,7 @@ export default function RotateSecretModal({
     const handleClose = () => {
         reset();
         clearErrors();
+        setFlashError('');
         onClose();
     };
 
@@ -28,14 +30,22 @@ export default function RotateSecretModal({
         if (!open) {
             reset();
             clearErrors();
+            setFlashError('');
         }
     }, [open]);
 
     const handleSubmit = (e) => {
         e.preventDefault();
+        setFlashError('');
         post(postUrl, {
             preserveScroll: true,
-            onSuccess: () => handleClose(),
+            onSuccess: (page) => {
+                if (page?.props?.flash?.error) {
+                    setFlashError(page.props.flash.error);
+                    return;
+                }
+                handleClose();
+            },
         });
     };
 
@@ -46,6 +56,12 @@ export default function RotateSecretModal({
                     <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
                         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
                         <span>{safeNote}</span>
+                    </div>
+                )}
+
+                {flashError && (
+                    <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+                        {flashError}
                     </div>
                 )}
 

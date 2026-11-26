@@ -192,10 +192,10 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
                                 {Object.entries(wpRoles).map(([val, label]) => <option key={val} value={val}>{label}</option>)}
                             </select>
                         </div>
-                        <div className="space-y-1.5">
+                        <div className="min-w-0 space-y-1.5">
                             <label htmlFor="pg-proj" className="block text-sm font-semibold text-slate-800">Assign All Websites in Project</label>
                             <select id="pg-proj" value={form.data.project_id} onChange={(e) => form.setData('project_id', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
-                                <option value="">None (pick individual sites below)</option>
+                                <option value="">None (select sites below)</option>
                                 {projects.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.client_name})</option>)}
                             </select>
                         </div>
