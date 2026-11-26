@@ -3,3 +3,4 @@ Thumbs.db
 *.log
 dist/oneaccess-laravel-cpanel-installable.zip
 dist/.stage-*
+dist/techvizo-rmb-connect/
