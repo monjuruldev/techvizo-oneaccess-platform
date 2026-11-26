@@ -409,7 +409,7 @@ export default function SystemSettingsIndex({ settings, github, githubStatus, di
                         type="button"
                         onClick={() => {
                             setShowConfirmUpdate(false);
-                            router.post('/settings/github/update');
+                            router.post('/settings/github/update', { force_unlock: true });
                         }}
                         className="min-h-[42px] rounded-xl bg-sky-600 px-4 text-sm font-semibold text-white hover:bg-sky-700"
                     >

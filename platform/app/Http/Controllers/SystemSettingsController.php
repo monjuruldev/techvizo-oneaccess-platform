@@ -130,7 +130,8 @@ class SystemSettingsController extends Controller
         $actor = $request->user();
         abort_unless($actor->isSuperAdmin(), 403);
 
-        $result = $this->githubUpdater->runUpdate($actor, 'manual_ui');
+        $forceUnlock = $request->boolean('force_unlock', false);
+        $result = $this->githubUpdater->runUpdate($actor, 'manual_ui', $forceUnlock);
 
         return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
     }

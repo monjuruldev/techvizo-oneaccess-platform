@@ -81,7 +81,17 @@ class GitHubPlatformUpdater
             'latest_remote_sha' => $latestRemote,
             'latest_remote_short_sha' => $latestRemote ? substr((string) $latestRemote, 0, 7) : null,
             'update_available' => $updateAvailable,
+            'zip_extension_loaded' => class_exists(ZipArchive::class),
+            'phar_extension_loaded' => class_exists(\PharData::class),
         ];
+    }
+
+    /**
+     * Force-release a stuck platform update lock (e.g. after a cPanel timeout or crash).
+     */
+    public function releaseStaleLock(): void
+    {
+        Cache::lock('oneaccess.platform_update')->forceRelease();
     }
 
     /**
@@ -167,12 +177,43 @@ class GitHubPlatformUpdater
      *
      * @return array{ok: bool, message: string, output: string}
      */
-    public function runUpdate(?User $actor = null, string $trigger = 'manual'): array
+    public function runUpdate(?User $actor = null, string $trigger = 'manual', bool $forceUnlock = false): array
     {
-        $lock = Cache::lock('oneaccess.platform_update', 300);
-        if (! $lock->get()) {
-            return ['ok' => false, 'message' => 'Another platform update is already in progress.', 'output' => ''];
+        @set_time_limit(300);
+        @ignore_user_abort(true);
+
+        if ($forceUnlock) {
+            $this->releaseStaleLock();
         }
+
+        $lock = Cache::lock('oneaccess.platform_update', 90);
+        if (! $lock->get()) {
+            return [
+                'ok' => false,
+                'message' => 'Another platform update is already in progress (or a previous update timed out). Wait 90 seconds or click "Reset Lock & Retry".',
+                'output' => '',
+            ];
+        }
+
+        $lockReleased = false;
+        register_shutdown_function(function () use ($lock, &$lockReleased): void {
+            if (! $lockReleased) {
+                $err = error_get_last();
+                if (is_array($err) && in_array($err['type'] ?? 0, [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+                    try {
+                        SystemSetting::setValue('github_last_update_status', 'failure', 'github', false);
+                        SystemSetting::setValue('github_last_update_output', 'PHP fatal error during update: '.($err['message'] ?? 'unknown').' in '.($err['file'] ?? '').':'.($err['line'] ?? 0), 'github', false);
+                    } catch (\Throwable) {
+                        // Best-effort diagnostics write
+                    }
+                }
+                try {
+                    $lock->forceRelease();
+                } catch (\Throwable) {
+                    // Best-effort release
+                }
+            }
+        });
 
         $logLines = [];
         try {
@@ -263,7 +304,12 @@ class GitHubPlatformUpdater
                 'output' => $output,
             ];
         } finally {
-            $lock->release();
+            $lockReleased = true;
+            try {
+                $lock->release();
+            } catch (\Throwable) {
+                $lock->forceRelease();
+            }
         }
     }
 
@@ -351,21 +397,47 @@ class GitHubPlatformUpdater
                 $headers['Authorization'] = 'Bearer '.$token;
             }
 
-            $response = Http::timeout(120)
-                ->withHeaders($headers)
-                ->sink($zipPath)
-                ->get("https://api.github.com/repos/{$repo}/zipball/{$branch}");
+            $hasZip = class_exists(ZipArchive::class);
+            $hasPhar = class_exists(\PharData::class);
 
-            if (! $response->successful() || ! is_file($zipPath)) {
-                return ['ok' => false, 'output' => '', 'error' => 'Failed to download GitHub archive (HTTP '.$response->status().').'];
+            if (! $hasZip && ! $hasPhar) {
+                return [
+                    'ok' => false,
+                    'output' => '',
+                    'error' => 'Neither PHP ZipArchive nor PharData extension is enabled on this server. Enable the "zip" extension in cPanel -> Select PHP Version -> Extensions.',
+                ];
             }
 
-            $zip = new ZipArchive();
-            if ($zip->open($zipPath) !== true) {
-                return ['ok' => false, 'output' => '', 'error' => 'Downloaded GitHub archive could not be opened.'];
+            if ($hasZip) {
+                $response = Http::timeout(120)
+                    ->withHeaders($headers)
+                    ->sink($zipPath)
+                    ->get("https://api.github.com/repos/{$repo}/zipball/{$branch}");
+
+                if (! $response->successful() || ! is_file($zipPath) || filesize($zipPath) === 0) {
+                    return ['ok' => false, 'output' => '', 'error' => 'Failed to download GitHub archive (HTTP '.$response->status().').'];
+                }
+
+                $zip = new ZipArchive();
+                if ($zip->open($zipPath) !== true) {
+                    return ['ok' => false, 'output' => '', 'error' => 'Downloaded GitHub archive could not be opened.'];
+                }
+                $zip->extractTo($extractDir);
+                $zip->close();
+            } else {
+                $tarGzPath = $tmpDir.'/release.tar.gz';
+                $response = Http::timeout(120)
+                    ->withHeaders($headers)
+                    ->sink($tarGzPath)
+                    ->get("https://api.github.com/repos/{$repo}/tarball/{$branch}");
+
+                if (! $response->successful() || ! is_file($tarGzPath) || filesize($tarGzPath) === 0) {
+                    return ['ok' => false, 'output' => '', 'error' => 'Failed to download GitHub tarball (HTTP '.$response->status().').'];
+                }
+
+                $phar = new \PharData($tarGzPath);
+                $phar->extractTo($extractDir, null, true);
             }
-            $zip->extractTo($extractDir);
-            $zip->close();
 
             $roots = File::directories($extractDir);
             if (empty($roots)) {
