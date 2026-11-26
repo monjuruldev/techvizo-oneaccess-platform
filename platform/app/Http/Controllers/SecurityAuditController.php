@@ -53,10 +53,11 @@ class SecurityAuditController extends Controller
             })
             ->with(['actor:id,name,email', 'targetUser:id,name,email', 'website:id,name,url'])
             ->latest('created_at')
-            ->limit(40)
-            ->get()
-            ->map(fn (ActivityLog $l) => [
+            ->paginate(15, ['*'], 'events_page')
+            ->withQueryString()
+            ->through(fn (ActivityLog $l) => [
                 'id' => $l->id,
+                'source' => $l->source ?? 'platform',
                 'category' => $l->category,
                 'event' => $l->event,
                 'severity' => $l->severity,
@@ -65,6 +66,7 @@ class SecurityAuditController extends Controller
                 'actor' => $l->actor?->only(['id', 'name', 'email']),
                 'target_user' => $l->targetUser?->only(['id', 'name', 'email']),
                 'website' => $l->website?->only(['id', 'name', 'url']),
+                'metadata' => $l->metadata,
                 'ip_address' => $l->ip_address,
                 'created_at' => $l->created_at?->toIso8601String(),
             ]);
@@ -73,9 +75,9 @@ class SecurityAuditController extends Controller
             ->with(['user:id,name,email,is_active', 'website:id,name,url,connection_status', 'triggeredBy:id,name'])
             ->orderByRaw("CASE WHEN status = 'failed' THEN 0 WHEN status = 'pending' THEN 1 ELSE 2 END")
             ->latest('updated_at')
-            ->limit(30)
-            ->get()
-            ->map(fn (RevocationTask $t) => [
+            ->paginate(10, ['*'], 'revocations_page')
+            ->withQueryString()
+            ->through(fn (RevocationTask $t) => [
                 'id' => $t->id,
                 'user' => $t->user?->only(['id', 'name', 'email', 'is_active']),
                 'website' => $t->website?->only(['id', 'name', 'url', 'connection_status']),
@@ -90,24 +92,25 @@ class SecurityAuditController extends Controller
                 'completed_at' => $t->completed_at?->toIso8601String(),
             ]);
 
-        $activeSessions = [];
+        $activeSessions = null;
         if (config('session.driver') === 'database') {
-            $sessionRows = DB::table(config('session.table', 'sessions'))
+            $sessionPage = DB::table(config('session.table', 'sessions'))
                 ->whereNotNull('user_id')
                 ->orderByDesc('last_activity')
-                ->limit(30)
-                ->get();
+                ->paginate(10, ['*'], 'sessions_page')
+                ->withQueryString();
 
             $usersById = User::query()
-                ->whereIn('id', $sessionRows->pluck('user_id')->unique())
+                ->whereIn('id', collect($sessionPage->items())->pluck('user_id')->unique())
                 ->get(['id', 'name', 'email', 'role'])
                 ->keyBy('id');
 
             $currentSessionId = $request->session()->getId();
 
-            foreach ($sessionRows as $row) {
+            $activeSessions = $sessionPage->through(function ($row) use ($usersById, $currentSessionId) {
                 $u = $usersById->get($row->user_id);
-                $activeSessions[] = [
+
+                return [
                     'id' => $row->id,
                     'is_current' => $row->id === $currentSessionId,
                     'user' => $u ? ['id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'role' => $u->role] : null,
@@ -115,7 +118,7 @@ class SecurityAuditController extends Controller
                     'user_agent' => mb_substr((string) $row->user_agent, 0, 120),
                     'last_activity' => date('c', (int) $row->last_activity),
                 ];
-            }
+            });
         }
 
         return Inertia::render('SecurityAudit/Index', [

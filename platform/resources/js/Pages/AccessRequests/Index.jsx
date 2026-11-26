@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Head, router, useForm } from '@inertiajs/react';
-import { CheckCircle2, Clock, Globe, KeyRound, Search, Send, ShieldCheck, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Globe, KeyRound, Loader2, Search, Send, ShieldCheck, XCircle } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
+import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function AccessRequestsIndex({
     canReview,
@@ -18,9 +20,12 @@ export default function AccessRequestsIndex({
     filters,
 }) {
     const [activeSection, setActiveSection] = useState(canReview ? 'review' : 'request');
-    const [queueSearch, setQueueSearch] = useState(filters.search || '');
-    const [queueStatus, setQueueStatus] = useState(filters.status || 'pending');
     const [catalogSearch, setCatalogSearch] = useState('');
+
+    const { values: qf, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/access-requests', {
+        status: filters.status || 'pending',
+        search: filters.search || '',
+    });
 
     // Modals
     const [requestSite, setRequestSite] = useState(null);
@@ -54,6 +59,9 @@ export default function AccessRequestsIndex({
                 String(w.project?.name || '').toLowerCase().includes(q)
         );
     }, [requestableWebsites, catalogSearch]);
+
+    const catalogPage = useClientPagination(filteredCatalog, 9);
+    const myRequestRows = myRequests?.data || [];
 
     const openRequestModal = (site) => {
         requestForm.clearErrors();
@@ -119,7 +127,7 @@ export default function AccessRequestsIndex({
 
     const filterQueue = (e) => {
         e.preventDefault();
-        router.get('/access-requests', { status: queueStatus, search: queueSearch }, { preserveState: true, replace: true });
+        dispatch(qf);
     };
 
     return (
@@ -181,13 +189,17 @@ export default function AccessRequestsIndex({
                                     Search Employee, Website, or Reason
                                 </label>
                                 <div className="relative">
-                                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                                    {isFiltering ? (
+                                        <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
+                                    ) : (
+                                        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                                    )}
                                     <input
                                         id="ar-search"
                                         type="search"
-                                        value={queueSearch}
-                                        onChange={(e) => setQueueSearch(e.target.value)}
-                                        placeholder="Filter access requests…"
+                                        value={qf.search}
+                                        onChange={(e) => updateDebounced({ search: e.target.value })}
+                                        placeholder="Live filter access requests…"
                                         className="min-h-[40px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
                                     />
                                 </div>
@@ -199,8 +211,8 @@ export default function AccessRequestsIndex({
                                 </label>
                                 <select
                                     id="ar-status"
-                                    value={queueStatus}
-                                    onChange={(e) => setQueueStatus(e.target.value)}
+                                    value={qf.status}
+                                    onChange={(e) => updateInstant({ status: e.target.value })}
                                     className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                                 >
                                     <option value="pending">Pending ({pendingIncomingCount})</option>
@@ -211,12 +223,15 @@ export default function AccessRequestsIndex({
                                 </select>
                             </div>
 
-                            <button
-                                type="submit"
-                                className="min-h-[40px] rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
-                            >
-                                Apply
-                            </button>
+                            {(qf.search || qf.status !== 'pending') && (
+                                <button
+                                    type="button"
+                                    onClick={() => reset({ status: 'pending', search: '' })}
+                                    className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                                >
+                                    Reset
+                                </button>
+                            )}
                         </form>
                     </search>
 
@@ -225,7 +240,7 @@ export default function AccessRequestsIndex({
                         headers={['Employee', 'Website', 'Requested Role', 'Reason', 'Status', 'Submitted', 'Actions']}
                         isEmpty={!incomingRequests || incomingRequests.data.length === 0}
                         emptyText={
-                            queueStatus === 'pending'
+                            qf.status === 'pending'
                                 ? 'No pending website access requests right now.'
                                 : 'No website access requests match this filter.'
                         }
@@ -294,7 +309,7 @@ export default function AccessRequestsIndex({
                         ))}
                     </ResponsiveTable>
 
-                    {incomingRequests?.links && <Pagination links={incomingRequests.links} />}
+                    {incomingRequests && <Pagination paginator={incomingRequests} />}
                 </section>
             )}
 
@@ -323,15 +338,16 @@ export default function AccessRequestsIndex({
                             </div>
                         </div>
 
-                        {filteredCatalog.length === 0 ? (
+                        {catalogPage.pagedItems.length === 0 ? (
                             <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
                                 {requestableWebsites.length === 0
                                     ? 'You already have access to all active client websites.'
                                     : 'No websites match your search.'}
                             </div>
                         ) : (
+                            <>
                             <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-                                {filteredCatalog.map((site) => (
+                                {catalogPage.pagedItems.map((site) => (
                                     <div
                                         key={site.id}
                                         className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-slate-300"
@@ -383,19 +399,28 @@ export default function AccessRequestsIndex({
                                     </div>
                                 ))}
                             </div>
+                            <ClientPaginationBar
+                                page={catalogPage.page}
+                                totalPages={catalogPage.totalPages}
+                                total={catalogPage.total}
+                                from={catalogPage.from}
+                                to={catalogPage.to}
+                                onPageChange={catalogPage.setPage}
+                            />
+                            </>
                         )}
                     </section>
 
                     {/* My Submitted Requests History */}
                     <section aria-label="My submitted access requests" className="space-y-3">
-                        <h2 className="text-base font-bold text-slate-900">My Access Requests ({myRequests.length})</h2>
+                        <h2 className="text-base font-bold text-slate-900">My Access Requests ({myRequests?.total ?? 0})</h2>
                         <ResponsiveTable
                             caption="My submitted website access requests"
                             headers={['Website', 'Requested Role', 'Reason', 'Status', 'Submitted', 'Actions']}
-                            isEmpty={myRequests.length === 0}
+                            isEmpty={myRequestRows.length === 0}
                             emptyText="You have not submitted any website access requests yet."
                         >
-                            {myRequests.map((req) => (
+                            {myRequestRows.map((req) => (
                                 <tr key={req.id}>
                                     <th scope="row" className="px-4 py-3 text-left font-medium text-slate-900">
                                         <div>{req.website?.name || '—'}</div>
@@ -434,6 +459,7 @@ export default function AccessRequestsIndex({
                                 </tr>
                             ))}
                         </ResponsiveTable>
+                        {myRequests && <Pagination paginator={myRequests} />}
                     </section>
                 </div>
             )}

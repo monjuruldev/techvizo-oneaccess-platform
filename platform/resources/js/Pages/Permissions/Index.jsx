@@ -6,14 +6,18 @@ import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
+import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function PermissionsIndex({ permissions, websites, projects, employees, wpRoles, filters }) {
     const { alerts } = usePage().props;
     const [showGrant, setShowGrant] = useState(false);
-    const [websiteId, setWebsiteId] = useState(filters.website_id || '');
-    const [userId, setUserId] = useState(filters.user_id || '');
-    const [wpRole, setWpRole] = useState(filters.wp_role || '');
-    const [status, setStatus] = useState(filters.status || 'active');
+
+    const { values: f, isFiltering, updateInstant, reset, dispatch } = useLiveFilter('/permissions', {
+        website_id: filters.website_id || '',
+        user_id: filters.user_id || '',
+        wp_role: filters.wp_role || '',
+        status: filters.status || 'active',
+    });
 
     const form = useForm({
         user_id: '',
@@ -31,7 +35,7 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
 
     const applyFilters = (e) => {
         e.preventDefault();
-        router.get('/permissions', { website_id: websiteId, user_id: userId, wp_role: wpRole, status }, { preserveState: true, replace: true });
+        dispatch(f);
     };
 
     const submitGrant = (e) => {
@@ -82,37 +86,46 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
                 <form onSubmit={applyFilters} method="GET" action="/permissions" className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
                     <div className="min-w-[180px] flex-1 space-y-1">
                         <label htmlFor="pf-emp" className="block text-xs font-semibold text-slate-600">Employee</label>
-                        <select id="pf-emp" value={userId} onChange={(e) => setUserId(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <select id="pf-emp" value={f.user_id} onChange={(e) => updateInstant({ user_id: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                             <option value="">All Employees</option>
-                            {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+                            {employees.map((e) => <option key={e.id} value={String(e.id)}>{e.name}</option>)}
                         </select>
                     </div>
                     <div className="min-w-[180px] flex-1 space-y-1">
                         <label htmlFor="pf-site" className="block text-xs font-semibold text-slate-600">Website</label>
-                        <select id="pf-site" value={websiteId} onChange={(e) => setWebsiteId(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <select id="pf-site" value={f.website_id} onChange={(e) => updateInstant({ website_id: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                             <option value="">All Websites</option>
-                            {websites.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                            {websites.map((w) => <option key={w.id} value={String(w.id)}>{w.name}</option>)}
                         </select>
                     </div>
                     <div className="w-44 space-y-1">
                         <label htmlFor="pf-role" className="block text-xs font-semibold text-slate-600">WP Role</label>
-                        <select id="pf-role" value={wpRole} onChange={(e) => setWpRole(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <select id="pf-role" value={f.wp_role} onChange={(e) => updateInstant({ wp_role: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                             <option value="">All Roles</option>
                             {Object.entries(wpRoles).map(([val, label]) => <option key={val} value={val}>{label}</option>)}
                         </select>
                     </div>
                     <div className="w-36 space-y-1">
                         <label htmlFor="pf-status" className="block text-xs font-semibold text-slate-600">Status</label>
-                        <select id="pf-status" value={status} onChange={(e) => setStatus(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <select id="pf-status" value={f.status} onChange={(e) => updateInstant({ status: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                             <option value="active">Active</option>
                             <option value="revoked">Revoked</option>
                             <option value="all">All</option>
                         </select>
                     </div>
-                    <button type="submit" className="min-h-[42px] rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600">Apply</button>
+                    {(f.user_id || f.website_id || f.wp_role || f.status !== 'active') && (
+                        <button
+                            type="button"
+                            onClick={() => reset({ website_id: '', user_id: '', wp_role: '', status: 'active' })}
+                            className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Reset
+                        </button>
+                    )}
                 </form>
             </search>
 
+            <div className={`transition-opacity ${isFiltering ? 'opacity-60' : 'opacity-100'}`}>
             <ResponsiveTable
                 caption="Website access permissions"
                 headers={['Employee', 'Client Website', 'WP Role', 'Status', 'Expiry', 'Granted By', 'Actions']}
@@ -152,8 +165,9 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
                     </tr>
                 ))}
             </ResponsiveTable>
+            </div>
 
-            <Pagination links={permissions.links} />
+            <Pagination paginator={permissions} />
 
             <ModalDialog
                 open={showGrant}

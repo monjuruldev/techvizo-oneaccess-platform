@@ -211,26 +211,8 @@ class WebsiteController extends Controller
                 'notes' => $p->notes,
             ]);
 
-        $logs = ActivityLog::query()
-            ->where('website_id', $website->id)
-            ->with(['actor:id,name,email', 'targetUser:id,name,email'])
-            ->latest('created_at')
-            ->limit(60)
-            ->get()
-            ->map(fn (ActivityLog $l) => [
-                'id' => $l->id,
-                'source' => $l->source ?? 'platform',
-                'category' => $l->category,
-                'event' => $l->event,
-                'severity' => $l->severity,
-                'status' => $l->status,
-                'message' => $l->message,
-                'actor' => $l->actor?->only(['id', 'name', 'email']),
-                'target_user' => $l->targetUser?->only(['id', 'name', 'email']),
-                'metadata' => $l->metadata,
-                'ip_address' => $l->ip_address,
-                'created_at' => $l->created_at?->toIso8601String(),
-            ]);
+        $logsCount = ActivityLog::query()->where('website_id', $website->id)->count();
+        $wpLogsCount = ActivityLog::query()->where('website_id', $website->id)->where('source', 'wordpress')->count();
 
         $employees = $user->canManageWebsite($website)
             ? User::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'email', 'role'])
@@ -272,9 +254,10 @@ class WebsiteController extends Controller
                 'created_at' => $website->created_at?->toIso8601String(),
                 'can_login' => $user->permittedWpRoleFor($website) !== null,
                 'can_manage' => $user->canManageWebsite($website),
+                'logs_count' => $logsCount,
+                'wp_logs_count' => $wpLogsCount,
             ],
             'permissions' => $permissions,
-            'logs' => $logs,
             'employees' => $employees,
             'projects' => $projects,
             'wpRoles' => config('oneaccess.wp_roles'),

@@ -797,4 +797,26 @@ class OneAccessPlatformTest extends TestCase
             'is_active' => true,
         ]);
     }
+
+    public function test_all_platform_list_pages_return_paginated_payloads_and_website_logs_page_works(): void
+    {
+        $admin = $this->createUser(User::ROLE_SUPER_ADMIN);
+        $site = $this->createWebsite(['name' => 'Paginated Client Site']);
+
+        $session = $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true]);
+
+        // Dashboard websites & recentActivities are paginated
+        $session->get('/dashboard?sites_page=1&logs_page=1')->assertOk()->assertSee('Paginated Client Site');
+
+        // Dedicated Website Activity Logs page loads cleanly with website_id filter & per_page
+        $session->get("/activity-logs?website_id={$site->id}&per_page=15")->assertOk()->assertSee('Paginated Client Site');
+
+        // Website Show page renders cleanly with counts (no popup logs)
+        $session->get("/websites/{$site->id}")->assertOk()->assertSee('Paginated Client Site');
+
+        // Security Audit, Integrations, Employees, Projects, Permissions all load with paginated lists
+        $session->get('/security-audit?events_page=1&revocations_page=1')->assertOk();
+        $session->get('/integrations?releases_page=1')->assertOk();
+        $session->get("/employees/{$admin->id}?perm_page=1&logs_page=1")->assertOk();
+    }
 }

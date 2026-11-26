@@ -1,18 +1,21 @@
 import { useState } from 'react';
-import { Head, Link, router, useForm } from '@inertiajs/react';
-import { Search, ShieldCheck, UserPlus } from 'lucide-react';
+import { Head, Link, useForm } from '@inertiajs/react';
+import { Loader2, Search, ShieldCheck, UserPlus } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
+import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function EmployeesIndex({ employees, roles, allRoles, filters }) {
     const [showCreate, setShowCreate] = useState(false);
-    const [search, setSearch] = useState(filters.search || '');
-    const [role, setRole] = useState(filters.role || '');
-    const [status, setStatus] = useState(filters.status || '');
+    const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/employees', {
+        search: filters.search || '',
+        role: filters.role || '',
+        status: filters.status || '',
+    });
 
     const form = useForm({
         name: '',
@@ -27,7 +30,7 @@ export default function EmployeesIndex({ employees, roles, allRoles, filters }) 
 
     const handleFilter = (e) => {
         e.preventDefault();
-        router.get('/employees', { search, role, status }, { preserveState: true, replace: true });
+        dispatch(f);
     };
 
     const handleCreate = (e) => {
@@ -69,14 +72,18 @@ export default function EmployeesIndex({ employees, roles, allRoles, filters }) 
                             Search Name, Email, or Department
                         </label>
                         <div className="relative">
-                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            {isFiltering ? (
+                                <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
+                            ) : (
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            )}
                             <input
                                 id="emp-search"
                                 name="search"
                                 type="search"
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                placeholder="Search employees…"
+                                value={f.search}
+                                onChange={(e) => updateDebounced({ search: e.target.value })}
+                                placeholder="Live search employees…"
                                 className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
                             />
                         </div>
@@ -84,7 +91,7 @@ export default function EmployeesIndex({ employees, roles, allRoles, filters }) 
 
                     <div className="w-48 space-y-1">
                         <label htmlFor="emp-role" className="block text-xs font-semibold text-slate-600">Role</label>
-                        <select id="emp-role" name="role" value={role} onChange={(e) => setRole(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <select id="emp-role" name="role" value={f.role} onChange={(e) => updateInstant({ role: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                             <option value="">All Roles</option>
                             {Object.entries(allRoles).map(([val, label]) => (
                                 <option key={val} value={val}>{label}</option>
@@ -94,16 +101,22 @@ export default function EmployeesIndex({ employees, roles, allRoles, filters }) 
 
                     <div className="w-36 space-y-1">
                         <label htmlFor="emp-status" className="block text-xs font-semibold text-slate-600">Account</label>
-                        <select id="emp-status" name="status" value={status} onChange={(e) => setStatus(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <select id="emp-status" name="status" value={f.status} onChange={(e) => updateInstant({ status: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                             <option value="">All</option>
                             <option value="active">Active</option>
                             <option value="inactive">Deactivated</option>
                         </select>
                     </div>
 
-                    <button type="submit" className="min-h-[42px] rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600">
-                        Apply
-                    </button>
+                    {(f.search || f.role || f.status) && (
+                        <button
+                            type="button"
+                            onClick={() => reset({ search: '', role: '', status: '' })}
+                            className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Reset
+                        </button>
+                    )}
                 </form>
             </search>
 
@@ -159,7 +172,7 @@ export default function EmployeesIndex({ employees, roles, allRoles, filters }) 
                 ))}
             </ResponsiveTable>
 
-            <Pagination links={employees.links} />
+            <Pagination paginator={employees} />
 
             {/* Create Employee Modal */}
             <ModalDialog

@@ -1,17 +1,36 @@
 import { useState } from 'react';
-import { Head, router, usePage } from '@inertiajs/react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Globe, Search, Server, Trash2 } from 'lucide-react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Download, Globe, Loader2, Search, Server, Trash2 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import StatusBadge from '@/Components/StatusBadge';
+import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function ActivityLogsIndex({ logs, employees, websites, filters, canBulkDelete }) {
+export default function ActivityLogsIndex({ logs, employees, websites, activeWebsite, filters, canBulkDelete }) {
     const { auth } = usePage().props;
     const user = auth?.user;
-    const [f, setF] = useState(filters);
     const [selectedIds, setSelectedIds] = useState([]);
     const [showConfirmBulk, setShowConfirmBulk] = useState(false);
+
+    const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter(
+        '/activity-logs',
+        {
+            search: filters.search || '',
+            source: filters.source || '',
+            employee_id: filters.employee_id || '',
+            website_id: filters.website_id || '',
+            category: filters.category || '',
+            status: filters.status || '',
+            severity: filters.severity || '',
+            date_from: filters.date_from || '',
+            date_to: filters.date_to || '',
+            sort: filters.sort || 'created_at',
+            direction: filters.direction || 'desc',
+            per_page: filters.per_page || '25',
+        },
+        { onBeforeFilter: () => setSelectedIds([]) }
+    );
 
     const visibleIds = logs.data.map((l) => l.id);
     const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
@@ -28,21 +47,13 @@ export default function ActivityLogsIndex({ logs, employees, websites, filters, 
         setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
     };
 
-    const handleFilter = (e) => {
-        e.preventDefault();
-        setSelectedIds([]);
-        router.get('/activity-logs', f, { preserveState: true, replace: true });
-    };
-
     const toggleSort = (col) => {
         const nextDir = f.sort === col && f.direction === 'desc' ? 'asc' : 'desc';
-        const nextFilters = { ...f, sort: col, direction: nextDir };
-        setF(nextFilters);
-        router.get('/activity-logs', nextFilters, { preserveState: true, replace: true });
+        updateInstant({ sort: col, direction: nextDir });
     };
 
     const renderSortIcon = (col) => {
-        if (f.sort !== col) return <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />;
+        if (f.sort !== col) return <ArrowUpDown className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />;
         return f.direction === 'asc'
             ? <ArrowUp className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
             : <ArrowDown className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />;
@@ -60,64 +71,84 @@ export default function ActivityLogsIndex({ logs, employees, websites, filters, 
     };
 
     const exportUrl = `/activity-logs/export?${new URLSearchParams(
-        Object.fromEntries(Object.entries(f).filter(([, v]) => v !== ''))
+        Object.fromEntries(Object.entries(f).filter(([, v]) => v !== '' && v !== null && v !== undefined))
     ).toString()}`;
 
     return (
         <AppLayout
-            title="Activity Logs"
-            subtitle="Unified audit trail of central platform actions, one-click logins, and live WordPress site activities."
+            title={activeWebsite ? `Activity Logs — ${activeWebsite.name}` : 'Activity Logs'}
+            subtitle={
+                activeWebsite
+                    ? `Unified WordPress & central platform audit log for ${activeWebsite.url}.`
+                    : 'Live AJAX-filtered audit trail of central platform actions, one-click logins, and synced WordPress site activities.'
+            }
             actions={
                 <div className="flex flex-wrap items-center gap-2">
+                    {activeWebsite && (
+                        <Link
+                            href={`/websites/${activeWebsite.id}`}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Back to Website</span>
+                        </Link>
+                    )}
                     {canBulkDelete && selectedIds.length > 0 && (
                         <button
                             type="button"
                             onClick={() => setShowConfirmBulk(true)}
-                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700"
                         >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Delete Selected ({selectedIds.length})</span>
                         </button>
                     )}
                     {user?.can_view_audit && (
                         <a
                             href={exportUrl}
-                            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
-                            <Download className="h-4 w-4" aria-hidden="true" />
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Export CSV</span>
                         </a>
                     )}
                 </div>
             }
         >
-            <Head title="Activity Logs" />
+            <Head title={activeWebsite ? `${activeWebsite.name} Logs` : 'Activity Logs'} />
 
             <search>
                 <form
-                    onSubmit={handleFilter}
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        dispatch(f);
+                    }}
                     method="GET"
                     action="/activity-logs"
-                    className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:grid-cols-2 lg:grid-cols-5"
+                    className="grid gap-3 rounded-2xl border border-zinc-200/80 bg-white p-4 sm:grid-cols-2 lg:grid-cols-5"
                 >
                     <div className="space-y-1 lg:col-span-2">
-                        <label htmlFor="al-search" className="block text-xs font-semibold text-slate-600">Search Event, Message, or IP</label>
+                        <label htmlFor="al-search" className="block text-xs font-medium text-zinc-600">Search Event, Message, or IP</label>
                         <div className="relative">
-                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            {isFiltering ? (
+                                <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
+                            ) : (
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
+                            )}
                             <input
                                 id="al-search"
                                 type="search"
                                 value={f.search}
-                                onChange={(e) => setF({ ...f, search: e.target.value })}
-                                placeholder="Search logs…"
-                                className="min-h-[40px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                                onChange={(e) => updateDebounced({ search: e.target.value })}
+                                placeholder="Live search logs…"
+                                className="min-h-[40px] w-full border pr-3 pl-9 text-sm"
                             />
                         </div>
                     </div>
 
                     <div className="space-y-1">
-                        <label htmlFor="al-source" className="block text-xs font-semibold text-slate-600">Log Source</label>
-                        <select id="al-source" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <label htmlFor="al-source" className="block text-xs font-medium text-zinc-600">Log Source</label>
+                        <select id="al-source" value={f.source} onChange={(e) => updateInstant({ source: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm">
                             <option value="">All Sources</option>
                             <option value="wordpress">WordPress Sites</option>
                             <option value="platform">Central Platform</option>
@@ -125,24 +156,24 @@ export default function ActivityLogsIndex({ logs, employees, websites, filters, 
                     </div>
 
                     <div className="space-y-1">
-                        <label htmlFor="al-site" className="block text-xs font-semibold text-slate-600">Client Website</label>
-                        <select id="al-site" value={f.website_id} onChange={(e) => setF({ ...f, website_id: e.target.value })} className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <label htmlFor="al-site" className="block text-xs font-medium text-zinc-600">Client Website</label>
+                        <select id="al-site" value={f.website_id} onChange={(e) => updateInstant({ website_id: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm">
                             <option value="">All Websites</option>
-                            {websites.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                            {websites.map((w) => <option key={w.id} value={String(w.id)}>{w.name}</option>)}
                         </select>
                     </div>
 
                     <div className="space-y-1">
-                        <label htmlFor="al-emp" className="block text-xs font-semibold text-slate-600">Employee</label>
-                        <select id="al-emp" value={f.employee_id} onChange={(e) => setF({ ...f, employee_id: e.target.value })} className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <label htmlFor="al-emp" className="block text-xs font-medium text-zinc-600">Employee</label>
+                        <select id="al-emp" value={f.employee_id} onChange={(e) => updateInstant({ employee_id: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm">
                             <option value="">All Employees</option>
-                            {employees.map((emp) => <option key={emp.id} value={emp.id}>{emp.name}</option>)}
+                            {employees.map((emp) => <option key={emp.id} value={String(emp.id)}>{emp.name}</option>)}
                         </select>
                     </div>
 
                     <div className="space-y-1">
-                        <label htmlFor="al-cat" className="block text-xs font-semibold text-slate-600">Category</label>
-                        <select id="al-cat" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <label htmlFor="al-cat" className="block text-xs font-medium text-zinc-600">Category</label>
+                        <select id="al-cat" value={f.category} onChange={(e) => updateInstant({ category: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm">
                             <option value="">All Categories</option>
                             <option value="wp_activity">WordPress Activity</option>
                             <option value="sso">One-Click WP Login (SSO)</option>
@@ -157,8 +188,8 @@ export default function ActivityLogsIndex({ logs, employees, websites, filters, 
                     </div>
 
                     <div className="space-y-1">
-                        <label htmlFor="al-status" className="block text-xs font-semibold text-slate-600">Outcome</label>
-                        <select id="al-status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <label htmlFor="al-status" className="block text-xs font-medium text-zinc-600">Outcome</label>
+                        <select id="al-status" value={f.status} onChange={(e) => updateInstant({ status: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm">
                             <option value="">All Outcomes</option>
                             <option value="success">Success</option>
                             <option value="failure">Failure</option>
@@ -166,28 +197,44 @@ export default function ActivityLogsIndex({ logs, employees, websites, filters, 
                     </div>
 
                     <div className="space-y-1">
-                        <label htmlFor="al-from" className="block text-xs font-semibold text-slate-600">Date From</label>
-                        <input id="al-from" type="date" value={f.date_from} onChange={(e) => setF({ ...f, date_from: e.target.value })} className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                        <label htmlFor="al-from" className="block text-xs font-medium text-zinc-600">Date From</label>
+                        <input id="al-from" type="date" value={f.date_from} onChange={(e) => updateInstant({ date_from: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm" />
                     </div>
 
                     <div className="space-y-1">
-                        <label htmlFor="al-to" className="block text-xs font-semibold text-slate-600">Date To</label>
-                        <input id="al-to" type="date" value={f.date_to} onChange={(e) => setF({ ...f, date_to: e.target.value })} className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                        <label htmlFor="al-to" className="block text-xs font-medium text-zinc-600">Date To</label>
+                        <input id="al-to" type="date" value={f.date_to} onChange={(e) => updateInstant({ date_to: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm" />
                     </div>
 
                     <div className="flex items-end gap-2">
-                        <button type="submit" className="min-h-[40px] flex-1 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600">
-                            Filter
-                        </button>
+                        <div className="flex-1 space-y-1">
+                            <label htmlFor="al-pp" className="block text-xs font-medium text-zinc-600">Rows</label>
+                            <select id="al-pp" value={f.per_page} onChange={(e) => updateInstant({ per_page: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm">
+                                <option value="15">15 / page</option>
+                                <option value="25">25 / page</option>
+                                <option value="50">50 / page</option>
+                                <option value="100">100 / page</option>
+                            </select>
+                        </div>
                         <button
                             type="button"
-                            onClick={() => {
-                                const reset = { search: '', source: '', employee_id: '', website_id: '', category: '', status: '', severity: '', date_from: '', date_to: '', sort: 'created_at', direction: 'desc' };
-                                setF(reset);
-                                setSelectedIds([]);
-                                router.get('/activity-logs');
-                            }}
-                            className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700"
+                            onClick={() =>
+                                reset({
+                                    search: '',
+                                    source: '',
+                                    employee_id: '',
+                                    website_id: '',
+                                    category: '',
+                                    status: '',
+                                    severity: '',
+                                    date_from: '',
+                                    date_to: '',
+                                    sort: 'created_at',
+                                    direction: 'desc',
+                                    per_page: '25',
+                                })
+                            }
+                            className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
                         </button>
@@ -196,66 +243,70 @@ export default function ActivityLogsIndex({ logs, employees, websites, filters, 
             </search>
 
             {/* Sortable, Selectable Activity Logs Table */}
-            <div tabIndex={0} role="region" aria-label="Activity logs table" className="table-wrapper border border-slate-200 bg-white shadow-xs">
+            <div
+                tabIndex={0}
+                role="region"
+                aria-label="Activity logs table"
+                className={`table-wrapper border border-zinc-200/80 bg-white transition-opacity ${isFiltering ? 'opacity-60' : 'opacity-100'}`}
+            >
                 <table className="oa-table text-sm">
-                    <thead className="bg-slate-50 text-xs font-semibold tracking-wider text-slate-600 uppercase">
+                    <thead className="bg-zinc-50 text-xs font-semibold tracking-wider text-zinc-600 uppercase">
                         <tr>
                             {canBulkDelete && (
-                                <th scope="col" className="w-10 border-b border-slate-200 px-3 py-3 text-center">
+                                <th scope="col" className="w-10 border-b border-zinc-200 px-3 py-3 text-center">
                                     <input
                                         type="checkbox"
                                         aria-label="Select all logs on this page"
                                         checked={allSelected}
                                         onChange={toggleSelectAll}
-                                        className="h-4 w-4 accent-sky-600"
                                     />
                                 </th>
                             )}
-                            <th scope="col" className="border-b border-slate-200 px-4 py-3 text-left whitespace-nowrap">
-                                <button type="button" onClick={() => toggleSort('created_at')} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-slate-900">
+                            <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left whitespace-nowrap">
+                                <button type="button" onClick={() => toggleSort('created_at')} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-zinc-950">
                                     <span>Timestamp</span>
                                     {renderSortIcon('created_at')}
                                 </button>
                             </th>
-                            <th scope="col" className="border-b border-slate-200 px-4 py-3 text-left whitespace-nowrap">
-                                <button type="button" onClick={() => toggleSort('source')} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-slate-900">
+                            <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left whitespace-nowrap">
+                                <button type="button" onClick={() => toggleSort('source')} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-zinc-950">
                                     <span>Source</span>
                                     {renderSortIcon('source')}
                                 </button>
                             </th>
-                            <th scope="col" className="border-b border-slate-200 px-4 py-3 text-left whitespace-nowrap">Actor / WP User</th>
-                            <th scope="col" className="border-b border-slate-200 px-4 py-3 text-left whitespace-nowrap">Website</th>
-                            <th scope="col" className="border-b border-slate-200 px-4 py-3 text-left whitespace-nowrap">
-                                <button type="button" onClick={() => toggleSort('event')} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-slate-900">
+                            <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left whitespace-nowrap">Actor / WP User</th>
+                            <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left whitespace-nowrap">Website</th>
+                            <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left whitespace-nowrap">
+                                <button type="button" onClick={() => toggleSort('event')} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-zinc-950">
                                     <span>Event</span>
                                     {renderSortIcon('event')}
                                 </button>
                             </th>
-                            <th scope="col" className="border-b border-slate-200 px-4 py-3 text-left whitespace-nowrap">
-                                <button type="button" onClick={() => toggleSort('severity')} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-slate-900">
+                            <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left whitespace-nowrap">
+                                <button type="button" onClick={() => toggleSort('severity')} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-zinc-950">
                                     <span>Severity</span>
                                     {renderSortIcon('severity')}
                                 </button>
                             </th>
-                            <th scope="col" className="border-b border-slate-200 px-4 py-3 text-left whitespace-nowrap">
-                                <button type="button" onClick={() => toggleSort('status')} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-slate-900">
+                            <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left whitespace-nowrap">
+                                <button type="button" onClick={() => toggleSort('status')} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-zinc-950">
                                     <span>Status</span>
                                     {renderSortIcon('status')}
                                 </button>
                             </th>
-                            <th scope="col" className="border-b border-slate-200 px-4 py-3 text-left">Message</th>
+                            <th scope="col" className="border-b border-zinc-200 px-4 py-3 text-left">Message</th>
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 text-slate-700">
+                    <tbody className="divide-y divide-zinc-100 text-zinc-700">
                         {logs.data.length === 0 ? (
                             <tr>
-                                <td colSpan={canBulkDelete ? 9 : 8} className="px-4 py-10 text-center text-sm text-slate-500">
+                                <td colSpan={canBulkDelete ? 9 : 8} className="px-4 py-10 text-center text-sm text-zinc-500">
                                     No activity logs match your filter criteria.
                                 </td>
                             </tr>
                         ) : (
                             logs.data.map((log) => (
-                                <tr key={log.id} className={selectedIds.includes(log.id) ? 'bg-sky-50/70' : 'hover:bg-slate-50/70'}>
+                                <tr key={log.id} className={selectedIds.includes(log.id) ? 'bg-sky-50/70' : 'hover:bg-zinc-50/70'}>
                                     {canBulkDelete && (
                                         <td data-label="Select" className="px-3 py-3 text-center">
                                             <input
@@ -263,11 +314,10 @@ export default function ActivityLogsIndex({ logs, employees, websites, filters, 
                                                 aria-label={`Select log #${log.id}`}
                                                 checked={selectedIds.includes(log.id)}
                                                 onChange={() => toggleSelectOne(log.id)}
-                                                className="h-4 w-4 accent-sky-600"
                                             />
                                         </td>
                                     )}
-                                    <th scope="row" className="px-4 py-3 text-left text-xs font-medium text-slate-500 whitespace-nowrap">
+                                    <th scope="row" className="px-4 py-3 text-left text-xs font-medium text-zinc-500 whitespace-nowrap">
                                         {formatDateTime(log.created_at)}
                                     </th>
                                     <td data-label="Source" className="px-4 py-3 whitespace-nowrap">
@@ -277,19 +327,25 @@ export default function ActivityLogsIndex({ logs, employees, websites, filters, 
                                                 <span>WordPress</span>
                                             </span>
                                         ) : (
-                                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                                            <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-[11px] font-semibold text-zinc-700">
                                                 <Server className="h-3 w-3" aria-hidden="true" />
                                                 <span>Platform</span>
                                             </span>
                                         )}
                                     </td>
-                                    <td data-label="Actor" className="px-4 py-3 text-xs font-medium text-slate-800">
+                                    <td data-label="Actor" className="px-4 py-3 text-xs font-medium text-zinc-800">
                                         {log.actor?.name || log.metadata?.wp_actor_email || 'System'}
                                     </td>
-                                    <td data-label="Website" className="px-4 py-3 text-xs text-slate-700">
-                                        {log.website?.name || '—'}
+                                    <td data-label="Website" className="px-4 py-3 text-xs text-zinc-700">
+                                        {log.website ? (
+                                            <Link href={`/websites/${log.website.id}`} className="font-medium text-zinc-900 hover:text-sky-700">
+                                                {log.website.name}
+                                            </Link>
+                                        ) : (
+                                            '—'
+                                        )}
                                     </td>
-                                    <td data-label="Event" className="px-4 py-3 font-mono text-xs text-slate-600 whitespace-nowrap">
+                                    <td data-label="Event" className="px-4 py-3 font-mono text-xs text-zinc-600 whitespace-nowrap">
                                         {log.event}
                                     </td>
                                     <td data-label="Severity" className="px-4 py-3">
@@ -298,9 +354,9 @@ export default function ActivityLogsIndex({ logs, employees, websites, filters, 
                                     <td data-label="Status" className="px-4 py-3">
                                         <StatusBadge status={log.status} />
                                     </td>
-                                    <td data-label="Message" className="px-4 py-3 text-xs text-slate-600">
+                                    <td data-label="Message" className="px-4 py-3 text-xs text-zinc-600">
                                         <div>{log.message}</div>
-                                        {log.ip_address && <div className="mt-0.5 font-mono text-[11px] text-slate-400">IP: {log.ip_address}</div>}
+                                        {log.ip_address && <div className="mt-0.5 font-mono text-[11px] text-zinc-400">IP: {log.ip_address}</div>}
                                     </td>
                                 </tr>
                             ))
@@ -309,7 +365,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, filters, 
                 </table>
             </div>
 
-            <Pagination links={logs.links} />
+            <Pagination paginator={logs} />
 
             {/* Confirm Bulk Delete Modal */}
             <ModalDialog
@@ -324,7 +380,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, filters, 
                         type="button"
                         autoFocus
                         onClick={() => setShowConfirmBulk(false)}
-                        className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                        className="min-h-[42px] rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
                     >
                         Cancel
                     </button>

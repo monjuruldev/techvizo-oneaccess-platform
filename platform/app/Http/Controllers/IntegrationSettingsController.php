@@ -37,8 +37,9 @@ class IntegrationSettingsController extends Controller
             ->with('uploader:id,name,email')
             ->orderByDesc('is_active')
             ->orderByDesc('published_at')
-            ->get()
-            ->map(fn (PluginRelease $r) => [
+            ->paginate(10, ['*'], 'releases_page')
+            ->withQueryString()
+            ->through(fn (PluginRelease $r) => [
                 'id' => $r->id,
                 'version' => $r->version,
                 'size_kb' => round($r->file_size / 1024, 1),
@@ -335,7 +336,15 @@ class IntegrationSettingsController extends Controller
 
     private function registerBundledZip(string $sourceZip, ?int $userId): PluginRelease
     {
-        $version = (string) config('oneaccess.plugin_version', '1.0.0');
+        $version = (string) config('oneaccess.plugin_version', '1.1.1');
+        $zip = new ZipArchive();
+        if ($zip->open($sourceZip) === true) {
+            $mainFile = $zip->getFromName('techvizo-rmb-connect/techvizo-rmb-connect.php');
+            if (is_string($mainFile) && preg_match('/^\s*\*\s*Version:\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)/m', $mainFile, $m)) {
+                $version = $m[1];
+            }
+            $zip->close();
+        }
         $relativePath = "plugins/releases/techvizo-rmb-connect-{$version}.zip";
         $targetPath = storage_path('app/'.$relativePath);
 

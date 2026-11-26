@@ -1,10 +1,14 @@
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { LogOut, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 
 export default function SecurityAuditIndex({ metrics, securityEvents, revocationTasks, activeSessions }) {
+    const revRows = revocationTasks?.data || [];
+    const sessRows = activeSessions?.data || [];
+    const eventRows = securityEvents?.data || [];
     return (
         <AppLayout
             title="Security & Audit"
@@ -60,10 +64,10 @@ export default function SecurityAuditIndex({ metrics, securityEvents, revocation
                 <ResponsiveTable
                     caption="Remote WordPress session revocations"
                     headers={['Employee', 'Website', 'Reason', 'Status', 'Attempts', 'Last Error / Completed', 'Action']}
-                    isEmpty={revocationTasks.length === 0}
+                    isEmpty={revRows.length === 0}
                     emptyText="No remote session revocation tasks recorded."
                 >
-                    {revocationTasks.map((task) => (
+                    {revRows.map((task) => (
                         <tr key={task.id}>
                             <th scope="row" className="px-4 py-3 text-left font-medium text-slate-900">
                                 <div>{task.user?.name || '—'}</div>
@@ -91,18 +95,19 @@ export default function SecurityAuditIndex({ metrics, securityEvents, revocation
                         </tr>
                     ))}
                 </ResponsiveTable>
+                <Pagination paginator={revocationTasks} />
             </section>
 
             {/* Active Central Platform Sessions */}
             <section className="space-y-3">
-                <h2 className="text-lg font-bold text-slate-900">Active Central Platform Sessions</h2>
+                <h2 className="text-lg font-bold text-slate-900">Active Central Platform Sessions ({activeSessions?.total ?? 0})</h2>
                 <ResponsiveTable
                     caption="Active authenticated sessions"
                     headers={['Employee', 'Role', 'IP Address', 'Client / Browser', 'Last Activity', 'Action']}
-                    isEmpty={activeSessions.length === 0}
+                    isEmpty={sessRows.length === 0}
                     emptyText="Database session driver is not active or no sessions found."
                 >
-                    {activeSessions.map((sess) => (
+                    {sessRows.map((sess) => (
                         <tr key={sess.id}>
                             <th scope="row" className="px-4 py-3 text-left font-medium text-slate-900">
                                 <div>{sess.user?.name || 'Unknown'}</div>
@@ -131,30 +136,37 @@ export default function SecurityAuditIndex({ metrics, securityEvents, revocation
                         </tr>
                     ))}
                 </ResponsiveTable>
+                {activeSessions && <Pagination paginator={activeSessions} />}
             </section>
 
             {/* Security Event Stream */}
             <section className="space-y-3">
-                <h2 className="text-lg font-bold text-slate-900">Security Event Monitoring</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-lg font-bold text-slate-900">Security Event Monitoring ({securityEvents?.total ?? 0})</h2>
+                    <Link href="/activity-logs?category=security" className="text-xs font-semibold text-sky-700 hover:underline">
+                        Open in Activity Logs page &rarr;
+                    </Link>
+                </div>
                 <ResponsiveTable
                     caption="Security audit events"
                     headers={['Time', 'Event', 'Severity', 'Status', 'Actor', 'Website', 'IP', 'Message']}
-                    isEmpty={securityEvents.length === 0}
+                    isEmpty={eventRows.length === 0}
                     emptyText="No security events recorded yet."
                 >
-                    {securityEvents.map((ev) => (
+                    {eventRows.map((ev) => (
                         <tr key={ev.id}>
                             <th scope="row" className="px-4 py-3 text-left text-xs text-slate-500 whitespace-nowrap">{formatDateTime(ev.created_at)}</th>
                             <td data-label="Event" className="px-4 py-3 font-mono text-xs text-slate-700">{ev.event}</td>
                             <td data-label="Severity" className="px-4 py-3"><StatusBadge status={ev.severity} /></td>
                             <td data-label="Status" className="px-4 py-3"><StatusBadge status={ev.status} /></td>
-                            <td data-label="Actor" className="px-4 py-3 text-xs text-slate-800">{ev.actor?.name || 'System'}</td>
+                            <td data-label="Actor" className="px-4 py-3 text-xs text-slate-800">{ev.actor?.name || ev.metadata?.wp_actor_email || 'System'}</td>
                             <td data-label="Website" className="px-4 py-3 text-xs text-slate-700">{ev.website?.name || '—'}</td>
                             <td data-label="IP" className="px-4 py-3 font-mono text-xs text-slate-500">{ev.ip_address || '—'}</td>
                             <td data-label="Message" className="px-4 py-3 text-xs text-slate-600">{ev.message}</td>
                         </tr>
                     ))}
                 </ResponsiveTable>
+                <Pagination paginator={securityEvents} />
             </section>
         </AppLayout>
     );

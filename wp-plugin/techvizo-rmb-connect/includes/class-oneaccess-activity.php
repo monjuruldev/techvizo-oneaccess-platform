@@ -159,9 +159,18 @@ class OneAccess_Activity {
                 }
             }
             $settings['last_synced_log_id'] = $max_id;
+            if ( ! empty( $settings['last_error'] ) && strpos( (string) $settings['last_error'], 'Activity log sync' ) === 0 ) {
+                $settings['last_error']    = '';
+                $settings['last_error_at'] = '';
+            }
             OneAccess_Storage::save_settings( $settings );
             self::$dirty = false;
             $ok          = true;
+        } else {
+            $err_msg = is_wp_error( $response )
+                ? $response->get_error_message()
+                : ( 'HTTP ' . (int) wp_remote_retrieve_response_code( $response ) );
+            OneAccess_Storage::set_last_error( 'Activity log sync failed: ' . $err_msg );
         }
 
         self::$syncing = false;

@@ -273,6 +273,48 @@ class OneAccess_Storage {
         );
     }
 
+    public static function recent_failure_count( $hours = 24 ) {
+        global $wpdb;
+        $table  = self::logs_table();
+        $cutoff = gmdate( 'Y-m-d H:i:s', time() - ( max( 1, absint( $hours ) ) * HOUR_IN_SECONDS ) );
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        return (int) $wpdb->get_var(
+            $wpdb->prepare(
+                "SELECT COUNT(*) FROM {$table} WHERE status = 'failure' AND created_at >= %s",
+                $cutoff
+            )
+        );
+    }
+
+    public static function unsynced_count() {
+        global $wpdb;
+        $table    = self::logs_table();
+        $settings = self::get_settings();
+        $after_id = isset( $settings['last_synced_log_id'] ) ? absint( $settings['last_synced_log_id'] ) : 0;
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        return (int) $wpdb->get_var(
+            $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE id > %d", $after_id )
+        );
+    }
+
+    public static function set_last_error( $message ) {
+        $settings                  = self::get_settings();
+        $settings['last_error']    = substr( sanitize_text_field( (string) $message ), 0, 500 );
+        $settings['last_error_at'] = gmdate( 'c' );
+        self::save_settings( $settings );
+    }
+
+    public static function clear_last_error() {
+        $settings = self::get_settings();
+        if ( ! empty( $settings['last_error'] ) || ! empty( $settings['last_error_at'] ) ) {
+            $settings['last_error']    = '';
+            $settings['last_error_at'] = '';
+            self::save_settings( $settings );
+        }
+    }
+
     public static function distinct_events() {
         global $wpdb;
         $table = self::logs_table();
@@ -298,6 +340,9 @@ class OneAccess_Storage {
             'last_heartbeat_latency_ms' => null,
             'last_update_check_at'      => '',
             'last_synced_log_id'        => 0,
+            'installed_plugin_version'  => '',
+            'last_error'                => '',
+            'last_error_at'             => '',
         );
 
         $saved = get_option( ONEACCESS_CONNECT_OPTION_KEY, array() );

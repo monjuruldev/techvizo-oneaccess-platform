@@ -139,8 +139,9 @@ class EmployeeController extends Controller
             ->with(['website:id,name,url,platform_type,connection_status,project_id', 'website.project:id,name', 'granter:id,name'])
             ->orderByDesc('is_active')
             ->orderByDesc('created_at')
-            ->get()
-            ->map(fn ($p) => [
+            ->paginate(10, ['*'], 'perm_page')
+            ->withQueryString()
+            ->through(fn ($p) => [
                 'id' => $p->id,
                 'website_id' => $p->website_id,
                 'website' => $p->website ? [
@@ -164,9 +165,9 @@ class EmployeeController extends Controller
         $revocations = $employee->revocationTasks()
             ->with(['website:id,name,url', 'triggeredBy:id,name'])
             ->latest('created_at')
-            ->limit(25)
-            ->get()
-            ->map(fn ($t) => [
+            ->paginate(10, ['*'], 'rev_page')
+            ->withQueryString()
+            ->through(fn ($t) => [
                 'id' => $t->id,
                 'website' => $t->website?->only(['id', 'name', 'url']),
                 'reason' => $t->reason,
@@ -183,10 +184,11 @@ class EmployeeController extends Controller
             })
             ->with(['actor:id,name,email', 'website:id,name,url'])
             ->latest('created_at')
-            ->limit(40)
-            ->get()
-            ->map(fn (ActivityLog $l) => [
+            ->paginate(10, ['*'], 'logs_page')
+            ->withQueryString()
+            ->through(fn (ActivityLog $l) => [
                 'id' => $l->id,
+                'source' => $l->source ?? 'platform',
                 'category' => $l->category,
                 'event' => $l->event,
                 'severity' => $l->severity,

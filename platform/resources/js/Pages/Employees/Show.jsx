@@ -3,6 +3,7 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { ArrowLeft, KeyRound, Pencil, ShieldOff, UserCheck, UserX } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
+import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
@@ -171,14 +172,14 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
 
             {/* Assigned Websites */}
             <section className="space-y-3">
-                <h2 className="text-lg font-bold text-slate-900">Website Access Permissions</h2>
+                <h2 className="text-lg font-bold text-slate-900">Website Access Permissions ({permissions?.total ?? 0})</h2>
                 <ResponsiveTable
                     caption="Employee website permissions"
                     headers={['Website', 'Project', 'WP Role', 'Status', 'Expires', 'Actions']}
-                    isEmpty={permissions.length === 0}
+                    isEmpty={(permissions?.data || []).length === 0}
                     emptyText="No websites assigned to this employee."
                 >
-                    {permissions.map((perm) => (
+                    {(permissions?.data || []).map((perm) => (
                         <tr key={perm.id}>
                             <th scope="row" className="px-4 py-3 text-left font-medium">
                                 <Link href={`/websites/${perm.website_id}`} className="font-semibold text-slate-900 hover:text-sky-700">
@@ -207,17 +208,18 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                         </tr>
                     ))}
                 </ResponsiveTable>
+                <Pagination paginator={permissions} />
             </section>
 
             {/* Remote Revocation Audit */}
-            {revocations.length > 0 && (
+            {(revocations?.total ?? 0) > 0 && (
                 <section className="space-y-3">
-                    <h2 className="text-lg font-bold text-slate-900">Remote WordPress Session Revocations</h2>
+                    <h2 className="text-lg font-bold text-slate-900">Remote WordPress Session Revocations ({revocations?.total ?? 0})</h2>
                     <ResponsiveTable
                         caption="Remote WordPress session revocation tasks"
                         headers={['Website', 'Reason', 'Status', 'Attempts', 'Completed / Error']}
                     >
-                        {revocations.map((task) => (
+                        {(revocations?.data || []).map((task) => (
                             <tr key={task.id}>
                                 <th scope="row" className="px-4 py-3 text-left font-medium text-slate-900">{task.website?.name || 'Website'}</th>
                                 <td data-label="Reason" className="px-4 py-3 font-mono text-xs text-slate-600">{task.reason}</td>
@@ -229,19 +231,25 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                             </tr>
                         ))}
                     </ResponsiveTable>
+                    <Pagination paginator={revocations} />
                 </section>
             )}
 
             {/* Employee Login Activity */}
             <section className="space-y-3">
-                <h2 className="text-lg font-bold text-slate-900">Employee Login &amp; Audit History</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-lg font-bold text-slate-900">Employee Login &amp; Audit History ({logs?.total ?? 0})</h2>
+                    <Link href={`/activity-logs?employee_id=${employee.id}`} className="text-xs font-semibold text-sky-700 hover:underline">
+                        Open in full Activity Logs page &rarr;
+                    </Link>
+                </div>
                 <ResponsiveTable
                     caption="Employee login activity logs"
                     headers={['Time', 'Website', 'Event', 'Status', 'IP', 'Message']}
-                    isEmpty={logs.length === 0}
+                    isEmpty={(logs?.data || []).length === 0}
                     emptyText="No activity recorded for this employee yet."
                 >
-                    {logs.map((log) => (
+                    {(logs?.data || []).map((log) => (
                         <tr key={log.id}>
                             <th scope="row" className="px-4 py-3 text-left text-xs text-slate-500 whitespace-nowrap">{formatDateTime(log.created_at)}</th>
                             <td data-label="Website" className="px-4 py-3 text-xs text-slate-800">{log.website?.name || '—'}</td>
@@ -252,6 +260,7 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                         </tr>
                     ))}
                 </ResponsiveTable>
+                <Pagination paginator={logs} />
             </section>
 
             {/* Assign Websites Modal */}

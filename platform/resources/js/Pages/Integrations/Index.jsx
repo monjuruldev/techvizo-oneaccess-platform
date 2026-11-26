@@ -3,10 +3,12 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { AlertTriangle, Check, CheckCircle2, Copy, Download, KeyRound, Plug, RefreshCw, Rocket, Shield, Trash2, Upload } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
+import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 
-export default function IntegrationsIndex({ settings, registrationKey, plugin, releases = [], outdatedSites = [], platformUrl, connectedCount, totalCount }) {
+export default function IntegrationsIndex({ settings, registrationKey, plugin, releases, outdatedSites = [], platformUrl, connectedCount, totalCount }) {
+    const releaseRows = releases?.data || [];
     const [showPublish, setShowPublish] = useState(false);
     const [copiedRegKey, setCopiedRegKey] = useState(false);
 
@@ -186,7 +188,7 @@ export default function IntegrationsIndex({ settings, registrationKey, plugin, r
             <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                        <h2 className="text-lg font-bold text-slate-900">Plugin Update Releases ({releases.length})</h2>
+                        <h2 className="text-lg font-bold text-slate-900">Plugin Update Releases ({releases?.total ?? releaseRows.length})</h2>
                         <p className="text-xs text-slate-500">
                             Upload new versions of <code>techvizo-rmb-connect.zip</code> to roll out updates across all connected WordPress sites, or roll back by activating a previous release.
                         </p>
@@ -204,10 +206,10 @@ export default function IntegrationsIndex({ settings, registrationKey, plugin, r
                 <ResponsiveTable
                     caption="Published WordPress connector plugin releases"
                     headers={['Version', 'Status', 'Compatibility', 'Size / Checksum', 'Downloads', 'Published', 'Changelog', 'Actions']}
-                    isEmpty={releases.length === 0}
+                    isEmpty={releaseRows.length === 0}
                     emptyText="No plugin releases published yet. Click 'Publish Plugin Update Release' to upload your first ZIP release."
                 >
-                    {releases.map((rel) => (
+                    {releaseRows.map((rel) => (
                         <tr key={rel.id} className="hover:bg-slate-50/80">
                             <th scope="row" className="px-4 py-3.5 text-left font-mono text-sm font-bold text-slate-900 whitespace-nowrap">
                                 v{rel.version}
@@ -268,6 +270,7 @@ export default function IntegrationsIndex({ settings, registrationKey, plugin, r
                         </tr>
                     ))}
                 </ResponsiveTable>
+                <Pagination paginator={releases} />
             </section>
 
             {/* Security & Protocol Parameters */}

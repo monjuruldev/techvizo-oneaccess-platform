@@ -16,8 +16,8 @@ dialog:modal {
 }
 
 dialog::backdrop {
-    background: rgba(15, 23, 42, 0.62);
-    backdrop-filter: blur(2px);
+    background: rgba(9, 9, 11, 0.56);
+    backdrop-filter: blur(3px);
     overflow: hidden;
     overscroll-behavior: contain;
 }
@@ -27,18 +27,131 @@ dialog[open] {
     flex-direction: column;
 }
 
-/* Accessible form controls & focus rings (modern-web-guidance: forms) */
-input:not([type='checkbox']):not([type='radio']),
+/* Premium non-native form controls & branded select styling (modern-web-guidance: forms, branded-select-styling) */
+input:not([type='checkbox']):not([type='radio']):not([type='file']),
 select,
 textarea {
     font: inherit;
-    font-size: max(0.95rem, 1em);
+    font-size: max(0.875rem, 1em);
+    appearance: none;
+    -webkit-appearance: none;
+    background-color: #ffffff;
+    border-color: #e4e4e7;
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 2px rgba(9, 9, 11, 0.03);
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='file']):hover,
+select:hover,
+textarea:hover {
+    border-color: #a1a1aa;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='file']):focus,
+select:focus,
+textarea:focus {
+    outline: none;
+    border-color: #09090b;
+    box-shadow: 0 0 0 3px rgba(9, 9, 11, 0.08);
 }
 
 input:user-invalid,
 select:user-invalid,
 textarea:user-invalid {
     border-color: #dc2626;
+}
+
+/* Custom minimalist chevron for <select> across all browsers */
+select {
+    cursor: pointer;
+    padding-inline-end: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+    background-size: 1rem 1rem;
+}
+
+/* Progressive enhancement: customizable <select> top-layer picker (modern-web-guidance: branded-select-styling) */
+@supports (appearance: base-select) {
+    select,
+    select::picker(select) {
+        appearance: base-select;
+    }
+
+    select {
+        background-image: none;
+        padding-inline-end: 0.75rem;
+        align-items: center;
+    }
+
+    select::picker-icon {
+        color: #71717a;
+        margin-inline-start: auto;
+        transition: transform 150ms ease;
+    }
+
+    select:open::picker-icon {
+        transform: rotate(180deg);
+    }
+
+    select::picker(select) {
+        border: 1px solid #e4e4e7;
+        border-radius: 0.75rem;
+        padding: 0.3rem;
+        background-color: #ffffff;
+        box-shadow: 0 12px 28px rgba(9, 9, 11, 0.12);
+        margin-block-start: 0.25rem;
+    }
+
+    select option {
+        padding: 0.45rem 0.65rem;
+        border-radius: 0.5rem;
+        font-size: 0.875rem;
+        color: #18181b;
+    }
+
+    select option:hover {
+        background-color: #f4f4f5;
+    }
+
+    select option::checkmark {
+        color: #0284c7;
+    }
+}
+
+/* Custom minimalist checkbox styling */
+input[type='checkbox'] {
+    appearance: none;
+    -webkit-appearance: none;
+    inline-size: 1.05rem;
+    block-size: 1.05rem;
+    border-radius: 0.35rem;
+    border: 1.5px solid #d4d4d8;
+    background-color: #ffffff;
+    display: inline-grid;
+    place-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+input[type='checkbox']:hover {
+    border-color: #71717a;
+}
+
+input[type='checkbox']:checked {
+    background-color: #09090b;
+    border-color: #09090b;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 0.75rem 0.75rem;
+}
+
+input[type='checkbox']:focus-visible {
+    outline: 2px solid #0284c7;
+    outline-offset: 2px;
 }
 
 :focus-visible {
@@ -71,7 +184,7 @@ textarea:user-invalid {
     overflow: auto;
     max-inline-size: 100%;
     container-type: inline-size;
-    border-radius: 0.75rem;
+    border-radius: 0.875rem;
 }
 
 .oa-table {

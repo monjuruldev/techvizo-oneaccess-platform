@@ -8,6 +8,7 @@ class OneAccess_Admin {
 
     public function register() {
         add_action( 'admin_menu', array( $this, 'add_menu' ) );
+        add_action( 'in_admin_header', array( $this, 'suppress_external_admin_notices' ), 999 );
         add_filter( 'plugin_action_links_' . ONEACCESS_CONNECT_BASENAME, array( $this, 'plugin_action_links' ), 999 );
         add_filter( 'network_admin_plugin_action_links_' . ONEACCESS_CONNECT_BASENAME, array( $this, 'plugin_action_links' ), 999 );
 
@@ -20,6 +21,27 @@ class OneAccess_Admin {
         add_action( 'admin_post_oneaccess_test_connection', array( $this, 'handle_test_connection' ) );
         add_action( 'admin_post_oneaccess_check_updates', array( $this, 'handle_check_updates' ) );
         add_action( 'admin_post_oneaccess_export_logs', array( $this, 'handle_export_logs' ) );
+        add_action( 'admin_post_oneaccess_dismiss_error', array( $this, 'handle_dismiss_error' ) );
+
+        // AJAX live filtering & pagination endpoints
+        add_action( 'wp_ajax_oneaccess_filter_logs', array( $this, 'ajax_filter_logs' ) );
+        add_action( 'wp_ajax_oneaccess_filter_users', array( $this, 'ajax_filter_users' ) );
+    }
+
+    /**
+     * Keep our plugin screen clean by hiding external WordPress/third-party notices above the shell;
+     * all OneAccess errors, warnings, and notices render neatly inside the plugin UI.
+     */
+    public function suppress_external_admin_notices() {
+        $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+        if ( ! $screen || $screen->id !== 'settings_page_techvizo-oneaccess-connect' ) {
+            return;
+        }
+
+        remove_all_actions( 'admin_notices' );
+        remove_all_actions( 'all_admin_notices' );
+        remove_all_actions( 'user_admin_notices' );
+        remove_all_actions( 'network_admin_notices' );
     }
 
     public static function is_locked_connected() {
@@ -32,7 +54,6 @@ class OneAccess_Admin {
         $activity_url = admin_url( 'options-general.php?page=techvizo-oneaccess-connect&tab=activity' );
 
         if ( self::is_locked_connected() ) {
-            // While connected, remove Deactivate and Delete actions from the Plugins table
             unset( $links['deactivate'], $links['delete'] );
             $links['oneaccess_locked'] = '<span style="color:#0a7d32;font-weight:600;" title="Only an Administrator or Super Administrator in OneAccess can disconnect this site.">Locked by OneAccess</span>';
         }
@@ -121,7 +142,6 @@ class OneAccess_Admin {
 
     /**
      * One-Click Connect using ONLY the OneAccess API Key (embeds Platform URL + secret key).
-     * Automatically registers this website on OneAccess, syncs plugins & themes, and locks the plugin.
      */
     public function handle_auto_connect() {
         if ( ! current_user_can( 'manage_options' ) ) {
@@ -143,12 +163,13 @@ class OneAccess_Admin {
         $platform_url     = '';
         $registration_key = $api_key;
 
-        // Decode embedded platform URL and key from oa_api_... bundle
         if ( strpos( $api_key, 'oa_api_' ) === 0 ) {
             $decoded_json = OneAccess_Crypto::base64url_decode( substr( $api_key, 7 ) );
             $decoded      = is_string( $decoded_json ) ? json_decode( $decoded_json, true ) : null;
             if ( ! is_array( $decoded ) || empty( $decoded['url'] ) || empty( $decoded['key'] ) ) {
-                $this->redirect_notice( 'error', 'Invalid OneAccess API Key format. Copy the complete API Key from OneAccess -> Integration Settings.', 'connection' );
+                $msg = 'Invalid OneAccess API Key format. Copy the complete API Key from OneAccess -> Integration Settings.';
+                OneAccess_Storage::set_last_error( $msg );
+                $this->redirect_notice( 'error', $msg, 'connection' );
             }
             $platform_url     = rtrim( esc_url_raw( (string) $decoded['url'] ), '/' );
             $registration_key = trim( (string) $decoded['key'] );
@@ -159,7 +180,9 @@ class OneAccess_Admin {
         }
 
         if ( $platform_url === '' ) {
-            $this->redirect_notice( 'error', 'Invalid API Key: missing OneAccess server URL. Copy the full oa_api_... key from OneAccess -> Integration Settings.', 'connection' );
+            $msg = 'Invalid API Key: missing OneAccess server URL. Copy the full oa_api_... key from OneAccess -> Integration Settings.';
+            OneAccess_Storage::set_last_error( $msg );
+            $this->redirect_notice( 'error', $msg, 'connection' );
         }
 
         $require_https = stripos( $platform_url, 'https://' ) === 0;
@@ -198,8 +221,10 @@ class OneAccess_Admin {
         );
 
         if ( is_wp_error( $response ) ) {
-            OneAccess_Storage::log_event( 'site.connect_failed', 'failure', 'Auto-connect failed: ' . $response->get_error_message() );
-            $this->redirect_notice( 'error', 'Could not reach OneAccess platform (' . $platform_url . '): ' . $response->get_error_message(), 'connection' );
+            $err = 'Could not reach OneAccess platform (' . $platform_url . '): ' . $response->get_error_message();
+            OneAccess_Storage::set_last_error( $err );
+            OneAccess_Storage::log_event( 'site.connect_failed', 'failure', $err );
+            $this->redirect_notice( 'error', $err, 'connection' );
         }
 
         $code = wp_remote_retrieve_response_code( $response );
@@ -207,24 +232,28 @@ class OneAccess_Admin {
 
         if ( $code !== 200 || empty( $body['site_secret'] ) || empty( $body['site_key'] ) ) {
             $msg = is_array( $body ) && ! empty( $body['message'] ) ? $body['message'] : 'Connection rejected (HTTP ' . $code . ').';
+            OneAccess_Storage::set_last_error( $msg );
             OneAccess_Storage::log_event( 'site.connect_failed', 'failure', $msg );
             $this->redirect_notice( 'error', $msg, 'connection' );
         }
 
-        $settings                      = OneAccess_Storage::get_settings();
-        $settings['connected']         = true;
-        $settings['platform_url']      = esc_url_raw( (string) ( $body['platform_url'] ?? $platform_url ) );
-        $settings['platform_name']     = sanitize_text_field( (string) ( $body['platform_name'] ?? 'Techvizo/RMB OneAccess' ) );
-        $settings['site_key']          = sanitize_text_field( (string) $body['site_key'] );
-        $settings['confirm_endpoint']  = esc_url_raw( (string) ( $body['confirm_endpoint'] ?? '' ) );
-        $settings['require_https']     = $require_https;
-        $settings['connected_at']      = gmdate( 'c' );
-        $settings['last_heartbeat_at'] = gmdate( 'c' );
+        $settings                             = OneAccess_Storage::get_settings();
+        $settings['connected']                = true;
+        $settings['platform_url']             = esc_url_raw( (string) ( $body['platform_url'] ?? $platform_url ) );
+        $settings['platform_name']            = sanitize_text_field( (string) ( $body['platform_name'] ?? 'Techvizo/RMB OneAccess' ) );
+        $settings['site_key']                 = sanitize_text_field( (string) $body['site_key'] );
+        $settings['confirm_endpoint']         = esc_url_raw( (string) ( $body['confirm_endpoint'] ?? '' ) );
+        $settings['require_https']            = $require_https;
+        $settings['connected_at']             = gmdate( 'c' );
+        $settings['last_heartbeat_at']        = gmdate( 'c' );
+        $settings['installed_plugin_version'] = ONEACCESS_CONNECT_VERSION;
+        $settings['last_error']               = '';
+        $settings['last_error_at']            = '';
         OneAccess_Storage::set_site_secret( $settings, (string) $body['site_secret'] );
         OneAccess_Storage::save_settings( $settings );
 
         OneAccess_Storage::log_event( 'site.auto_connected', 'success', 'Website automatically registered via API Key, synced inventory, and locked with OneAccess.' );
-        $this->redirect_notice( 'success', 'Connected & Locked! This website and all installed plugins & themes are now synced with Techvizo/RMB OneAccess.', 'connection' );
+        $this->redirect_notice( 'success', 'Connected & Locked! This website, plugins, themes, and activity logs are now synced with Techvizo/RMB OneAccess.', 'connection' );
     }
 
     public function handle_test_connection() {
@@ -234,7 +263,11 @@ class OneAccess_Admin {
         check_admin_referer( 'oneaccess_test_conn_action', 'oneaccess_test_conn_nonce' );
 
         $result = OneAccess_Updater::send_heartbeat();
-        $this->redirect_notice( $result['ok'] ? 'success' : 'error', $result['message'] . ' (Plugins, themes & activity logs synced)', 'connection' );
+        $msg    = $result['ok']
+            ? $result['message'] . ' (Plugins, themes & activity logs synced)'
+            : $result['message'];
+
+        $this->redirect_notice( $result['ok'] ? 'success' : 'error', $msg, 'connection' );
     }
 
     public function handle_check_updates() {
@@ -243,6 +276,8 @@ class OneAccess_Admin {
         }
         check_admin_referer( 'oneaccess_check_updates_action', 'oneaccess_check_updates_nonce' );
 
+        delete_transient( OneAccess_Updater::CACHE_KEY );
+        OneAccess_Updater::clear_wp_update_response();
         $result = OneAccess_Updater::check_now( true );
         delete_site_transient( 'update_plugins' );
         wp_update_plugins();
@@ -251,11 +286,24 @@ class OneAccess_Admin {
             $this->redirect_notice( 'error', $result->get_error_message(), 'updates' );
         }
 
-        $msg = ! empty( $result['update_available'] )
+        $is_newer = ! empty( $result['version'] ) && version_compare( ONEACCESS_CONNECT_VERSION, (string) $result['version'], '<' );
+        $msg      = $is_newer
             ? 'New release v' . $result['version'] . ' is available! Click "Install Update Now" below.'
             : 'You are running the latest release (v' . ONEACCESS_CONNECT_VERSION . ').';
 
         $this->redirect_notice( 'success', $msg, 'updates' );
+    }
+
+    public function handle_dismiss_error() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_die( 'Insufficient permissions.' );
+        }
+        check_admin_referer( 'oneaccess_dismiss_error_action', 'oneaccess_dismiss_error_nonce' );
+
+        OneAccess_Storage::clear_last_error();
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing
+        $tab = isset( $_POST['tab'] ) ? sanitize_key( wp_unslash( $_POST['tab'] ) ) : 'connection';
+        $this->redirect_notice( 'success', 'Cleared last error notice.', $tab );
     }
 
     public function handle_export_logs() {
@@ -304,6 +352,99 @@ class OneAccess_Admin {
         exit;
     }
 
+    /**
+     * AJAX endpoint for instant live filtering & pagination of Activity Logs without reloading WP Admin.
+     */
+    public function ajax_filter_logs() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+        }
+        check_ajax_referer( 'oneaccess_ajax_filter', 'nonce' );
+
+        $event    = isset( $_POST['oa_event'] ) ? sanitize_text_field( wp_unslash( $_POST['oa_event'] ) ) : '';
+        $status   = isset( $_POST['oa_status'] ) ? sanitize_key( wp_unslash( $_POST['oa_status'] ) ) : '';
+        $search   = isset( $_POST['oa_search'] ) ? sanitize_text_field( wp_unslash( $_POST['oa_search'] ) ) : '';
+        $per_page = isset( $_POST['oa_per_page'] ) ? absint( $_POST['oa_per_page'] ) : 15;
+        if ( ! in_array( $per_page, array( 15, 25, 50, 100 ), true ) ) {
+            $per_page = 15;
+        }
+        $paged = isset( $_POST['oa_paged'] ) ? max( 1, absint( $_POST['oa_paged'] ) ) : 1;
+
+        $result   = OneAccess_Storage::query_logs(
+            array(
+                'event'    => $event,
+                'status'   => $status,
+                'search'   => $search,
+                'per_page' => $per_page,
+                'paged'    => $paged,
+            )
+        );
+        $base_url = admin_url( 'options-general.php?page=techvizo-oneaccess-connect' );
+
+        wp_send_json_success(
+            array(
+                'rows_html'       => $this->build_log_rows_html( $result['items'] ),
+                'pagination_html' => $this->build_pagination_html(
+                    $result['paged'],
+                    $result['pages'],
+                    $result['total'],
+                    $result['per_page'],
+                    $base_url,
+                    array(
+                        'tab'         => 'activity',
+                        'oa_event'    => $event,
+                        'oa_status'   => $status,
+                        'oa_search'   => $search,
+                        'oa_per_page' => $per_page,
+                    ),
+                    'oa_paged',
+                    'logs'
+                ),
+                'total'           => $result['total'],
+                'paged'           => $result['paged'],
+                'pages'           => $result['pages'],
+            )
+        );
+    }
+
+    /**
+     * AJAX endpoint for live search, status filter & pagination of Managed Users.
+     */
+    public function ajax_filter_users() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
+        }
+        check_ajax_referer( 'oneaccess_ajax_filter', 'nonce' );
+
+        $search = isset( $_POST['oa_user_search'] ) ? sanitize_text_field( wp_unslash( $_POST['oa_user_search'] ) ) : '';
+        $status = isset( $_POST['oa_user_status'] ) ? sanitize_key( wp_unslash( $_POST['oa_user_status'] ) ) : '';
+        $paged  = isset( $_POST['oa_users_paged'] ) ? max( 1, absint( $_POST['oa_users_paged'] ) ) : 1;
+
+        $data     = $this->query_managed_users( $search, $status, $paged, 15 );
+        $base_url = admin_url( 'options-general.php?page=techvizo-oneaccess-connect' );
+
+        wp_send_json_success(
+            array(
+                'rows_html'       => $this->build_user_rows_html( $data['items'] ),
+                'pagination_html' => $this->build_pagination_html(
+                    $data['paged'],
+                    $data['pages'],
+                    $data['total'],
+                    $data['per_page'],
+                    $base_url,
+                    array(
+                        'tab'            => 'users',
+                        'oa_user_search' => $search,
+                        'oa_user_status' => $status,
+                    ),
+                    'oa_users_paged',
+                    'users'
+                ),
+                'total'           => $data['total'],
+            )
+        );
+    }
+
     public function render_page() {
         if ( ! current_user_can( 'manage_options' ) ) {
             return;
@@ -321,7 +462,9 @@ class OneAccess_Admin {
         $is_connected  = self::is_locked_connected();
         $stats         = OneAccess_Storage::log_stats();
         $update_cache  = get_transient( OneAccess_Updater::CACHE_KEY );
-        $has_update    = is_array( $update_cache ) && ! empty( $update_cache['update_available'] ) && version_compare( ONEACCESS_CONNECT_VERSION, (string) $update_cache['version'], '<' );
+        $has_update    = is_array( $update_cache )
+            && ! empty( $update_cache['version'] )
+            && version_compare( ONEACCESS_CONNECT_VERSION, (string) $update_cache['version'], '<' );
         $managed_count = count(
             get_users(
                 array(
@@ -331,36 +474,27 @@ class OneAccess_Admin {
             )
         );
 
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        $notice_type = isset( $_GET['oa_notice_type'] ) ? sanitize_key( wp_unslash( $_GET['oa_notice_type'] ) ) : '';
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        $notice_msg  = isset( $_GET['oa_notice_msg'] ) ? sanitize_text_field( wp_unslash( $_GET['oa_notice_msg'] ) ) : '';
-
         $base_url = admin_url( 'options-general.php?page=techvizo-oneaccess-connect' );
         global $wp_version;
 
         $tabs = array(
             'connection' => array(
                 'label' => 'Connection',
-                'desc'  => 'API key & diagnostics',
                 'badge' => null,
                 'icon'  => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
             ),
             'activity'   => array(
                 'label' => 'Activity Logs',
-                'desc'  => 'Live WP & SSO audit',
                 'badge' => (string) (int) $stats['total'],
                 'icon'  => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
             ),
             'users'      => array(
                 'label' => 'Managed Users',
-                'desc'  => 'Synced team accounts',
                 'badge' => (string) (int) $managed_count,
                 'icon'  => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
             ),
             'updates'    => array(
                 'label' => 'Plugin Updates',
-                'desc'  => 'Signed releases',
                 'badge' => $has_update ? 'New' : null,
                 'tone'  => $has_update ? 'amber' : '',
                 'icon'  => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
@@ -370,20 +504,20 @@ class OneAccess_Admin {
         <style>
             #oa-connect-app {
                 font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-                max-width: 1180px;
-                margin: 20px 20px 24px 0;
+                max-width: 1200px;
+                margin: 20px 20px 28px 0;
                 color: #09090b;
             }
             #oa-connect-app * { box-sizing: border-box; }
             .oa-shell {
                 display: grid;
                 grid-template-columns: 248px minmax(0, 1fr);
-                min-height: 620px;
+                min-height: 640px;
                 background: #ffffff;
                 border: 1px solid #e4e4e7;
                 border-radius: 16px;
                 overflow: hidden;
-                box-shadow: 0 1px 3px rgba(9, 9, 11, 0.04);
+                box-shadow: 0 2px 8px rgba(9, 9, 11, 0.04);
             }
             .oa-sidebar {
                 display: flex;
@@ -411,17 +545,8 @@ class OneAccess_Admin {
                 justify-content: center;
                 flex-shrink: 0;
             }
-            .oa-brand-title {
-                font-size: 13.5px;
-                font-weight: 600;
-                color: #09090b;
-                line-height: 1.2;
-            }
-            .oa-brand-sub {
-                font-size: 11px;
-                color: #71717a;
-                margin-top: 2px;
-            }
+            .oa-brand-title { font-size: 13.5px; font-weight: 600; color: #09090b; line-height: 1.2; }
+            .oa-brand-sub { font-size: 11px; color: #71717a; margin-top: 2px; }
             .oa-status-pill {
                 display: inline-flex;
                 align-items: center;
@@ -453,11 +578,7 @@ class OneAccess_Admin {
             }
             .oa-side-tab:hover { background: #f4f4f5; color: #09090b; }
             .oa-side-tab:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
-            .oa-side-tab[aria-current="page"] {
-                background: #09090b;
-                color: #ffffff;
-                font-weight: 600;
-            }
+            .oa-side-tab[aria-current="page"] { background: #09090b; color: #ffffff; font-weight: 600; }
             .oa-side-tab[aria-current="page"]::before {
                 content: "";
                 position: absolute;
@@ -476,10 +597,7 @@ class OneAccess_Admin {
                 background: #e4e4e7;
                 color: #3f3f46;
             }
-            .oa-side-tab[aria-current="page"] .oa-side-tab-badge {
-                background: rgba(255,255,255,0.18);
-                color: #ffffff;
-            }
+            .oa-side-tab[aria-current="page"] .oa-side-tab-badge { background: rgba(255,255,255,0.18); color: #ffffff; }
             .oa-side-tab-badge.is-amber { background: #fef3c7; color: #92400e; }
             .oa-side-footer {
                 margin-top: 16px;
@@ -489,11 +607,7 @@ class OneAccess_Admin {
                 color: #71717a;
                 line-height: 1.5;
             }
-            .oa-content {
-                padding: 28px 32px;
-                background: #ffffff;
-                min-width: 0;
-            }
+            .oa-content { padding: 28px 32px; background: #ffffff; min-width: 0; }
             .oa-header {
                 display: flex;
                 flex-wrap: wrap;
@@ -502,26 +616,24 @@ class OneAccess_Admin {
                 gap: 12px;
                 padding-bottom: 18px;
                 border-bottom: 1px solid #f4f4f5;
-                margin-bottom: 22px;
+                margin-bottom: 20px;
             }
-            .oa-header h2 {
-                margin: 0;
-                font-size: 18px;
-                font-weight: 600;
-                letter-spacing: -0.015em;
-                color: #09090b;
-            }
+            .oa-header h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.015em; color: #09090b; }
             .oa-header p { margin: 4px 0 0; font-size: 13px; color: #71717a; }
+            .oa-alerts-stack { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
             .oa-alert {
                 display: flex;
+                flex-wrap: wrap;
                 align-items: center;
                 justify-content: space-between;
                 gap: 12px;
                 padding: 12px 16px;
                 border-radius: 12px;
                 font-size: 13px;
-                margin-bottom: 18px;
+                line-height: 1.45;
             }
+            .oa-alert-body { display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 220px; }
+            .oa-alert-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
             .oa-alert-success { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
             .oa-alert-error { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
             .oa-alert-warning { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
@@ -532,37 +644,105 @@ class OneAccess_Admin {
                 background: #ffffff;
                 margin-bottom: 18px;
             }
-            .oa-card-dark-accent {
-                border: 1.5px solid #09090b;
-                background: #fafafa;
-            }
-            .oa-card-title {
-                margin: 0 0 4px;
-                font-size: 15px;
-                font-weight: 600;
-                color: #09090b;
-            }
+            .oa-card-dark-accent { border: 1.5px solid #18181b; background: #fafafa; }
+            .oa-card-title { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: #09090b; }
             .oa-card-sub { margin: 0 0 16px; font-size: 13px; color: #71717a; }
-            .oa-grid-2 {
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: 14px 24px;
-            }
-            .oa-kv-label {
-                font-size: 11px;
-                font-weight: 600;
-                text-transform: uppercase;
-                letter-spacing: 0.04em;
-                color: #71717a;
-                margin-bottom: 3px;
-            }
+            .oa-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; }
+            .oa-kv-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #71717a; margin-bottom: 3px; }
             .oa-kv-val { font-size: 13px; color: #09090b; word-break: break-word; }
-            .oa-kv-val code {
-                background: #f4f4f5;
-                padding: 2px 6px;
-                border-radius: 6px;
-                font-size: 12px;
-                color: #18181b;
+            .oa-kv-val code { background: #f4f4f5; padding: 2px 6px; border-radius: 6px; font-size: 12px; color: #18181b; }
+
+            /* Premium Non-Native Form Controls (override WP Admin native forms.css) */
+            #oa-connect-app .oa-field-wrap { position: relative; display: flex; align-items: center; }
+            #oa-connect-app .oa-field-icon {
+                position: absolute;
+                inset-inline-start: 12px;
+                color: #a1a1aa;
+                pointer-events: none;
+                display: inline-flex;
+            }
+            #oa-connect-app input[type="text"].oa-input,
+            #oa-connect-app input[type="search"].oa-input,
+            #oa-connect-app input[type="url"].oa-input,
+            #oa-connect-app select.oa-select {
+                appearance: none !important;
+                -webkit-appearance: none !important;
+                min-height: 40px !important;
+                height: auto !important;
+                padding: 8px 14px !important;
+                border: 1px solid #e4e4e7 !important;
+                border-radius: 11px !important;
+                background-color: #ffffff !important;
+                color: #09090b !important;
+                font-size: 13px !important;
+                font-weight: 450 !important;
+                line-height: 1.4 !important;
+                box-shadow: 0 1px 2px rgba(9, 9, 11, 0.03) !important;
+                transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease !important;
+                max-width: 100% !important;
+            }
+            #oa-connect-app input.oa-input-has-icon { padding-inline-start: 36px !important; }
+            #oa-connect-app input.oa-input::placeholder { color: #a1a1aa !important; }
+            #oa-connect-app input.oa-input:hover,
+            #oa-connect-app select.oa-select:hover { border-color: #a1a1aa !important; }
+            #oa-connect-app input.oa-input:focus,
+            #oa-connect-app select.oa-select:focus {
+                outline: none !important;
+                border-color: #09090b !important;
+                box-shadow: 0 0 0 3px rgba(9, 9, 11, 0.08) !important;
+            }
+            #oa-connect-app select.oa-select {
+                padding-inline-end: 34px !important;
+                cursor: pointer;
+                background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+                background-repeat: no-repeat !important;
+                background-position: right 10px center !important;
+                background-size: 15px 15px !important;
+            }
+            @supports (appearance: base-select) {
+                #oa-connect-app select.oa-select,
+                #oa-connect-app select.oa-select::picker(select) {
+                    appearance: base-select !important;
+                }
+                #oa-connect-app select.oa-select {
+                    background-image: none !important;
+                    padding-inline-end: 12px !important;
+                    align-items: center;
+                }
+                #oa-connect-app select.oa-select::picker-icon {
+                    color: #71717a;
+                    margin-inline-start: auto;
+                    transition: transform 0.15s ease;
+                }
+                #oa-connect-app select.oa-select:open::picker-icon { transform: rotate(180deg); }
+                #oa-connect-app select.oa-select::picker(select) {
+                    border: 1px solid #e4e4e7;
+                    border-radius: 12px;
+                    padding: 4px;
+                    background: #ffffff;
+                    box-shadow: 0 12px 28px rgba(9, 9, 11, 0.12);
+                    margin-block-start: 4px;
+                }
+                #oa-connect-app select.oa-select option {
+                    padding: 7px 10px;
+                    border-radius: 8px;
+                    font-size: 13px;
+                    color: #18181b;
+                }
+                #oa-connect-app select.oa-select option:hover { background: #f4f4f5; }
+                #oa-connect-app select.oa-select option::checkmark { color: #0284c7; }
+            }
+
+            .oa-filter-bar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 10px;
+                padding: 12px 14px;
+                background: #fafafa;
+                border: 1px solid #e4e4e7;
+                border-radius: 12px;
+                margin-bottom: 14px;
             }
             .oa-btn {
                 display: inline-flex;
@@ -570,54 +750,27 @@ class OneAccess_Admin {
                 justify-content: center;
                 gap: 6px;
                 min-height: 38px;
-                padding: 0 16px;
+                padding: 0 15px;
                 border-radius: 10px;
                 font-size: 13px;
                 font-weight: 600;
                 text-decoration: none;
                 cursor: pointer;
                 border: 1px solid transparent;
-                transition: background 0.15s ease, border-color 0.15s ease;
+                transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
             }
+            .oa-btn-sm { min-height: 32px; padding: 0 11px; font-size: 12px; border-radius: 8px; }
             .oa-btn-primary { background: #09090b; color: #ffffff; }
             .oa-btn-primary:hover { background: #27272a; color: #ffffff; }
             .oa-btn-secondary { background: #ffffff; color: #18181b; border-color: #d4d4d8; }
             .oa-btn-secondary:hover { background: #f4f4f5; color: #09090b; }
-            .oa-input {
-                width: 100%;
-                min-height: 42px;
-                padding: 8px 12px;
-                border: 1px solid #d4d4d8;
-                border-radius: 10px;
-                background: #ffffff;
-                font-size: 13px;
-                color: #09090b;
-            }
-            .oa-input:focus { outline: 2px solid #09090b; outline-offset: 1px; border-color: #09090b; }
-            .oa-kpi-grid {
-                display: grid;
-                grid-template-columns: repeat(4, minmax(0, 1fr));
-                gap: 12px;
-                margin-bottom: 18px;
-            }
-            .oa-kpi {
-                border: 1px solid #e4e4e7;
-                border-radius: 12px;
-                padding: 14px 16px;
-                background: #fafafa;
-            }
+            .oa-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+            .oa-kpi { border: 1px solid #e4e4e7; border-radius: 12px; padding: 14px 16px; background: #fafafa; }
             .oa-kpi-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #71717a; }
             .oa-kpi-val { font-size: 22px; font-weight: 600; margin-top: 4px; color: #09090b; font-variant-numeric: tabular-nums; }
-            .oa-table-wrap {
-                border: 1px solid #e4e4e7;
-                border-radius: 12px;
-                overflow-x: auto;
-            }
-            .oa-table {
-                width: 100%;
-                border-collapse: collapse;
-                font-size: 12.5px;
-            }
+            .oa-table-wrap { border: 1px solid #e4e4e7; border-radius: 12px; overflow-x: auto; transition: opacity 0.15s ease; }
+            .oa-table-wrap.is-loading { opacity: 0.52; pointer-events: none; }
+            .oa-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
             .oa-table th {
                 text-align: left;
                 padding: 10px 14px;
@@ -630,24 +783,43 @@ class OneAccess_Admin {
                 border-bottom: 1px solid #e4e4e7;
                 white-space: nowrap;
             }
-            .oa-table td {
-                padding: 11px 14px;
-                border-bottom: 1px solid #f4f4f5;
-                color: #27272a;
-                vertical-align: top;
-            }
+            .oa-table td { padding: 11px 14px; border-bottom: 1px solid #f4f4f5; color: #27272a; vertical-align: top; }
             .oa-table tr:last-child td { border-bottom: 0; }
-            .oa-pill {
-                display: inline-flex;
-                align-items: center;
-                padding: 2px 8px;
-                border-radius: 999px;
-                font-size: 11px;
-                font-weight: 600;
-            }
+            .oa-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
             .oa-pill-green { background: #ecfdf5; color: #065f46; }
             .oa-pill-red { background: #fef2f2; color: #991b1b; }
             .oa-pill-gray { background: #f4f4f5; color: #3f3f46; }
+            .oa-pagination {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: space-between;
+                align-items: center;
+                gap: 10px;
+                margin-top: 14px;
+                font-size: 12.5px;
+                color: #71717a;
+            }
+            .oa-page-list { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+            .oa-page-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                min-width: 34px;
+                min-height: 34px;
+                padding: 0 10px;
+                border-radius: 9px;
+                border: 1px solid #e4e4e7;
+                background: #ffffff;
+                color: #3f3f46;
+                font-size: 12px;
+                font-weight: 600;
+                text-decoration: none;
+                cursor: pointer;
+                transition: background 0.12s ease, border-color 0.12s ease;
+            }
+            .oa-page-btn:hover { background: #f4f4f5; color: #09090b; border-color: #d4d4d8; }
+            .oa-page-btn.is-active { background: #09090b; color: #ffffff; border-color: #09090b; }
+            .oa-page-btn.is-disabled { opacity: 0.45; pointer-events: none; background: #fafafa; }
             @media (forced-colors: active) {
                 .oa-side-tab[aria-current="page"] { border: 2px solid Highlight; }
                 .oa-side-tab[aria-current="page"]::before { background: Highlight; }
@@ -710,26 +882,13 @@ class OneAccess_Admin {
 
                 <!-- Right Content Pane -->
                 <main class="oa-content">
-                    <?php if ( $notice_msg !== '' ) : ?>
-                        <div class="oa-alert <?php echo $notice_type === 'error' ? 'oa-alert-error' : 'oa-alert-success'; ?>" role="status">
-                            <span><?php echo esc_html( $notice_msg ); ?></span>
-                        </div>
-                    <?php endif; ?>
-
-                    <?php if ( $has_update && $active_tab !== 'updates' ) : ?>
-                        <div class="oa-alert oa-alert-warning" role="status">
-                            <span>
-                                <strong>Update Available:</strong> OneAccess Connect <strong>v<?php echo esc_html( (string) $update_cache['version'] ); ?></strong> is ready to install.
-                            </span>
-                            <a href="<?php echo esc_url( add_query_arg( 'tab', 'updates', $base_url ) ); ?>" class="oa-btn oa-btn-primary">View Update</a>
-                        </div>
-                    <?php endif; ?>
+                    <?php $this->render_inline_alerts( $settings, $is_connected, $active_tab, $base_url, $update_cache, $has_update ); ?>
 
                     <?php
                     if ( $active_tab === 'activity' ) {
                         $this->render_activity_tab( $base_url, $stats );
                     } elseif ( $active_tab === 'users' ) {
-                        $this->render_users_tab();
+                        $this->render_users_tab( $base_url );
                     } elseif ( $active_tab === 'updates' ) {
                         $this->render_updates_tab( $settings, $update_cache, $has_update );
                     } else {
@@ -740,6 +899,113 @@ class OneAccess_Admin {
             </div>
         </div>
         <?php
+    }
+
+    /**
+     * Surface ALL errors, warnings, and notices cleanly inside the plugin UI.
+     */
+    private function render_inline_alerts( array $settings, $is_connected, $active_tab, $base_url, $update_cache, $has_update ) {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $notice_type = isset( $_GET['oa_notice_type'] ) ? sanitize_key( wp_unslash( $_GET['oa_notice_type'] ) ) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $notice_msg  = isset( $_GET['oa_notice_msg'] ) ? sanitize_text_field( wp_unslash( $_GET['oa_notice_msg'] ) ) : '';
+
+        $alerts = array();
+
+        if ( $notice_msg !== '' ) {
+            $alerts[] = array(
+                'type'    => in_array( $notice_type, array( 'error', 'warning', 'success' ), true ) ? $notice_type : 'success',
+                'title'   => $notice_type === 'error' ? 'Error:' : ( $notice_type === 'warning' ? 'Warning:' : 'Done:' ),
+                'message' => $notice_msg,
+                'actions' => '',
+            );
+        }
+
+        if ( ! empty( $settings['last_error'] ) && $settings['last_error'] !== $notice_msg ) {
+            $dismiss_form  = '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin:0;">';
+            $dismiss_form .= '<input type="hidden" name="action" value="oneaccess_dismiss_error">';
+            $dismiss_form .= '<input type="hidden" name="tab" value="' . esc_attr( $active_tab ) . '">';
+            $dismiss_form .= wp_nonce_field( 'oneaccess_dismiss_error_action', 'oneaccess_dismiss_error_nonce', true, false );
+            $dismiss_form .= '<button type="submit" class="oa-btn oa-btn-secondary oa-btn-sm">Dismiss</button></form>';
+
+            $alerts[] = array(
+                'type'    => 'error',
+                'title'   => 'Last Plugin Error' . ( ! empty( $settings['last_error_at'] ) ? ' (' . esc_html( $settings['last_error_at'] ) . ')' : '' ) . ':',
+                'message' => (string) $settings['last_error'],
+                'actions' => $dismiss_form,
+            );
+        }
+
+        if ( ! $is_connected && $active_tab !== 'connection' ) {
+            $alerts[] = array(
+                'type'    => 'warning',
+                'title'   => 'Not Connected:',
+                'message' => 'This WordPress site is not yet connected to OneAccess. Paste your OneAccess API Key in the Connection tab.',
+                'actions' => '<a href="' . esc_url( add_query_arg( 'tab', 'connection', $base_url ) ) . '" class="oa-btn oa-btn-primary oa-btn-sm">Connect Now</a>',
+            );
+        }
+
+        if ( $is_connected && ! is_ssl() && ! empty( $settings['require_https'] ) ) {
+            $alerts[] = array(
+                'type'    => 'warning',
+                'title'   => 'HTTPS Policy Warning:',
+                'message' => 'HTTPS enforcement is enabled, but this WordPress site is currently served over HTTP. One-click SSO callbacks will be rejected until SSL/HTTPS is active.',
+                'actions' => '',
+            );
+        }
+
+        if ( $is_connected ) {
+            $unsynced = OneAccess_Storage::unsynced_count();
+            if ( $unsynced > 0 ) {
+                $sync_btn  = '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin:0;">';
+                $sync_btn .= '<input type="hidden" name="action" value="oneaccess_test_connection">';
+                $sync_btn .= wp_nonce_field( 'oneaccess_test_conn_action', 'oneaccess_test_conn_nonce', true, false );
+                $sync_btn .= '<button type="submit" class="oa-btn oa-btn-secondary oa-btn-sm">Sync Now</button></form>';
+
+                $alerts[] = array(
+                    'type'    => 'warning',
+                    'title'   => 'Pending Log Sync:',
+                    'message' => $unsynced . ' local WordPress activity log(s) have not been synced to the central OneAccess platform yet.',
+                    'actions' => $sync_btn,
+                );
+            }
+        }
+
+        $recent_failures = OneAccess_Storage::recent_failure_count( 24 );
+        if ( $recent_failures > 0 && $active_tab !== 'activity' ) {
+            $alerts[] = array(
+                'type'    => 'warning',
+                'title'   => 'Security / Activity Warning:',
+                'message' => $recent_failures . ' failed or blocked event(s) recorded on this site in the last 24 hours.',
+                'actions' => '<a href="' . esc_url( add_query_arg( array( 'tab' => 'activity', 'oa_status' => 'failure' ), $base_url ) ) . '" class="oa-btn oa-btn-secondary oa-btn-sm">Inspect Failures</a>',
+            );
+        }
+
+        if ( $has_update && $active_tab !== 'updates' ) {
+            $alerts[] = array(
+                'type'    => 'warning',
+                'title'   => 'Plugin Update Available:',
+                'message' => 'OneAccess Connect v' . (string) $update_cache['version'] . ' is published on your OneAccess platform (running v' . ONEACCESS_CONNECT_VERSION . ').',
+                'actions' => '<a href="' . esc_url( add_query_arg( 'tab', 'updates', $base_url ) ) . '" class="oa-btn oa-btn-primary oa-btn-sm">View Update</a>',
+            );
+        }
+
+        if ( empty( $alerts ) ) {
+            return;
+        }
+
+        echo '<div class="oa-alerts-stack" role="region" aria-label="Plugin alerts and notices">';
+        foreach ( $alerts as $a ) {
+            $cls = $a['type'] === 'error' ? 'oa-alert-error' : ( $a['type'] === 'warning' ? 'oa-alert-warning' : 'oa-alert-success' );
+            echo '<div class="oa-alert ' . esc_attr( $cls ) . '" role="' . ( $a['type'] === 'error' ? 'alert' : 'status' ) . '">';
+            echo '<div class="oa-alert-body"><div><strong>' . esc_html( $a['title'] ) . '</strong> ' . esc_html( $a['message'] ) . '</div></div>';
+            if ( ! empty( $a['actions'] ) ) {
+                // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+                echo '<div class="oa-alert-actions">' . $a['actions'] . '</div>';
+            }
+            echo '</div>';
+        }
+        echo '</div>';
     }
 
     private function render_connection_tab( array $settings, $has_secret, $is_connected, array $stats ) {
@@ -782,7 +1048,7 @@ class OneAccess_Admin {
                         spellcheck="false"
                         placeholder="oa_api_..."
                         class="oa-input"
-                        style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-bottom:10px;"
+                        style="width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-bottom:10px;"
                     >
 
                     <details style="margin-bottom:16px;">
@@ -793,7 +1059,7 @@ class OneAccess_Admin {
                                 type="url"
                                 placeholder="e.g. https://login.wmihosting.com"
                                 class="oa-input"
-                                style="max-width:440px;"
+                                style="width:100%;max-width:440px;"
                             >
                         </div>
                     </details>
@@ -802,7 +1068,7 @@ class OneAccess_Admin {
                 </form>
             </div>
         <?php else : ?>
-            <div class="oa-alert oa-alert-success">
+            <div class="oa-alert oa-alert-success" style="margin-bottom:18px;">
                 <span>
                     <strong>Protected Connection Active:</strong> Managed by <strong><?php echo esc_html( $settings['platform_name'] ); ?></strong>. Plugin deactivation and removal are locked inside WordPress until an Administrator disconnects this site from OneAccess.
                 </span>
@@ -878,29 +1144,35 @@ class OneAccess_Admin {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         $filter_search = isset( $_GET['oa_search'] ) ? sanitize_text_field( wp_unslash( $_GET['oa_search'] ) ) : '';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        $paged         = isset( $_GET['oa_paged'] ) ? max( 1, absint( $_GET['oa_paged'] ) ) : 1;
+        $per_page      = isset( $_GET['oa_per_page'] ) ? absint( $_GET['oa_per_page'] ) : 15;
+        if ( ! in_array( $per_page, array( 15, 25, 50, 100 ), true ) ) {
+            $per_page = 15;
+        }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $paged = isset( $_GET['oa_paged'] ) ? max( 1, absint( $_GET['oa_paged'] ) ) : 1;
 
-        $events = OneAccess_Storage::distinct_events();
-        $result = OneAccess_Storage::query_logs(
+        $events     = OneAccess_Storage::distinct_events();
+        $result     = OneAccess_Storage::query_logs(
             array(
                 'event'    => $filter_event,
                 'status'   => $filter_status,
                 'search'   => $filter_search,
-                'per_page' => 25,
+                'per_page' => $per_page,
                 'paged'    => $paged,
             )
         );
+        $ajax_nonce = wp_create_nonce( 'oneaccess_ajax_filter' );
         ?>
         <div class="oa-header">
             <div>
                 <h2>Activity Logs</h2>
-                <p>All local WordPress &amp; OneAccess SSO events — synced automatically to your central OneAccess dashboard.</p>
+                <p>Live AJAX-filtered audit trail of WordPress &amp; OneAccess SSO events synced to your central platform.</p>
             </div>
-            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+            <form id="oa-export-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
                 <input type="hidden" name="action" value="oneaccess_export_logs">
-                <input type="hidden" name="event" value="<?php echo esc_attr( $filter_event ); ?>">
-                <input type="hidden" name="status" value="<?php echo esc_attr( $filter_status ); ?>">
-                <input type="hidden" name="search" value="<?php echo esc_attr( $filter_search ); ?>">
+                <input type="hidden" name="event" id="oa-exp-event" value="<?php echo esc_attr( $filter_event ); ?>">
+                <input type="hidden" name="status" id="oa-exp-status" value="<?php echo esc_attr( $filter_status ); ?>">
+                <input type="hidden" name="search" id="oa-exp-search" value="<?php echo esc_attr( $filter_search ); ?>">
                 <?php wp_nonce_field( 'oneaccess_export_logs_action', 'oneaccess_export_logs_nonce' ); ?>
                 <button type="submit" class="oa-btn oa-btn-secondary">Export CSV</button>
             </form>
@@ -925,28 +1197,40 @@ class OneAccess_Admin {
             </div>
         </div>
 
-        <form method="get" action="<?php echo esc_url( admin_url( 'options-general.php' ) ); ?>" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;">
+        <form id="oa-logs-filter-form" method="get" action="<?php echo esc_url( admin_url( 'options-general.php' ) ); ?>" class="oa-filter-bar">
             <input type="hidden" name="page" value="techvizo-oneaccess-connect">
             <input type="hidden" name="tab" value="activity">
-            <input type="search" name="oa_search" value="<?php echo esc_attr( $filter_search ); ?>" placeholder="Search actor, IP, message..." class="oa-input" style="max-width:240px;min-height:36px;">
-            <select name="oa_event" class="oa-input" style="max-width:200px;min-height:36px;">
+
+            <div class="oa-field-wrap" style="flex:1;min-width:210px;">
+                <span class="oa-field-icon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                </span>
+                <input id="oa-f-search" type="search" name="oa_search" value="<?php echo esc_attr( $filter_search ); ?>" placeholder="Search actor, IP, message..." class="oa-input oa-input-has-icon" style="width:100%;">
+            </div>
+
+            <select id="oa-f-event" name="oa_event" aria-label="Filter by event" class="oa-select" style="min-width:170px;">
                 <option value="">All Events</option>
                 <?php foreach ( $events as $ev ) : ?>
                     <option value="<?php echo esc_attr( $ev ); ?>" <?php selected( $filter_event, $ev ); ?>><?php echo esc_html( $ev ); ?></option>
                 <?php endforeach; ?>
             </select>
-            <select name="oa_status" class="oa-input" style="max-width:140px;min-height:36px;">
+
+            <select id="oa-f-status" name="oa_status" aria-label="Filter by status" class="oa-select" style="min-width:130px;">
                 <option value="">All Statuses</option>
                 <option value="success" <?php selected( $filter_status, 'success' ); ?>>Success</option>
                 <option value="failure" <?php selected( $filter_status, 'failure' ); ?>>Failure</option>
             </select>
-            <button type="submit" class="oa-btn oa-btn-primary" style="min-height:36px;">Filter</button>
-            <?php if ( $filter_event !== '' || $filter_status !== '' || $filter_search !== '' ) : ?>
-                <a href="<?php echo esc_url( add_query_arg( 'tab', 'activity', $base_url ) ); ?>" class="oa-btn oa-btn-secondary" style="min-height:36px;">Reset</a>
-            <?php endif; ?>
+
+            <select id="oa-f-per-page" name="oa_per_page" aria-label="Rows per page" class="oa-select" style="min-width:110px;">
+                <?php foreach ( array( 15, 25, 50, 100 ) as $pp ) : ?>
+                    <option value="<?php echo (int) $pp; ?>" <?php selected( $per_page, $pp ); ?>><?php echo (int) $pp; ?> / page</option>
+                <?php endforeach; ?>
+            </select>
+
+            <button type="button" id="oa-f-reset" class="oa-btn oa-btn-secondary">Reset</button>
         </form>
 
-        <div class="oa-table-wrap">
+        <div id="oa-logs-table-wrap" class="oa-table-wrap">
             <table class="oa-table">
                 <thead>
                     <tr>
@@ -958,64 +1242,140 @@ class OneAccess_Admin {
                         <th>Details</th>
                     </tr>
                 </thead>
-                <tbody>
-                    <?php if ( empty( $result['items'] ) ) : ?>
-                        <tr><td colspan="6" style="text-align:center;color:#71717a;padding:24px;">No activity logs match your filter.</td></tr>
-                    <?php else : ?>
-                        <?php foreach ( $result['items'] as $row ) : ?>
-                            <tr>
-                                <td style="white-space:nowrap;color:#71717a;"><?php echo esc_html( $row->created_at ); ?></td>
-                                <td><code><?php echo esc_html( $row->event ); ?></code></td>
-                                <td>
-                                    <span class="oa-pill <?php echo $row->status === 'success' ? 'oa-pill-green' : 'oa-pill-red'; ?>">
-                                        <?php echo esc_html( ucfirst( $row->status ) ); ?>
-                                    </span>
-                                </td>
-                                <td>
-                                    <?php echo esc_html( $row->employee_email ?: '—' ); ?>
-                                    <?php if ( ! empty( $row->wp_role ) ) : ?>
-                                        <div style="font-size:11px;color:#71717a;"><?php echo esc_html( $row->wp_role ); ?></div>
-                                    <?php endif; ?>
-                                </td>
-                                <td><code><?php echo esc_html( $row->ip_address ?: '—' ); ?></code></td>
-                                <td><?php echo esc_html( $row->message ); ?></td>
-                            </tr>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
+                <tbody id="oa-logs-tbody">
+                    <?php echo $this->build_log_rows_html( $result['items'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
                 </tbody>
             </table>
         </div>
 
-        <?php if ( $result['pages'] > 1 ) : ?>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:12.5px;color:#71717a;">
-                <span>Page <?php echo (int) $result['paged']; ?> of <?php echo (int) $result['pages']; ?> (<?php echo (int) $result['total']; ?> events)</span>
-                <div style="display:flex;gap:8px;">
-                    <?php if ( $result['paged'] > 1 ) : ?>
-                        <a class="oa-btn oa-btn-secondary" style="min-height:34px;" href="<?php echo esc_url( add_query_arg( array( 'tab' => 'activity', 'oa_event' => $filter_event, 'oa_status' => $filter_status, 'oa_search' => $filter_search, 'oa_paged' => $result['paged'] - 1 ), $base_url ) ); ?>">&larr; Previous</a>
-                    <?php endif; ?>
-                    <?php if ( $result['paged'] < $result['pages'] ) : ?>
-                        <a class="oa-btn oa-btn-secondary" style="min-height:34px;" href="<?php echo esc_url( add_query_arg( array( 'tab' => 'activity', 'oa_event' => $filter_event, 'oa_status' => $filter_status, 'oa_search' => $filter_search, 'oa_paged' => $result['paged'] + 1 ), $base_url ) ); ?>">Next &rarr;</a>
-                    <?php endif; ?>
-                </div>
-            </div>
-        <?php endif;
+        <div id="oa-logs-pagination">
+            <?php
+            echo $this->build_pagination_html( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+                $result['paged'],
+                $result['pages'],
+                $result['total'],
+                $result['per_page'],
+                $base_url,
+                array(
+                    'tab'         => 'activity',
+                    'oa_event'    => $filter_event,
+                    'oa_status'   => $filter_status,
+                    'oa_search'   => $filter_search,
+                    'oa_per_page' => $per_page,
+                ),
+                'oa_paged',
+                'logs'
+            );
+            ?>
+        </div>
+
+        <script>
+        (function() {
+            var form = document.getElementById('oa-logs-filter-form');
+            var wrap = document.getElementById('oa-logs-table-wrap');
+            var tbody = document.getElementById('oa-logs-tbody');
+            var pager = document.getElementById('oa-logs-pagination');
+            if (!form || !tbody || !pager || typeof ajaxurl === 'undefined') return;
+
+            var searchEl = document.getElementById('oa-f-search');
+            var eventEl = document.getElementById('oa-f-event');
+            var statusEl = document.getElementById('oa-f-status');
+            var perPageEl = document.getElementById('oa-f-per-page');
+            var resetBtn = document.getElementById('oa-f-reset');
+            var timer = null;
+            var nonce = <?php echo wp_json_encode( $ajax_nonce ); ?>;
+
+            function fetchLogs(page) {
+                wrap.classList.add('is-loading');
+                var fd = new FormData();
+                fd.append('action', 'oneaccess_filter_logs');
+                fd.append('nonce', nonce);
+                fd.append('oa_search', searchEl.value || '');
+                fd.append('oa_event', eventEl.value || '');
+                fd.append('oa_status', statusEl.value || '');
+                fd.append('oa_per_page', perPageEl.value || '15');
+                fd.append('oa_paged', String(page || 1));
+
+                document.getElementById('oa-exp-search').value = searchEl.value || '';
+                document.getElementById('oa-exp-event').value = eventEl.value || '';
+                document.getElementById('oa-exp-status').value = statusEl.value || '';
+
+                fetch(ajaxurl, { method: 'POST', credentials: 'same-origin', body: fd })
+                    .then(function(r) { return r.json(); })
+                    .then(function(res) {
+                        if (res && res.success && res.data) {
+                            tbody.innerHTML = res.data.rows_html;
+                            pager.innerHTML = res.data.pagination_html;
+                        }
+                    })
+                    .finally(function() { wrap.classList.remove('is-loading'); });
+            }
+
+            form.addEventListener('submit', function(e) { e.preventDefault(); fetchLogs(1); });
+            searchEl.addEventListener('input', function() {
+                clearTimeout(timer);
+                timer = setTimeout(function() { fetchLogs(1); }, 260);
+            });
+            eventEl.addEventListener('change', function() { fetchLogs(1); });
+            statusEl.addEventListener('change', function() { fetchLogs(1); });
+            perPageEl.addEventListener('change', function() { fetchLogs(1); });
+            resetBtn.addEventListener('click', function() {
+                searchEl.value = '';
+                eventEl.value = '';
+                statusEl.value = '';
+                perPageEl.value = '15';
+                fetchLogs(1);
+            });
+            pager.addEventListener('click', function(e) {
+                var btn = e.target.closest('[data-oa-page]');
+                if (!btn) return;
+                e.preventDefault();
+                fetchLogs(parseInt(btn.getAttribute('data-oa-page'), 10) || 1);
+            });
+        })();
+        </script>
+        <?php
     }
 
-    private function render_users_tab() {
-        $managed_users = get_users(
-            array(
-                'meta_key' => '_oneaccess_employee_id',
-            )
-        );
+    private function render_users_tab( $base_url ) {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $search = isset( $_GET['oa_user_search'] ) ? sanitize_text_field( wp_unslash( $_GET['oa_user_search'] ) ) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $status = isset( $_GET['oa_user_status'] ) ? sanitize_key( wp_unslash( $_GET['oa_user_status'] ) ) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $paged  = isset( $_GET['oa_users_paged'] ) ? max( 1, absint( $_GET['oa_users_paged'] ) ) : 1;
+
+        $data       = $this->query_managed_users( $search, $status, $paged, 15 );
+        $ajax_nonce = wp_create_nonce( 'oneaccess_ajax_filter' );
         ?>
         <div class="oa-header">
             <div>
-                <h2>Managed Users (<?php echo count( $managed_users ); ?>)</h2>
+                <h2>Managed Users (<?php echo (int) $data['total']; ?>)</h2>
                 <p>Team accounts provisioned and role-synced via OneAccess. Native password login &amp; resets are disabled.</p>
             </div>
         </div>
 
-        <div class="oa-table-wrap">
+        <form id="oa-users-filter-form" method="get" action="<?php echo esc_url( admin_url( 'options-general.php' ) ); ?>" class="oa-filter-bar">
+            <input type="hidden" name="page" value="techvizo-oneaccess-connect">
+            <input type="hidden" name="tab" value="users">
+
+            <div class="oa-field-wrap" style="flex:1;min-width:210px;">
+                <span class="oa-field-icon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                </span>
+                <input id="oa-u-search" type="search" name="oa_user_search" value="<?php echo esc_attr( $search ); ?>" placeholder="Search username or email..." class="oa-input oa-input-has-icon" style="width:100%;">
+            </div>
+
+            <select id="oa-u-status" name="oa_user_status" aria-label="Filter user status" class="oa-select" style="min-width:140px;">
+                <option value="">All Statuses</option>
+                <option value="active" <?php selected( $status, 'active' ); ?>>Active</option>
+                <option value="revoked" <?php selected( $status, 'revoked' ); ?>>Revoked</option>
+            </select>
+
+            <button type="button" id="oa-u-reset" class="oa-btn oa-btn-secondary">Reset</button>
+        </form>
+
+        <div id="oa-users-table-wrap" class="oa-table-wrap">
             <table class="oa-table">
                 <thead>
                     <tr>
@@ -1028,34 +1388,84 @@ class OneAccess_Admin {
                         <th>Last Login (UTC)</th>
                     </tr>
                 </thead>
-                <tbody>
-                    <?php if ( empty( $managed_users ) ) : ?>
-                        <tr><td colspan="7" style="text-align:center;color:#71717a;padding:24px;">No OneAccess managed users provisioned on this site yet.</td></tr>
-                    <?php else : ?>
-                        <?php foreach ( $managed_users as $u ) : ?>
-                            <?php
-                            $revoked  = get_user_meta( $u->ID, '_oneaccess_revoked', true ) === '1';
-                            $sessions = WP_Session_Tokens::get_instance( $u->ID )->get_all();
-                            $sess_cnt = is_array( $sessions ) ? count( $sessions ) : 0;
-                            ?>
-                            <tr>
-                                <td><strong><?php echo esc_html( $u->user_login ); ?></strong></td>
-                                <td><?php echo esc_html( $u->user_email ); ?></td>
-                                <td>#<?php echo esc_html( get_user_meta( $u->ID, '_oneaccess_employee_id', true ) ); ?></td>
-                                <td><code><?php echo esc_html( implode( ', ', (array) $u->roles ) ?: 'None' ); ?></code></td>
-                                <td><?php echo (int) $sess_cnt; ?></td>
-                                <td>
-                                    <span class="oa-pill <?php echo $revoked ? 'oa-pill-red' : 'oa-pill-green'; ?>">
-                                        <?php echo $revoked ? 'Revoked' : 'Active'; ?>
-                                    </span>
-                                </td>
-                                <td style="color:#71717a;"><?php echo esc_html( get_user_meta( $u->ID, '_oneaccess_last_login', true ) ?: '—' ); ?></td>
-                            </tr>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
+                <tbody id="oa-users-tbody">
+                    <?php echo $this->build_user_rows_html( $data['items'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
                 </tbody>
             </table>
         </div>
+
+        <div id="oa-users-pagination">
+            <?php
+            echo $this->build_pagination_html( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+                $data['paged'],
+                $data['pages'],
+                $data['total'],
+                $data['per_page'],
+                $base_url,
+                array(
+                    'tab'            => 'users',
+                    'oa_user_search' => $search,
+                    'oa_user_status' => $status,
+                ),
+                'oa_users_paged',
+                'users'
+            );
+            ?>
+        </div>
+
+        <script>
+        (function() {
+            var form = document.getElementById('oa-users-filter-form');
+            var wrap = document.getElementById('oa-users-table-wrap');
+            var tbody = document.getElementById('oa-users-tbody');
+            var pager = document.getElementById('oa-users-pagination');
+            if (!form || !tbody || !pager || typeof ajaxurl === 'undefined') return;
+
+            var searchEl = document.getElementById('oa-u-search');
+            var statusEl = document.getElementById('oa-u-status');
+            var resetBtn = document.getElementById('oa-u-reset');
+            var timer = null;
+            var nonce = <?php echo wp_json_encode( $ajax_nonce ); ?>;
+
+            function fetchUsers(page) {
+                wrap.classList.add('is-loading');
+                var fd = new FormData();
+                fd.append('action', 'oneaccess_filter_users');
+                fd.append('nonce', nonce);
+                fd.append('oa_user_search', searchEl.value || '');
+                fd.append('oa_user_status', statusEl.value || '');
+                fd.append('oa_users_paged', String(page || 1));
+
+                fetch(ajaxurl, { method: 'POST', credentials: 'same-origin', body: fd })
+                    .then(function(r) { return r.json(); })
+                    .then(function(res) {
+                        if (res && res.success && res.data) {
+                            tbody.innerHTML = res.data.rows_html;
+                            pager.innerHTML = res.data.pagination_html;
+                        }
+                    })
+                    .finally(function() { wrap.classList.remove('is-loading'); });
+            }
+
+            form.addEventListener('submit', function(e) { e.preventDefault(); fetchUsers(1); });
+            searchEl.addEventListener('input', function() {
+                clearTimeout(timer);
+                timer = setTimeout(function() { fetchUsers(1); }, 260);
+            });
+            statusEl.addEventListener('change', function() { fetchUsers(1); });
+            resetBtn.addEventListener('click', function() {
+                searchEl.value = '';
+                statusEl.value = '';
+                fetchUsers(1);
+            });
+            pager.addEventListener('click', function(e) {
+                var btn = e.target.closest('[data-oa-page]');
+                if (!btn) return;
+                e.preventDefault();
+                fetchUsers(parseInt(btn.getAttribute('data-oa-page'), 10) || 1);
+            });
+        })();
+        </script>
         <?php
     }
 
@@ -1126,6 +1536,167 @@ class OneAccess_Admin {
             <?php endif; ?>
         </div>
         <?php
+    }
+
+    /**
+     * @param array<int, object> $items
+     */
+    private function build_log_rows_html( array $items ) {
+        if ( empty( $items ) ) {
+            return '<tr><td colspan="6" style="text-align:center;color:#71717a;padding:28px;">No activity logs match your filter.</td></tr>';
+        }
+
+        $html = '';
+        foreach ( $items as $row ) {
+            $pill = $row->status === 'success' ? 'oa-pill-green' : 'oa-pill-red';
+            $html .= '<tr>';
+            $html .= '<td style="white-space:nowrap;color:#71717a;">' . esc_html( $row->created_at ) . '</td>';
+            $html .= '<td><code>' . esc_html( $row->event ) . '</code></td>';
+            $html .= '<td><span class="oa-pill ' . $pill . '">' . esc_html( ucfirst( $row->status ) ) . '</span></td>';
+            $html .= '<td>' . esc_html( $row->employee_email ?: '—' );
+            if ( ! empty( $row->wp_role ) ) {
+                $html .= '<div style="font-size:11px;color:#71717a;">' . esc_html( $row->wp_role ) . '</div>';
+            }
+            $html .= '</td>';
+            $html .= '<td><code>' . esc_html( $row->ip_address ?: '—' ) . '</code></td>';
+            $html .= '<td>' . esc_html( $row->message ) . '</td>';
+            $html .= '</tr>';
+        }
+
+        return $html;
+    }
+
+    /**
+     * @return array{items: array<int, WP_User>, total: int, pages: int, paged: int, per_page: int}
+     */
+    private function query_managed_users( $search, $status, $paged, $per_page ) {
+        $all = get_users(
+            array(
+                'meta_key' => '_oneaccess_employee_id',
+                'orderby'  => 'login',
+                'order'    => 'ASC',
+            )
+        );
+
+        $filtered = array();
+        $q        = strtolower( trim( (string) $search ) );
+        foreach ( $all as $u ) {
+            $revoked = get_user_meta( $u->ID, '_oneaccess_revoked', true ) === '1';
+            if ( $status === 'active' && $revoked ) {
+                continue;
+            }
+            if ( $status === 'revoked' && ! $revoked ) {
+                continue;
+            }
+            if ( $q !== '' ) {
+                $hay = strtolower( $u->user_login . ' ' . $u->user_email . ' ' . $u->display_name );
+                if ( strpos( $hay, $q ) === false ) {
+                    continue;
+                }
+            }
+            $filtered[] = $u;
+        }
+
+        $total  = count( $filtered );
+        $pages  = max( 1, (int) ceil( $total / $per_page ) );
+        $paged  = max( 1, min( $paged, $pages ) );
+        $offset = ( $paged - 1 ) * $per_page;
+
+        return array(
+            'items'    => array_slice( $filtered, $offset, $per_page ),
+            'total'    => $total,
+            'pages'    => $pages,
+            'paged'    => $paged,
+            'per_page' => $per_page,
+        );
+    }
+
+    /**
+     * @param array<int, WP_User> $users
+     */
+    private function build_user_rows_html( array $users ) {
+        if ( empty( $users ) ) {
+            return '<tr><td colspan="7" style="text-align:center;color:#71717a;padding:28px;">No OneAccess managed users match your filter.</td></tr>';
+        }
+
+        $html = '';
+        foreach ( $users as $u ) {
+            $revoked  = get_user_meta( $u->ID, '_oneaccess_revoked', true ) === '1';
+            $sessions = WP_Session_Tokens::get_instance( $u->ID )->get_all();
+            $sess_cnt = is_array( $sessions ) ? count( $sessions ) : 0;
+
+            $html .= '<tr>';
+            $html .= '<td><strong>' . esc_html( $u->user_login ) . '</strong></td>';
+            $html .= '<td>' . esc_html( $u->user_email ) . '</td>';
+            $html .= '<td>#' . esc_html( get_user_meta( $u->ID, '_oneaccess_employee_id', true ) ) . '</td>';
+            $html .= '<td><code>' . esc_html( implode( ', ', (array) $u->roles ) ?: 'None' ) . '</code></td>';
+            $html .= '<td>' . (int) $sess_cnt . '</td>';
+            $html .= '<td><span class="oa-pill ' . ( $revoked ? 'oa-pill-red' : 'oa-pill-green' ) . '">' . ( $revoked ? 'Revoked' : 'Active' ) . '</span></td>';
+            $html .= '<td style="color:#71717a;">' . esc_html( get_user_meta( $u->ID, '_oneaccess_last_login', true ) ?: '—' ) . '</td>';
+            $html .= '</tr>';
+        }
+
+        return $html;
+    }
+
+    /**
+     * Build accessible numbered pagination bar with AJAX attributes + non-JS href fallback.
+     */
+    private function build_pagination_html( $paged, $pages, $total, $per_page, $base_url, array $query_args, $page_param, $kind ) {
+        if ( $total <= 0 ) {
+            return '';
+        }
+
+        $from = ( ( $paged - 1 ) * $per_page ) + 1;
+        $to   = min( $total, $paged * $per_page );
+
+        $html  = '<nav class="oa-pagination" aria-label="Pagination">';
+        $html .= '<span>Showing <strong>' . (int) $from . '–' . (int) $to . '</strong> of <strong>' . (int) $total . '</strong></span>';
+
+        if ( $pages > 1 ) {
+            $html .= '<div class="oa-page-list">';
+
+            // Prev
+            if ( $paged > 1 ) {
+                $prev_url = add_query_arg( array_merge( $query_args, array( $page_param => $paged - 1 ) ), $base_url );
+                $html    .= '<a class="oa-page-btn" href="' . esc_url( $prev_url ) . '" data-oa-page="' . (int) ( $paged - 1 ) . '" data-oa-kind="' . esc_attr( $kind ) . '">&larr; Prev</a>';
+            } else {
+                $html .= '<span class="oa-page-btn is-disabled">&larr; Prev</span>';
+            }
+
+            // Compact numbered window
+            $window = array_unique( array_filter( array( 1, $paged - 1, $paged, $paged + 1, $pages ), function ( $p ) use ( $pages ) {
+                return $p >= 1 && $p <= $pages;
+            } ) );
+            sort( $window );
+
+            $prev_num = 0;
+            foreach ( $window as $num ) {
+                if ( $prev_num > 0 && $num - $prev_num > 1 ) {
+                    $html .= '<span class="oa-page-btn is-disabled">&hellip;</span>';
+                }
+                if ( $num === $paged ) {
+                    $html .= '<span class="oa-page-btn is-active" aria-current="page">' . (int) $num . '</span>';
+                } else {
+                    $p_url = add_query_arg( array_merge( $query_args, array( $page_param => $num ) ), $base_url );
+                    $html .= '<a class="oa-page-btn" href="' . esc_url( $p_url ) . '" data-oa-page="' . (int) $num . '" data-oa-kind="' . esc_attr( $kind ) . '">' . (int) $num . '</a>';
+                }
+                $prev_num = $num;
+            }
+
+            // Next
+            if ( $paged < $pages ) {
+                $next_url = add_query_arg( array_merge( $query_args, array( $page_param => $paged + 1 ) ), $base_url );
+                $html    .= '<a class="oa-page-btn" href="' . esc_url( $next_url ) . '" data-oa-page="' . (int) ( $paged + 1 ) . '" data-oa-kind="' . esc_attr( $kind ) . '">Next &rarr;</a>';
+            } else {
+                $html .= '<span class="oa-page-btn is-disabled">Next &rarr;</span>';
+            }
+
+            $html .= '</div>';
+        }
+
+        $html .= '</nav>';
+        return $html;
     }
 
     private function redirect_notice( $type, $message, $tab = 'connection' ) {

@@ -6,14 +6,12 @@ import {
     ArrowLeft,
     CheckCircle2,
     ChevronRight,
-    Globe,
     KeyRound,
     Package,
     Palette,
     Pencil,
     RefreshCw,
     Search,
-    Server,
     ShieldOff,
     Trash2,
     Unplug,
@@ -21,30 +19,30 @@ import {
     Users,
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 
-export default function WebsitesShow({ website, permissions, logs, employees, projects, wpRoles, platforms }) {
+export default function WebsitesShow({ website, permissions, employees, projects, wpRoles, platforms }) {
     const { auth } = usePage().props;
     const user = auth?.user;
 
-    // Popup Modal states
+    // Popup Modal states (Plugins, Themes, Assigned Employees; Activity Logs opens dedicated full page)
     const [showPluginsModal, setShowPluginsModal] = useState(false);
     const [showThemesModal, setShowThemesModal] = useState(false);
     const [showEmployeesModal, setShowEmployeesModal] = useState(false);
-    const [showLogsModal, setShowLogsModal] = useState(false);
     const [showGrant, setShowGrant] = useState(false);
     const [showEdit, setShowEdit] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
 
-    // Lightweight modal filters
+    // Live instant modal filters
     const [pluginQuery, setPluginQuery] = useState('');
     const [pluginUpdatesOnly, setPluginUpdatesOnly] = useState(false);
     const [themeQuery, setThemeQuery] = useState('');
     const [themeUpdatesOnly, setThemeUpdatesOnly] = useState(false);
-    const [logSourceFilter, setLogSourceFilter] = useState('');
+    const [empQuery, setEmpQuery] = useState('');
 
     const editForm = useForm({
         name: website.name,
@@ -87,10 +85,20 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
         });
     }, [installedThemes, themeQuery, themeUpdatesOnly]);
 
-    const filteredLogs = useMemo(() => {
-        if (!logSourceFilter) return logs;
-        return logs.filter((l) => l.source === logSourceFilter);
-    }, [logs, logSourceFilter]);
+    const filteredPermissions = useMemo(() => {
+        const q = empQuery.trim().toLowerCase();
+        if (!q) return permissions;
+        return permissions.filter(
+            (p) =>
+                String(p.user?.name || '').toLowerCase().includes(q) ||
+                String(p.user?.email || '').toLowerCase().includes(q) ||
+                String(p.wp_role || '').toLowerCase().includes(q)
+        );
+    }, [permissions, empQuery]);
+
+    const pluginsPage = useClientPagination(filteredPlugins, 10);
+    const themesPage = useClientPagination(filteredThemes, 10);
+    const permsPage = useClientPagination(filteredPermissions, 10);
 
     const handleEdit = (e) => {
         e.preventDefault();
@@ -137,7 +145,7 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
             title: 'Assigned Employees',
             count: activeEmployeesCount,
             badge: `${permissions.length} total record(s)`,
-            badgeTone: 'bg-slate-100 text-slate-700',
+            badgeTone: 'bg-zinc-100 text-zinc-700',
             icon: Users,
             iconTone: 'bg-emerald-50 text-emerald-600',
             onClick: () => setShowEmployeesModal(true),
@@ -145,14 +153,14 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
         },
         {
             id: 'logs',
-            title: 'Website & WP Logs',
-            count: logs.length,
-            badge: `${logs.filter((l) => l.source === 'wordpress').length} from WP`,
+            title: 'Website & WP Activity Logs',
+            count: website.logs_count ?? 0,
+            badge: `${website.wp_logs_count ?? 0} from WP`,
             badgeTone: 'bg-indigo-50 text-indigo-800',
             icon: Activity,
             iconTone: 'bg-amber-50 text-amber-600',
-            onClick: () => setShowLogsModal(true),
-            cta: 'View Activity',
+            href: `/activity-logs?website_id=${website.id}`,
+            cta: 'Open Logs Page',
         },
     ];
 
@@ -164,9 +172,9 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                 <div className="flex flex-wrap items-center gap-2">
                     <Link
                         href="/websites"
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                     >
-                        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Back</span>
                     </Link>
 
@@ -176,9 +184,9 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                         <button
                             type="button"
                             onClick={() => router.post(`/websites/${website.id}/health-check`, { force_refresh: true })}
-                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
-                            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Sync Now</span>
                         </button>
                     )}
@@ -187,9 +195,9 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                         <button
                             type="button"
                             onClick={() => setShowEdit(true)}
-                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
-                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Edit</span>
                         </button>
                     )}
@@ -220,17 +228,12 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                 </div>
             )}
 
-            {/* 4 Compact Interactive Popup Launcher Cards */}
+            {/* 4 Compact Summary Cards (Activity Logs opens its own dedicated page, never a popup) */}
             <section aria-label="Website quick panels" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 {summaryCards.map((card) => {
                     const Icon = card.icon;
-                    return (
-                        <button
-                            key={card.id}
-                            type="button"
-                            onClick={card.onClick}
-                            className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-xs transition hover:border-sky-300 hover:shadow-md"
-                        >
+                    const inner = (
+                        <>
                             <div className="flex items-center justify-between gap-2">
                                 <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${card.iconTone}`}>
                                     <Icon className="h-5 w-5" aria-hidden="true" />
@@ -240,13 +243,36 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                                 </span>
                             </div>
                             <div className="mt-4">
-                                <p className="text-2xl font-bold tracking-tight text-slate-900">{card.count}</p>
-                                <p className="text-xs font-semibold text-slate-500">{card.title}</p>
+                                <p className="text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums">{card.count}</p>
+                                <p className="text-xs font-medium text-zinc-500">{card.title}</p>
                             </div>
-                            <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs font-semibold text-sky-700 group-hover:text-sky-800">
+                            <div className="mt-3 flex items-center justify-between border-t border-zinc-100 pt-2.5 text-xs font-semibold text-sky-700 group-hover:text-sky-800">
                                 <span>{card.cta}</span>
                                 <ChevronRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden="true" />
                             </div>
+                        </>
+                    );
+
+                    if (card.href) {
+                        return (
+                            <Link
+                                key={card.id}
+                                href={card.href}
+                                className="group flex flex-col justify-between rounded-2xl border border-zinc-200/80 bg-white p-5 text-left transition hover:border-sky-300 hover:shadow-md"
+                            >
+                                {inner}
+                            </Link>
+                        );
+                    }
+
+                    return (
+                        <button
+                            key={card.id}
+                            type="button"
+                            onClick={card.onClick}
+                            className="group flex flex-col justify-between rounded-2xl border border-zinc-200/80 bg-white p-5 text-left transition hover:border-sky-300 hover:shadow-md"
+                        >
+                            {inner}
                         </button>
                     );
                 })}
@@ -254,42 +280,42 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
 
             {/* Compact Connection Info & Connector Controls */}
             <section className="grid gap-5 lg:grid-cols-3">
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
-                        <h2 className="text-base font-bold text-slate-900">Connection &amp; Telemetry Overview</h2>
+                <div className="rounded-2xl border border-zinc-200/80 bg-white p-6 lg:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3.5">
+                        <h2 className="text-base font-semibold text-zinc-950">Connection &amp; Telemetry Overview</h2>
                         <StatusBadge status={website.connection_status} />
                     </div>
 
                     <dl className="mt-4 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
                         <div>
-                            <dt className="text-xs font-semibold text-slate-500">Site Key</dt>
-                            <dd className="mt-0.5 font-mono text-xs text-slate-900 break-all">{website.site_key}</dd>
+                            <dt className="text-xs font-medium text-zinc-500">Site Key</dt>
+                            <dd className="mt-0.5 font-mono text-xs text-zinc-900 break-all">{website.site_key}</dd>
                         </div>
                         <div>
-                            <dt className="text-xs font-semibold text-slate-500">Client Project</dt>
-                            <dd className="mt-0.5 font-medium text-slate-800">
+                            <dt className="text-xs font-medium text-zinc-500">Client Project</dt>
+                            <dd className="mt-0.5 font-medium text-zinc-800">
                                 {website.project ? `${website.project.name} (${website.project.client_name})` : 'Unassigned'}
                             </dd>
                         </div>
                         <div>
-                            <dt className="text-xs font-semibold text-slate-500">Platform &amp; Transport</dt>
-                            <dd className="mt-0.5 capitalize text-slate-800">
+                            <dt className="text-xs font-medium text-zinc-500">Platform &amp; Transport</dt>
+                            <dd className="mt-0.5 capitalize text-zinc-800">
                                 {website.platform_type} • {website.environment} • {website.is_https ? 'HTTPS' : 'HTTP'}
                             </dd>
                         </div>
                         <div>
-                            <dt className="text-xs font-semibold text-slate-500">Server Versions</dt>
-                            <dd className="mt-0.5 font-mono text-xs text-slate-800">
+                            <dt className="text-xs font-medium text-zinc-500">Server Versions</dt>
+                            <dd className="mt-0.5 font-mono text-xs text-zinc-800">
                                 WP {website.wp_version || '—'} • PHP {website.php_version || '—'} • Connect v{website.plugin_version || '—'}
                             </dd>
                         </div>
                         <div>
-                            <dt className="text-xs font-semibold text-slate-500">Last Connected</dt>
-                            <dd className="mt-0.5 text-xs text-slate-700">{formatDateTime(website.last_connected_at)}</dd>
+                            <dt className="text-xs font-medium text-zinc-500">Last Connected</dt>
+                            <dd className="mt-0.5 text-xs text-zinc-700">{formatDateTime(website.last_connected_at)}</dd>
                         </div>
                         <div>
-                            <dt className="text-xs font-semibold text-slate-500">Last Inventory &amp; Health Sync</dt>
-                            <dd className="mt-0.5 text-xs text-slate-700">
+                            <dt className="text-xs font-medium text-zinc-500">Last Inventory &amp; Health Sync</dt>
+                            <dd className="mt-0.5 text-xs text-zinc-700">
                                 {formatDateTime(website.inventory_synced_at || website.last_health_check_at)}
                                 {website.last_health_latency_ms ? ` (${website.last_health_latency_ms}ms)` : ''}
                             </dd>
@@ -297,8 +323,8 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                     </dl>
 
                     {website.notes && (
-                        <div className="mt-4 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
-                            <strong className="text-slate-800">Notes:</strong> {website.notes}
+                        <div className="mt-4 rounded-xl bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-600">
+                            <strong className="text-zinc-800">Notes:</strong> {website.notes}
                         </div>
                     )}
 
@@ -311,10 +337,10 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
 
                 {/* Compact Connector Controls */}
                 {user?.can_manage_websites && (
-                    <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+                    <div className="flex flex-col justify-between rounded-2xl border border-zinc-200/80 bg-white p-6">
                         <div>
-                            <h2 className="text-base font-bold text-slate-900">Connector Controls</h2>
-                            <p className="mt-1 text-xs text-slate-500">
+                            <h2 className="text-base font-semibold text-zinc-950">Connector Controls</h2>
+                            <p className="mt-1 text-xs text-zinc-500">
                                 Verify connectivity, rotate encrypted credentials, or disconnect to unlock plugin removal in WordPress.
                             </p>
                         </div>
@@ -360,7 +386,7 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                 )}
             </section>
 
-            {/* POPUP MODAL 1: Installed Plugins & Updates */}
+            {/* POPUP MODAL 1: Installed Plugins & Updates (with pagination) */}
             <ModalDialog
                 open={showPluginsModal}
                 onClose={() => setShowPluginsModal(false)}
@@ -371,21 +397,26 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                 <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="relative min-w-[200px] flex-1">
-                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
                             <input
                                 type="search"
                                 value={pluginQuery}
-                                onChange={(e) => setPluginQuery(e.target.value)}
-                                placeholder="Search plugins…"
-                                className="min-h-[38px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                                onChange={(e) => {
+                                    setPluginQuery(e.target.value);
+                                    pluginsPage.setPage(1);
+                                }}
+                                placeholder="Live search plugins…"
+                                className="min-h-[38px] w-full border pr-3 pl-9 text-sm"
                             />
                         </div>
-                        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+                        <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-700">
                             <input
                                 type="checkbox"
                                 checked={pluginUpdatesOnly}
-                                onChange={(e) => setPluginUpdatesOnly(e.target.checked)}
-                                className="h-4 w-4 accent-sky-600"
+                                onChange={(e) => {
+                                    setPluginUpdatesOnly(e.target.checked);
+                                    pluginsPage.setPage(1);
+                                }}
                             />
                             <span>Updates only ({website.plugins_updates_count})</span>
                         </label>
@@ -393,7 +424,7 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                             <button
                                 type="button"
                                 onClick={() => router.post(`/websites/${website.id}/health-check`, { force_refresh: true })}
-                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-sky-600"
+                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800"
                             >
                                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                                 <span>Refresh</span>
@@ -404,16 +435,16 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                     <ResponsiveTable
                         caption="Installed WordPress plugins"
                         headers={['Plugin', 'Version', 'Status', 'Update']}
-                        isEmpty={filteredPlugins.length === 0}
+                        isEmpty={pluginsPage.pagedItems.length === 0}
                         emptyText={installedPlugins.length === 0 ? 'No plugin inventory synced yet. Click Refresh to sync.' : 'No plugins match your filter.'}
                     >
-                        {filteredPlugins.map((p, idx) => (
+                        {pluginsPage.pagedItems.map((p, idx) => (
                             <tr key={p.slug || idx}>
-                                <th scope="row" className="px-4 py-2.5 text-left font-medium text-slate-900">
+                                <th scope="row" className="px-4 py-2.5 text-left font-medium text-zinc-900">
                                     <div>{p.name}</div>
-                                    {p.author && <div className="text-[11px] font-normal text-slate-400">{p.author}</div>}
+                                    {p.author && <div className="text-[11px] font-normal text-zinc-400">{p.author}</div>}
                                 </th>
-                                <td data-label="Version" className="px-4 py-2.5 font-mono text-xs text-slate-700">v{p.version || '—'}</td>
+                                <td data-label="Version" className="px-4 py-2.5 font-mono text-xs text-zinc-700">v{p.version || '—'}</td>
                                 <td data-label="Status" className="px-4 py-2.5">
                                     <StatusBadge status={p.is_active ? 'active' : 'inactive'} label={p.is_active ? 'Active' : 'Inactive'} />
                                 </td>
@@ -429,10 +460,19 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                             </tr>
                         ))}
                     </ResponsiveTable>
+
+                    <ClientPaginationBar
+                        page={pluginsPage.page}
+                        totalPages={pluginsPage.totalPages}
+                        total={pluginsPage.total}
+                        from={pluginsPage.from}
+                        to={pluginsPage.to}
+                        onPageChange={pluginsPage.setPage}
+                    />
                 </div>
             </ModalDialog>
 
-            {/* POPUP MODAL 2: Installed Themes & Updates */}
+            {/* POPUP MODAL 2: Installed Themes & Updates (with pagination) */}
             <ModalDialog
                 open={showThemesModal}
                 onClose={() => setShowThemesModal(false)}
@@ -443,21 +483,26 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                 <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="relative min-w-[200px] flex-1">
-                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
                             <input
                                 type="search"
                                 value={themeQuery}
-                                onChange={(e) => setThemeQuery(e.target.value)}
-                                placeholder="Search themes…"
-                                className="min-h-[38px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                                onChange={(e) => {
+                                    setThemeQuery(e.target.value);
+                                    themesPage.setPage(1);
+                                }}
+                                placeholder="Live search themes…"
+                                className="min-h-[38px] w-full border pr-3 pl-9 text-sm"
                             />
                         </div>
-                        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+                        <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-700">
                             <input
                                 type="checkbox"
                                 checked={themeUpdatesOnly}
-                                onChange={(e) => setThemeUpdatesOnly(e.target.checked)}
-                                className="h-4 w-4 accent-sky-600"
+                                onChange={(e) => {
+                                    setThemeUpdatesOnly(e.target.checked);
+                                    themesPage.setPage(1);
+                                }}
                             />
                             <span>Updates only ({website.themes_updates_count})</span>
                         </label>
@@ -466,16 +511,16 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                     <ResponsiveTable
                         caption="Installed WordPress themes"
                         headers={['Theme', 'Version', 'Status', 'Update']}
-                        isEmpty={filteredThemes.length === 0}
+                        isEmpty={themesPage.pagedItems.length === 0}
                         emptyText={installedThemes.length === 0 ? 'No theme inventory synced yet.' : 'No themes match your filter.'}
                     >
-                        {filteredThemes.map((t, idx) => (
+                        {themesPage.pagedItems.map((t, idx) => (
                             <tr key={t.slug || idx}>
-                                <th scope="row" className="px-4 py-2.5 text-left font-medium text-slate-900">
+                                <th scope="row" className="px-4 py-2.5 text-left font-medium text-zinc-900">
                                     <div>{t.name}</div>
-                                    {t.author && <div className="text-[11px] font-normal text-slate-400">{t.author}</div>}
+                                    {t.author && <div className="text-[11px] font-normal text-zinc-400">{t.author}</div>}
                                 </th>
-                                <td data-label="Version" className="px-4 py-2.5 font-mono text-xs text-slate-700">v{t.version || '—'}</td>
+                                <td data-label="Version" className="px-4 py-2.5 font-mono text-xs text-zinc-700">v{t.version || '—'}</td>
                                 <td data-label="Status" className="px-4 py-2.5">
                                     <StatusBadge status={t.is_active ? 'active' : 'inactive'} label={t.is_active ? 'Active Theme' : 'Installed'} />
                                 </td>
@@ -491,10 +536,19 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                             </tr>
                         ))}
                     </ResponsiveTable>
+
+                    <ClientPaginationBar
+                        page={themesPage.page}
+                        totalPages={themesPage.totalPages}
+                        total={themesPage.total}
+                        from={themesPage.from}
+                        to={themesPage.to}
+                        onPageChange={themesPage.setPage}
+                    />
                 </div>
             </ModalDialog>
 
-            {/* POPUP MODAL 3: Assigned Employees */}
+            {/* POPUP MODAL 3: Assigned Employees (with search + pagination) */}
             <ModalDialog
                 open={showEmployeesModal}
                 onClose={() => setShowEmployeesModal(false)}
@@ -503,33 +557,46 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                 maxWidth="max-w-3xl"
             >
                 <div className="space-y-4">
-                    {website.can_manage && (
-                        <div className="flex justify-end">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="relative min-w-[200px] flex-1">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
+                            <input
+                                type="search"
+                                value={empQuery}
+                                onChange={(e) => {
+                                    setEmpQuery(e.target.value);
+                                    permsPage.setPage(1);
+                                }}
+                                placeholder="Live search assigned employees…"
+                                className="min-h-[38px] w-full border pr-3 pl-9 text-sm"
+                            />
+                        </div>
+                        {website.can_manage && (
                             <button
                                 type="button"
                                 onClick={() => {
                                     setShowEmployeesModal(false);
                                     setShowGrant(true);
                                 }}
-                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-sky-600"
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800"
                             >
                                 <UserPlus className="h-4 w-4" aria-hidden="true" />
                                 <span>Assign Employee</span>
                             </button>
-                        </div>
-                    )}
+                        )}
+                    </div>
 
                     <ResponsiveTable
                         caption="Employees assigned to this website"
                         headers={['Employee', 'WP Role', 'Status', 'Expires', 'Actions']}
-                        isEmpty={permissions.length === 0}
+                        isEmpty={permsPage.pagedItems.length === 0}
                         emptyText="No employees are assigned to this website yet."
                     >
-                        {permissions.map((perm) => (
+                        {permsPage.pagedItems.map((perm) => (
                             <tr key={perm.id}>
-                                <th scope="row" className="px-4 py-2.5 text-left font-medium text-slate-900">
+                                <th scope="row" className="px-4 py-2.5 text-left font-medium text-zinc-900">
                                     <div>{perm.user?.name || 'Deleted User'}</div>
-                                    <div className="text-xs font-normal text-slate-500">{perm.user?.email}</div>
+                                    <div className="text-xs font-normal text-zinc-500">{perm.user?.email}</div>
                                 </th>
                                 <td data-label="WP Role" className="px-4 py-2.5">
                                     <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">{perm.wp_role}</span>
@@ -537,7 +604,7 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                                 <td data-label="Status" className="px-4 py-2.5">
                                     <StatusBadge status={perm.is_active ? 'active' : 'revoked'} />
                                 </td>
-                                <td data-label="Expires" className="px-4 py-2.5 text-xs text-slate-500">
+                                <td data-label="Expires" className="px-4 py-2.5 text-xs text-zinc-500">
                                     {perm.expires_at ? formatDateTime(perm.expires_at) : 'No expiry'}
                                 </td>
                                 <td data-label="Actions" className="px-4 py-2.5">
@@ -555,78 +622,15 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                             </tr>
                         ))}
                     </ResponsiveTable>
-                </div>
-            </ModalDialog>
 
-            {/* POPUP MODAL 4: Website & WordPress Activity Logs */}
-            <ModalDialog
-                open={showLogsModal}
-                onClose={() => setShowLogsModal(false)}
-                title={`Website & WordPress Activity (${logs.length})`}
-                description={`Recent central & WordPress activity logs recorded for ${website.name}.`}
-                maxWidth="max-w-4xl"
-            >
-                <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                            {[
-                                ['', 'All Sources'],
-                                ['wordpress', 'WordPress Only'],
-                                ['platform', 'Platform Only'],
-                            ].map(([val, label]) => (
-                                <button
-                                    key={val}
-                                    type="button"
-                                    onClick={() => setLogSourceFilter(val)}
-                                    className={`min-h-[34px] rounded-lg border px-3 text-xs font-semibold ${
-                                        logSourceFilter === val
-                                            ? 'border-sky-600 bg-sky-600 text-white'
-                                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                                    }`}
-                                >
-                                    {label}
-                                </button>
-                            ))}
-                        </div>
-                        <Link
-                            href={`/activity-logs?website_id=${website.id}`}
-                            className="text-xs font-semibold text-sky-700 hover:underline"
-                        >
-                            Open full Activity Logs &rarr;
-                        </Link>
-                    </div>
-
-                    <ResponsiveTable
-                        caption="Website and WordPress activity logs"
-                        headers={['Time', 'Source', 'Actor', 'Event', 'Status', 'Message']}
-                        isEmpty={filteredLogs.length === 0}
-                        emptyText="No logs recorded for this website yet."
-                    >
-                        {filteredLogs.map((log) => (
-                            <tr key={log.id}>
-                                <th scope="row" className="px-3 py-2.5 text-left text-xs font-medium text-slate-500 whitespace-nowrap">
-                                    {formatDateTime(log.created_at)}
-                                </th>
-                                <td data-label="Source" className="px-3 py-2.5">
-                                    {log.source === 'wordpress' ? (
-                                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
-                                            <Globe className="h-3 w-3" aria-hidden="true" /> WP
-                                        </span>
-                                    ) : (
-                                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                                            <Server className="h-3 w-3" aria-hidden="true" /> Platform
-                                        </span>
-                                    )}
-                                </td>
-                                <td data-label="Actor" className="px-3 py-2.5 text-xs text-slate-800">
-                                    {log.actor?.name || log.metadata?.wp_actor_email || 'System'}
-                                </td>
-                                <td data-label="Event" className="px-3 py-2.5 font-mono text-xs text-slate-600 whitespace-nowrap">{log.event}</td>
-                                <td data-label="Status" className="px-3 py-2.5"><StatusBadge status={log.status} /></td>
-                                <td data-label="Message" className="px-3 py-2.5 text-xs text-slate-600">{log.message}</td>
-                            </tr>
-                        ))}
-                    </ResponsiveTable>
+                    <ClientPaginationBar
+                        page={permsPage.page}
+                        totalPages={permsPage.totalPages}
+                        total={permsPage.total}
+                        from={permsPage.from}
+                        to={permsPage.to}
+                        onPageChange={permsPage.setPage}
+                    />
                 </div>
             </ModalDialog>
 
@@ -639,7 +643,7 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
             >
                 <form onSubmit={handleGrant} method="POST" action="/permissions" className="space-y-4">
                     <div className="space-y-1.5">
-                        <label htmlFor="grant-emp" className="block text-sm font-semibold text-slate-800">
+                        <label htmlFor="grant-emp" className="block text-sm font-semibold text-zinc-800">
                             Employee <span className="text-rose-600">*</span>
                         </label>
                         <select
@@ -649,7 +653,7 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                             autoFocus
                             value={grantForm.data.user_id}
                             onChange={(e) => grantForm.setData('user_id', e.target.value)}
-                            className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
+                            className="min-h-[44px] w-full border px-3"
                         >
                             <option value="">Select employee…</option>
                             {employees.map((emp) => (
@@ -661,7 +665,7 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
 
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
-                            <label htmlFor="grant-role" className="block text-sm font-semibold text-slate-800">
+                            <label htmlFor="grant-role" className="block text-sm font-semibold text-zinc-800">
                                 Permitted WordPress Role <span className="text-rose-600">*</span>
                             </label>
                             <select
@@ -669,7 +673,7 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                                 name="wp_role"
                                 value={grantForm.data.wp_role}
                                 onChange={(e) => grantForm.setData('wp_role', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
+                                className="min-h-[44px] w-full border px-3"
                             >
                                 {Object.entries(wpRoles).map(([val, label]) => (
                                     <option key={val} value={val}>{label}</option>
@@ -678,7 +682,7 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                         </div>
 
                         <div className="space-y-1.5">
-                            <label htmlFor="grant-exp" className="block text-sm font-semibold text-slate-800">
+                            <label htmlFor="grant-exp" className="block text-sm font-semibold text-zinc-800">
                                 Access Expiry (Optional)
                             </label>
                             <input
@@ -687,28 +691,28 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                                 type="datetime-local"
                                 value={grantForm.data.expires_at}
                                 onChange={(e) => grantForm.setData('expires_at', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3"
+                                className="min-h-[44px] w-full border px-3"
                             />
                         </div>
                     </div>
 
                     <div className="space-y-1.5">
-                        <label htmlFor="grant-notes" className="block text-sm font-semibold text-slate-800">Notes</label>
+                        <label htmlFor="grant-notes" className="block text-sm font-semibold text-zinc-800">Notes</label>
                         <input
                             id="grant-notes"
                             name="notes"
                             type="text"
                             value={grantForm.data.notes}
                             onChange={(e) => grantForm.setData('notes', e.target.value)}
-                            className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5"
+                            className="min-h-[44px] w-full border px-3.5"
                         />
                     </div>
 
-                    <div className="flex justify-end gap-3 border-t border-slate-200 pt-4">
-                        <button type="button" onClick={() => setShowGrant(false)} className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700">
+                    <div className="flex justify-end gap-3 border-t border-zinc-200 pt-4">
+                        <button type="button" onClick={() => setShowGrant(false)} className="min-h-[42px] rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-700">
                             Cancel
                         </button>
-                        <button type="submit" disabled={grantForm.processing} className="min-h-[42px] rounded-xl bg-sky-600 px-5 text-sm font-semibold text-white hover:bg-sky-700">
+                        <button type="submit" disabled={grantForm.processing} className="min-h-[42px] rounded-xl bg-zinc-950 px-5 text-sm font-semibold text-white hover:bg-zinc-800">
                             {grantForm.processing ? 'Saving…' : 'Grant Access'}
                         </button>
                     </div>
@@ -719,26 +723,26 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
             <ModalDialog open={showEdit} onClose={() => setShowEdit(false)} title="Edit Client Website">
                 <form onSubmit={handleEdit} className="space-y-4">
                     <div className="space-y-1.5">
-                        <label htmlFor="edit-name" className="block text-sm font-semibold text-slate-800">Name</label>
-                        <input id="edit-name" type="text" required value={editForm.data.name} onChange={(e) => editForm.setData('name', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5" />
+                        <label htmlFor="edit-name" className="block text-sm font-semibold text-zinc-800">Name</label>
+                        <input id="edit-name" type="text" required value={editForm.data.name} onChange={(e) => editForm.setData('name', e.target.value)} className="min-h-[44px] w-full border px-3.5" />
                     </div>
                     <div className="space-y-1.5">
-                        <label htmlFor="edit-url" className="block text-sm font-semibold text-slate-800">URL</label>
-                        <input id="edit-url" type="url" required value={editForm.data.url} onChange={(e) => editForm.setData('url', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5" />
+                        <label htmlFor="edit-url" className="block text-sm font-semibold text-zinc-800">URL</label>
+                        <input id="edit-url" type="url" required value={editForm.data.url} onChange={(e) => editForm.setData('url', e.target.value)} className="min-h-[44px] w-full border px-3.5" />
                         {editForm.errors.url && <p role="alert" className="text-xs text-rose-600">{editForm.errors.url}</p>}
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
-                            <label htmlFor="edit-platform" className="block text-sm font-semibold text-slate-800">Platform</label>
-                            <select id="edit-platform" value={editForm.data.platform_type} onChange={(e) => editForm.setData('platform_type', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
+                            <label htmlFor="edit-platform" className="block text-sm font-semibold text-zinc-800">Platform</label>
+                            <select id="edit-platform" value={editForm.data.platform_type} onChange={(e) => editForm.setData('platform_type', e.target.value)} className="min-h-[44px] w-full border px-3">
                                 {Object.entries(platforms).map(([val, label]) => (
                                     <option key={val} value={val}>{label}</option>
                                 ))}
                             </select>
                         </div>
                         <div className="space-y-1.5">
-                            <label htmlFor="edit-project" className="block text-sm font-semibold text-slate-800">Project</label>
-                            <select id="edit-project" value={editForm.data.project_id} onChange={(e) => editForm.setData('project_id', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
+                            <label htmlFor="edit-project" className="block text-sm font-semibold text-zinc-800">Project</label>
+                            <select id="edit-project" value={editForm.data.project_id} onChange={(e) => editForm.setData('project_id', e.target.value)} className="min-h-[44px] w-full border px-3">
                                 <option value="">None</option>
                                 {projects.map((p) => (
                                     <option key={p.id} value={p.id}>{p.name}</option>
@@ -746,41 +750,42 @@ export default function WebsitesShow({ website, permissions, logs, employees, pr
                             </select>
                         </div>
                     </div>
-                    <div className="flex items-center gap-2.5">
-                        <input id="edit-active" type="checkbox" checked={editForm.data.is_active} onChange={(e) => editForm.setData('is_active', e.target.checked)} className="h-4 w-4 accent-sky-600" />
-                        <label htmlFor="edit-active" className="text-sm font-medium text-slate-700">Website active for one-click logins</label>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                            <label htmlFor="edit-env" className="block text-sm font-semibold text-zinc-800">Environment</label>
+                            <select id="edit-env" value={editForm.data.environment} onChange={(e) => editForm.setData('environment', e.target.value)} className="min-h-[44px] w-full border px-3">
+                                <option value="production">Production</option>
+                                <option value="staging">Staging</option>
+                                <option value="development">Development</option>
+                            </select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <label htmlFor="edit-admin" className="block text-sm font-semibold text-zinc-800">Admin Path</label>
+                            <input id="edit-admin" type="text" value={editForm.data.admin_path} onChange={(e) => editForm.setData('admin_path', e.target.value)} className="min-h-[44px] w-full border px-3.5" />
+                        </div>
                     </div>
-                    <div className="flex justify-end gap-3 border-t border-slate-200 pt-4">
-                        <button type="button" onClick={() => setShowEdit(false)} className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700">Cancel</button>
-                        <button type="submit" disabled={editForm.processing} className="min-h-[42px] rounded-xl bg-sky-600 px-5 text-sm font-semibold text-white">Save Changes</button>
+                    <label className="flex items-center gap-2.5 text-sm text-zinc-700">
+                        <input type="checkbox" checked={editForm.data.is_active} onChange={(e) => editForm.setData('is_active', e.target.checked)} />
+                        <span>Website is active and enabled for one-click login</span>
+                    </label>
+                    <div className="flex justify-end gap-3 border-t border-zinc-200 pt-4">
+                        <button type="button" onClick={() => setShowEdit(false)} className="min-h-[42px] rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-700">Cancel</button>
+                        <button type="submit" disabled={editForm.processing} className="min-h-[42px] rounded-xl bg-zinc-950 px-5 text-sm font-semibold text-white">Save Changes</button>
                     </div>
                 </form>
             </ModalDialog>
 
-            {/* Destructive Delete Confirmation Modal */}
+            {/* Delete Confirmation Modal */}
             <ModalDialog
                 open={showDelete}
                 onClose={() => setShowDelete(false)}
-                title="Delete Client Website?"
-                description={`This will disconnect ${website.name} and permanently remove its website permissions and integration credentials.`}
+                title={`Delete ${website.name}?`}
+                description="This removes the client website, its permissions, and notifies WordPress to disconnect."
                 maxWidth="max-w-md"
             >
                 <div className="flex justify-end gap-3 pt-2">
-                    <button
-                        type="button"
-                        autoFocus
-                        onClick={() => setShowDelete(false)}
-                        className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                        Cancel
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => router.delete(`/websites/${website.id}`)}
-                        className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700"
-                    >
-                        Delete Website
-                    </button>
+                    <button type="button" autoFocus onClick={() => setShowDelete(false)} className="min-h-[42px] rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-700">Cancel</button>
+                    <button type="button" onClick={() => router.delete(`/websites/${website.id}`)} className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700">Delete Website</button>
                 </div>
             </ModalDialog>
         </AppLayout>

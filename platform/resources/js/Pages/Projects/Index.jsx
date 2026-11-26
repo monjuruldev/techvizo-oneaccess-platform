@@ -1,18 +1,21 @@
 import { useState } from 'react';
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { FolderPlus, Search } from 'lucide-react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { FolderPlus, Loader2, Search } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
+import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function ProjectsIndex({ projects, filters }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
-    const [search, setSearch] = useState(filters.search || '');
-    const [status, setStatus] = useState(filters.status || '');
+    const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/projects', {
+        search: filters.search || '',
+        status: filters.status || '',
+    });
 
     const form = useForm({
         name: '',
@@ -24,7 +27,7 @@ export default function ProjectsIndex({ projects, filters }) {
 
     const handleFilter = (e) => {
         e.preventDefault();
-        router.get('/projects', { search, status }, { preserveState: true, replace: true });
+        dispatch(f);
     };
 
     const handleCreate = (e) => {
@@ -61,30 +64,40 @@ export default function ProjectsIndex({ projects, filters }) {
                     <div className="min-w-[220px] flex-1 space-y-1">
                         <label htmlFor="pr-search" className="block text-xs font-semibold text-slate-600">Search Project, Client, or Code</label>
                         <div className="relative">
-                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            {isFiltering ? (
+                                <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
+                            ) : (
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            )}
                             <input
                                 id="pr-search"
                                 name="search"
                                 type="search"
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                placeholder="Search projects…"
+                                value={f.search}
+                                onChange={(e) => updateDebounced({ search: e.target.value })}
+                                placeholder="Live search projects…"
                                 className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
                             />
                         </div>
                     </div>
                     <div className="w-40 space-y-1">
                         <label htmlFor="pr-status" className="block text-xs font-semibold text-slate-600">Status</label>
-                        <select id="pr-status" name="status" value={status} onChange={(e) => setStatus(e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                        <select id="pr-status" name="status" value={f.status} onChange={(e) => updateInstant({ status: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
                             <option value="">All</option>
                             <option value="active">Active</option>
                             <option value="on_hold">On Hold</option>
                             <option value="archived">Archived</option>
                         </select>
                     </div>
-                    <button type="submit" className="min-h-[42px] rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600">
-                        Apply
-                    </button>
+                    {(f.search || f.status) && (
+                        <button
+                            type="button"
+                            onClick={() => reset({ search: '', status: '' })}
+                            className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Reset
+                        </button>
+                    )}
                 </form>
             </search>
 
@@ -116,7 +129,7 @@ export default function ProjectsIndex({ projects, filters }) {
                 ))}
             </ResponsiveTable>
 
-            <Pagination links={projects.links} />
+            <Pagination paginator={projects} />
 
             <ModalDialog open={showCreate} onClose={() => setShowCreate(false)} title="Create Client Project">
                 <form onSubmit={handleCreate} className="space-y-4">

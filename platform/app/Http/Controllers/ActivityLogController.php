@@ -32,7 +32,12 @@ class ActivityLogController extends Controller
         $filters = $this->extractFilters($request);
         $query = $this->buildFilteredQuery($user, $filters);
 
-        $logs = $query->paginate(30)->withQueryString()
+        $perPage = (int) $request->query('per_page', 25);
+        if (! in_array($perPage, [15, 25, 50, 100], true)) {
+            $perPage = 25;
+        }
+
+        $logs = $query->paginate($perPage)->withQueryString()
             ->through(fn (ActivityLog $l) => [
                 'id' => $l->id,
                 'source' => $l->source ?? 'platform',
@@ -54,12 +59,16 @@ class ActivityLogController extends Controller
             : collect([$user->only(['id', 'name', 'email'])]);
 
         $websites = $user->viewableWebsitesQuery()->orderBy('name')->get(['id', 'name', 'url']);
+        $activeWebsite = $filters['website_id'] !== ''
+            ? $websites->firstWhere('id', (int) $filters['website_id'])
+            : null;
 
         return Inertia::render('ActivityLogs/Index', [
             'logs' => $logs,
             'employees' => $employees,
             'websites' => $websites,
-            'filters' => $filters,
+            'activeWebsite' => $activeWebsite,
+            'filters' => array_merge($filters, ['per_page' => (string) $perPage]),
             'canBulkDelete' => $user->isAdmin(),
         ]);
     }

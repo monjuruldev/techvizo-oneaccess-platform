@@ -17,6 +17,69 @@ class OneAccess_Updater {
     }
 
     /**
+     * Detect plugin upgrades on disk (both 1-click updater and manual ZIP upload/replace),
+     * purge stale update transients immediately so WordPress stops showing "Update Available",
+     * and report the new version back to OneAccess cleanly.
+     */
+    public static function maybe_sync_version_change() {
+        $settings = OneAccess_Storage::get_settings();
+        $recorded = isset( $settings['installed_plugin_version'] ) ? (string) $settings['installed_plugin_version'] : '';
+
+        if ( $recorded === ONEACCESS_CONNECT_VERSION ) {
+            // Also guard against any stale update cache claiming an older/equal version is an update
+            $cached = get_transient( self::CACHE_KEY );
+            if ( is_array( $cached ) && ! empty( $cached['version'] ) && version_compare( ONEACCESS_CONNECT_VERSION, (string) $cached['version'], '>=' ) ) {
+                if ( ! empty( $cached['update_available'] ) ) {
+                    $cached['update_available'] = false;
+                    set_transient( self::CACHE_KEY, $cached, self::CACHE_TTL );
+                }
+                self::clear_wp_update_response();
+            }
+            return;
+        }
+
+        // Plugin version changed (fresh install or upgraded via 1-click / ZIP replace)
+        delete_transient( self::CACHE_KEY );
+        self::clear_wp_update_response();
+
+        if ( is_admin() ) {
+            OneAccess_Storage::install_tables();
+        }
+
+        $settings['installed_plugin_version'] = ONEACCESS_CONNECT_VERSION;
+        $settings['last_error']               = '';
+        $settings['last_error_at']            = '';
+        OneAccess_Storage::save_settings( $settings );
+
+        if ( $recorded !== '' ) {
+            OneAccess_Storage::log_event(
+                'plugin.upgraded',
+                'success',
+                'Techvizo/RMB Connect updated from v' . $recorded . ' to v' . ONEACCESS_CONNECT_VERSION . '.'
+            );
+
+            if ( ! empty( $settings['connected'] ) && OneAccess_Storage::get_site_secret() !== '' ) {
+                add_action( 'shutdown', array( __CLASS__, 'send_heartbeat' ), 50 );
+            }
+        }
+    }
+
+    /**
+     * Remove any stale update notice entry for this plugin from WordPress's update_plugins site transient.
+     */
+    public static function clear_wp_update_response() {
+        $site_transient = get_site_transient( 'update_plugins' );
+        if ( is_object( $site_transient ) && isset( $site_transient->response[ ONEACCESS_CONNECT_BASENAME ] ) ) {
+            $item = $site_transient->response[ ONEACCESS_CONNECT_BASENAME ];
+            $ver  = ( is_object( $item ) && ! empty( $item->new_version ) ) ? (string) $item->new_version : '';
+            if ( $ver === '' || version_compare( ONEACCESS_CONNECT_VERSION, $ver, '>=' ) ) {
+                unset( $site_transient->response[ ONEACCESS_CONNECT_BASENAME ] );
+                set_site_transient( 'update_plugins', $site_transient );
+            }
+        }
+    }
+
+    /**
      * Poll the central OneAccess platform for the latest signed release metadata.
      *
      * @param bool $force Bypass transient cache.
@@ -25,7 +88,16 @@ class OneAccess_Updater {
     public static function check_now( $force = false ) {
         if ( ! $force ) {
             $cached = get_transient( self::CACHE_KEY );
-            if ( is_array( $cached ) ) {
+            if ( is_array( $cached ) && ! empty( $cached['version'] ) ) {
+                $is_newer = version_compare( ONEACCESS_CONNECT_VERSION, (string) $cached['version'], '<' );
+                if ( (bool) ( $cached['update_available'] ?? false ) !== $is_newer ) {
+                    $cached['update_available'] = $is_newer;
+                    $cached['current_version']  = ONEACCESS_CONNECT_VERSION;
+                    set_transient( self::CACHE_KEY, $cached, self::CACHE_TTL );
+                    if ( ! $is_newer ) {
+                        self::clear_wp_update_response();
+                    }
+                }
                 return $cached;
             }
         }
@@ -67,7 +139,9 @@ class OneAccess_Updater {
         );
 
         if ( is_wp_error( $response ) ) {
-            OneAccess_Storage::log_event( 'plugin.update_check_failed', 'failure', 'Update check failed: ' . $response->get_error_message() );
+            $err = 'Update check failed: ' . $response->get_error_message();
+            OneAccess_Storage::set_last_error( $err );
+            OneAccess_Storage::log_event( 'plugin.update_check_failed', 'failure', $err );
             return $response;
         }
 
@@ -76,14 +150,24 @@ class OneAccess_Updater {
 
         if ( $status_code !== 200 || ! is_array( $data ) || empty( $data['version'] ) ) {
             $msg = is_array( $data ) && ! empty( $data['message'] ) ? $data['message'] : 'Update server returned HTTP ' . $status_code;
+            OneAccess_Storage::set_last_error( 'Update check failed: ' . $msg );
             OneAccess_Storage::log_event( 'plugin.update_check_failed', 'failure', $msg );
             return new WP_Error( 'update_check_failed', $msg );
         }
 
-        $data['checked_at'] = gmdate( 'c' );
+        // Always compute update availability against the real running plugin version constant
+        $data['current_version']  = ONEACCESS_CONNECT_VERSION;
+        $data['update_available'] = version_compare( ONEACCESS_CONNECT_VERSION, (string) $data['version'], '<' );
+        $data['checked_at']       = gmdate( 'c' );
         set_transient( self::CACHE_KEY, $data, self::CACHE_TTL );
 
+        if ( ! $data['update_available'] ) {
+            self::clear_wp_update_response();
+        }
+
         $settings['last_update_check_at'] = $data['checked_at'];
+        $settings['last_error']           = '';
+        $settings['last_error_at']        = '';
         OneAccess_Storage::save_settings( $settings );
 
         if ( $force ) {
@@ -190,21 +274,45 @@ class OneAccess_Updater {
     }
 
     /**
-     * After upgrading, clear cached update info and notify OneAccess with the new version.
+     * After upgrading (via 1-click updater OR manual ZIP upload/replace), purge cached update metadata
+     * and defer version heartbeat until the next request loads the new plugin version constant.
      */
     public function after_upgrade( $upgrader, $options ) {
-        if ( empty( $options['action'] ) || $options['action'] !== 'update' || empty( $options['type'] ) || $options['type'] !== 'plugin' ) {
+        if ( empty( $options['type'] ) || $options['type'] !== 'plugin' ) {
             return;
         }
 
-        $plugins = isset( $options['plugins'] ) && is_array( $options['plugins'] ) ? $options['plugins'] : array();
-        if ( ! in_array( ONEACCESS_CONNECT_BASENAME, $plugins, true ) ) {
+        $action  = isset( $options['action'] ) ? (string) $options['action'] : '';
+        $matched = false;
+
+        if ( $action === 'update' ) {
+            $plugins = isset( $options['plugins'] ) && is_array( $options['plugins'] ) ? $options['plugins'] : array();
+            if ( in_array( ONEACCESS_CONNECT_BASENAME, $plugins, true ) ) {
+                $matched = true;
+            } elseif ( ! empty( $options['plugin'] ) && $options['plugin'] === ONEACCESS_CONNECT_BASENAME ) {
+                $matched = true;
+            }
+        } elseif ( $action === 'install' ) {
+            // Manual Upload Plugin -> Replace current with uploaded
+            if ( is_object( $upgrader ) && method_exists( $upgrader, 'plugin_info' ) ) {
+                $installed_file = (string) $upgrader->plugin_info();
+                if ( $installed_file === ONEACCESS_CONNECT_BASENAME ) {
+                    $matched = true;
+                }
+            }
+        }
+
+        if ( ! $matched ) {
             return;
         }
 
         delete_transient( self::CACHE_KEY );
-        OneAccess_Storage::log_event( 'plugin.upgraded', 'success', 'Upgraded Techvizo/RMB Connect plugin via OneAccess updater.' );
-        self::send_heartbeat();
+        self::clear_wp_update_response();
+
+        // Reset recorded version so the very next request (running the NEW PHP files) triggers maybe_sync_version_change()
+        $settings                             = OneAccess_Storage::get_settings();
+        $settings['installed_plugin_version'] = '';
+        OneAccess_Storage::save_settings( $settings );
     }
 
     /**
@@ -262,7 +370,9 @@ class OneAccess_Updater {
         $latency_ms = (int) round( ( microtime( true ) - $start ) * 1000 );
 
         if ( is_wp_error( $response ) ) {
-            OneAccess_Storage::log_event( 'site.heartbeat_failed', 'failure', 'Heartbeat error: ' . $response->get_error_message() );
+            $err = 'Heartbeat error: ' . $response->get_error_message();
+            OneAccess_Storage::set_last_error( $err );
+            OneAccess_Storage::log_event( 'site.heartbeat_failed', 'failure', $err );
             return array(
                 'ok'         => false,
                 'latency_ms' => $latency_ms,
@@ -275,6 +385,8 @@ class OneAccess_Updater {
             $settings['connected']                 = true;
             $settings['last_heartbeat_at']         = gmdate( 'c' );
             $settings['last_heartbeat_latency_ms'] = $latency_ms;
+            $settings['last_error']                = '';
+            $settings['last_error_at']             = '';
             OneAccess_Storage::save_settings( $settings );
 
             OneAccess_Storage::log_event( 'site.heartbeat_ok', 'success', 'Verified signed connection heartbeat with OneAccess (' . $latency_ms . 'ms).' );
@@ -288,6 +400,7 @@ class OneAccess_Updater {
 
         $body = json_decode( wp_remote_retrieve_body( $response ), true );
         $err  = is_array( $body ) && ! empty( $body['message'] ) ? $body['message'] : 'HTTP ' . $code;
+        OneAccess_Storage::set_last_error( 'Heartbeat rejected: ' . $err );
         OneAccess_Storage::log_event( 'site.heartbeat_failed', 'failure', 'Heartbeat rejected: ' . $err );
 
         return array(

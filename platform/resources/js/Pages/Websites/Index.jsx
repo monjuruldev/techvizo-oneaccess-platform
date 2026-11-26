@@ -1,22 +1,25 @@
 import { useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { KeyRound, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { KeyRound, Loader2, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
+import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function WebsitesIndex({ websites, projects, filters, platforms }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
 
-    const [search, setSearch] = useState(filters.search || '');
-    const [status, setStatus] = useState(filters.status || '');
-    const [platform, setPlatform] = useState(filters.platform || '');
-    const [projectId, setProjectId] = useState(filters.project_id || '');
+    const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/websites', {
+        search: filters.search || '',
+        status: filters.status || '',
+        platform: filters.platform || '',
+        project_id: filters.project_id || '',
+    });
 
     const form = useForm({
         name: '',
@@ -30,7 +33,7 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
 
     const handleFilter = (e) => {
         e.preventDefault();
-        router.get('/websites', { search, status, platform, project_id: projectId }, { preserveState: true, replace: true });
+        dispatch(f);
     };
 
     const handleCreate = (e) => {
@@ -82,7 +85,11 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
                             Search Name, Domain, or Site Key
                         </label>
                         <div className="relative">
-                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            {isFiltering ? (
+                                <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
+                            ) : (
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            )}
                             <input
                                 id="ws-search"
                                 name="search"
@@ -90,9 +97,9 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
                                 autoCorrect="off"
                                 autoCapitalize="none"
                                 spellCheck={false}
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                placeholder="Filter client websites…"
+                                value={f.search}
+                                onChange={(e) => updateDebounced({ search: e.target.value })}
+                                placeholder="Live filter client websites…"
                                 className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
                             />
                         </div>
@@ -103,13 +110,13 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
                         <select
                             id="ws-project"
                             name="project_id"
-                            value={projectId}
-                            onChange={(e) => setProjectId(e.target.value)}
+                            value={f.project_id}
+                            onChange={(e) => updateInstant({ project_id: e.target.value })}
                             className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                         >
                             <option value="">All Projects</option>
                             {projects.map((p) => (
-                                <option key={p.id} value={p.id}>{p.name}</option>
+                                <option key={p.id} value={String(p.id)}>{p.name}</option>
                             ))}
                         </select>
                     </div>
@@ -119,8 +126,8 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
                         <select
                             id="ws-platform"
                             name="platform"
-                            value={platform}
-                            onChange={(e) => setPlatform(e.target.value)}
+                            value={f.platform}
+                            onChange={(e) => updateInstant({ platform: e.target.value })}
                             className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                         >
                             <option value="">All</option>
@@ -135,8 +142,8 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
                         <select
                             id="ws-status"
                             name="status"
-                            value={status}
-                            onChange={(e) => setStatus(e.target.value)}
+                            value={f.status}
+                            onChange={(e) => updateInstant({ status: e.target.value })}
                             className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                         >
                             <option value="">All</option>
@@ -147,9 +154,15 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
                         </select>
                     </div>
 
-                    <button type="submit" className="min-h-[42px] rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600">
-                        Apply
-                    </button>
+                    {(f.search || f.project_id || f.platform || f.status) && (
+                        <button
+                            type="button"
+                            onClick={() => reset({ search: '', project_id: '', platform: '', status: '' })}
+                            className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Reset
+                        </button>
+                    )}
                 </form>
             </search>
 
@@ -251,7 +264,7 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
                 ))}
             </ResponsiveTable>
 
-            <Pagination links={websites.links} />
+            <Pagination paginator={websites} />
 
             {/* Register New Client Website Modal */}
             <ModalDialog

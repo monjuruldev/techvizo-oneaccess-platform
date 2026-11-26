@@ -82,7 +82,7 @@ class AccessRequestController extends Controller
 
         // Requestable websites directory for non-admin users (only safe metadata; no secrets/keys/logs)
         $requestableWebsites = collect();
-        $myRequests = collect();
+        $myRequests = null;
 
         if (! $user->isAdmin()) {
             $activePermittedSiteIds = $user->activeWebsitePermissions()->pluck('website_id');
@@ -117,9 +117,9 @@ class AccessRequestController extends Controller
                     'reviewer:id,name',
                 ])
                 ->orderByDesc('created_at')
-                ->limit(50)
-                ->get()
-                ->map(fn (AccessRequest $r) => $this->serializeRequest($r));
+                ->paginate(10, ['*'], 'my_page')
+                ->withQueryString()
+                ->through(fn (AccessRequest $r) => $this->serializeRequest($r));
         }
 
         return Inertia::render('AccessRequests/Index', [

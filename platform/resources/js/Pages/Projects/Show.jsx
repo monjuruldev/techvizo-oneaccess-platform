@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { ArrowLeft, Trash2, UserPlus } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 
 export default function ProjectsShow({ project, employees, canEditProject }) {
     const [showDelete, setShowDelete] = useState(false);
+    const websitesPage = useClientPagination(project.websites || [], 10);
+    const membersPage = useClientPagination(project.members || [], 10);
 
     const memberForm = useForm({
         user_id: '',
@@ -139,10 +142,10 @@ export default function ProjectsShow({ project, employees, canEditProject }) {
                 <ResponsiveTable
                     caption="Websites linked to this project"
                     headers={['Website', 'Platform', 'Environment', 'Status', 'Last Connected']}
-                    isEmpty={project.websites.length === 0}
+                    isEmpty={websitesPage.pagedItems.length === 0}
                     emptyText="No websites are attached to this project yet. Link websites from the Client Websites page."
                 >
-                    {project.websites.map((site) => (
+                    {websitesPage.pagedItems.map((site) => (
                         <tr key={site.id}>
                             <th scope="row" className="px-4 py-3 text-left font-medium">
                                 <Link href={`/websites/${site.id}`} className="font-semibold text-slate-900 hover:text-sky-700">{site.name}</Link>
@@ -155,6 +158,14 @@ export default function ProjectsShow({ project, employees, canEditProject }) {
                         </tr>
                     ))}
                 </ResponsiveTable>
+                <ClientPaginationBar
+                    page={websitesPage.page}
+                    totalPages={websitesPage.totalPages}
+                    total={websitesPage.total}
+                    from={websitesPage.from}
+                    to={websitesPage.to}
+                    onPageChange={websitesPage.setPage}
+                />
             </section>
 
             {/* Project Team */}
@@ -163,10 +174,10 @@ export default function ProjectsShow({ project, employees, canEditProject }) {
                 <ResponsiveTable
                     caption="Employees assigned to project"
                     headers={['Employee', 'Platform Role', 'Project Role', 'Actions']}
-                    isEmpty={project.members.length === 0}
+                    isEmpty={membersPage.pagedItems.length === 0}
                     emptyText="No team members assigned yet."
                 >
-                    {project.members.map((m) => (
+                    {membersPage.pagedItems.map((m) => (
                         <tr key={m.id}>
                             <th scope="row" className="px-4 py-3 text-left font-medium text-slate-900">
                                 <div>{m.name}</div>
@@ -190,6 +201,14 @@ export default function ProjectsShow({ project, employees, canEditProject }) {
                         </tr>
                     ))}
                 </ResponsiveTable>
+                <ClientPaginationBar
+                    page={membersPage.page}
+                    totalPages={membersPage.totalPages}
+                    total={membersPage.total}
+                    from={membersPage.from}
+                    to={membersPage.to}
+                    onPageChange={membersPage.setPage}
+                />
             </section>
 
             <ModalDialog open={showDelete} onClose={() => setShowDelete(false)} title="Delete Project?" description="Attached websites will remain registered as unassigned websites." maxWidth="max-w-md">

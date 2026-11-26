@@ -56,9 +56,9 @@ class DashboardController extends Controller
         $websites = $websitesQuery
             ->orderByRaw("CASE WHEN connection_status = 'connected' THEN 0 ELSE 1 END")
             ->orderBy('name')
-            ->limit(50)
-            ->get()
-            ->map(function (Website $site) use ($user, $permissionsByWebsite): array {
+            ->paginate(10, ['*'], 'sites_page')
+            ->withQueryString()
+            ->through(function (Website $site) use ($user, $permissionsByWebsite): array {
                 $perm = $permissionsByWebsite->get($site->id);
                 $permittedRole = $user->permittedWpRoleFor($site);
 
@@ -103,7 +103,10 @@ class DashboardController extends Controller
             });
         }
 
-        $recentActivities = $activityQuery->limit(15)->get()->map(fn (ActivityLog $log) => [
+        $recentActivities = $activityQuery
+            ->paginate(10, ['*'], 'logs_page')
+            ->withQueryString()
+            ->through(fn (ActivityLog $log) => [
             'id' => $log->id,
             'source' => $log->source ?? 'platform',
             'category' => $log->category,
