@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\CompanyRegistration;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Website;
@@ -14,6 +15,7 @@ use App\Services\WpSecurityPolicyService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
@@ -77,9 +79,54 @@ class CompanyController extends Controller
                 'created_at' => $c->created_at?->toIso8601String(),
             ]);
 
+        $canReviewRegistrations = $actor->isServerAdmin() || $canManage;
+        $registrations = [];
+        $pendingRegistrationsCount = 0;
+
+        if ($canReviewRegistrations && Schema::hasTable('company_registrations')) {
+            $pendingRegistrationsCount = CompanyRegistration::query()
+                ->where('status', CompanyRegistration::STATUS_PENDING)
+                ->count();
+
+            $registrations = CompanyRegistration::query()
+                ->with(['reviewer:id,name,email', 'approvedCompany:id,name,code'])
+                ->orderByRaw("CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END")
+                ->latest('created_at')
+                ->limit(100)
+                ->get()
+                ->map(fn (CompanyRegistration $r) => [
+                    'id' => $r->id,
+                    'company_name' => $r->company_name,
+                    'company_code' => $r->company_code,
+                    'contact_email' => $r->contact_email,
+                    'website_url' => $r->website_url,
+                    'location' => $r->location,
+                    'country' => $r->country,
+                    'region' => $r->region,
+                    'admin_name' => $r->admin_name,
+                    'admin_email' => $r->admin_email,
+                    'notes' => $r->notes,
+                    'status' => $r->status,
+                    'ip_address' => $r->ip_address,
+                    'review_note' => $r->review_note,
+                    'reviewed_at' => $r->reviewed_at?->toIso8601String(),
+                    'reviewer' => $r->reviewer?->only(['id', 'name', 'email']),
+                    'approved_company' => $r->approvedCompany?->only(['id', 'name', 'code']),
+                    'created_at' => $r->created_at?->toIso8601String(),
+                ])
+                ->all();
+        }
+
+        $requestedTab = (string) $request->query('tab', '');
+        $initialTab = ($requestedTab === 'registrations' && $canReviewRegistrations) ? 'registrations' : 'companies';
+
         return Inertia::render('Companies/Index', [
             'companies' => $companies,
             'canManageCompanies' => $canManage,
+            'canReviewRegistrations' => $canReviewRegistrations,
+            'registrations' => $registrations,
+            'pendingRegistrationsCount' => $pendingRegistrationsCount,
+            'initialTab' => $initialTab,
             'filters' => [
                 'search' => $search,
                 'status' => $status,

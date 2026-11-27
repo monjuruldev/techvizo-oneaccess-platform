@@ -67,9 +67,8 @@
 </head>
 <body>
     <main class="card">
-        <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:1.25rem;">
-            <img src="/brand/shieldpass-icon.svg" alt="ShieldPass" width="34" height="34" style="border-radius:9px;">
-            <span style="font-size:1.05rem;font-weight:700;letter-spacing:-0.02em;color:#f8fafc;">ShieldPass</span>
+        <div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.25rem;">
+            <img src="/brand/shieldpass-logo-dark.svg" alt="ShieldPass" style="height:34px;width:auto;display:block;">
         </div>
         <div class="spinner" aria-hidden="true"></div>
         <h1>Authenticating with {{ $websiteName }}</h1>

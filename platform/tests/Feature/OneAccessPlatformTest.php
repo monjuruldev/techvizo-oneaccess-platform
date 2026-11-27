@@ -8,6 +8,7 @@ use App\Models\AccessRequest;
 use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\CompanyRegistration;
 use App\Models\EmailTemplate;
 use App\Models\LoginToken;
 use App\Models\PluginRelease;
@@ -5111,5 +5112,192 @@ class OneAccessPlatformTest extends TestCase
             'has_conflicts' => true,
             'has_blocking_conflicts' => false,
         ]);
+    }
+
+    public function test_public_home_page_renders_for_guests_and_authenticated_users_with_modal_triggers(): void
+    {
+        // Guest sees public ShieldPass home page
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Home/Index')
+                ->where('platformName', 'ShieldPass')
+                ->where('isAuthenticated', false)
+                ->where('initialModal', null)
+            );
+
+        // Deep link triggers for login & company registration popups
+        $this->get('/?login=1')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Home/Index')
+                ->where('initialModal', 'login')
+            );
+
+        $this->get('/?register=1')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Home/Index')
+                ->where('initialModal', 'register')
+            );
+
+        // Authenticated user visiting / sees isAuthenticated=true (can still view home or jump to dashboard)
+        $admin = $this->createUser(User::ROLE_SUPER_ADMIN);
+        $this->actingAs($admin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Home/Index')
+                ->where('isAuthenticated', true)
+            );
+    }
+
+    public function test_company_self_registration_and_super_admin_and_admin_approve_reject_workflow(): void
+    {
+        Mail::fake();
+
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN);
+        $serverAdmin = $this->createUser(User::ROLE_ADMIN);
+        $existingCompany = Company::query()->create([
+            'name' => 'Existing Tenant',
+            'code' => 'EXIST',
+            'status' => Company::STATUS_ACTIVE,
+        ]);
+        $masterAdmin = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $existingCompany->id]);
+
+        // 1. Public visitor registers a new company workspace (no unique invite key required)
+        $this->post('/register-company', [
+            'company_name' => 'Nova Web Studio',
+            'company_code' => 'NOVA',
+            'contact_email' => 'ops@novaweb.test',
+            'website_url' => 'https://novaweb.test',
+            'country' => 'United Kingdom',
+            'region' => 'Europe',
+            'location' => 'London',
+            'admin_name' => 'Clara Vance',
+            'admin_email' => 'clara@novaweb.test',
+            'admin_password' => 'NovaStrong123!',
+            'admin_password_confirmation' => 'NovaStrong123!',
+            'notes' => 'Managing 40 WooCommerce stores.',
+        ])->assertRedirect()->assertSessionHas('registration_submitted');
+
+        $reg = CompanyRegistration::query()->where('admin_email', 'clara@novaweb.test')->firstOrFail();
+        $this->assertSame(CompanyRegistration::STATUS_PENDING, $reg->status);
+        $this->assertSame('NOVA', $reg->company_code);
+        $this->assertNotSame('NovaStrong123!', $reg->admin_password_hash);
+        // Must NOT create company or user until approved
+        $this->assertDatabaseMissing('companies', ['code' => 'NOVA']);
+        $this->assertDatabaseMissing('users', ['email' => 'clara@novaweb.test']);
+
+        // 2. Duplicate pending submission for the same email is rejected with validation error
+        $this->post('/register-company', [
+            'company_name' => 'Nova Duplicate',
+            'contact_email' => 'dup@novaweb.test',
+            'admin_name' => 'Clara Duplicate',
+            'admin_email' => 'clara@novaweb.test',
+            'admin_password' => 'NovaStrong123!',
+            'admin_password_confirmation' => 'NovaStrong123!',
+        ])->assertSessionHasErrors('admin_email');
+
+        // 3. Company Master Admin CANNOT approve or reject registrations (403 Forbidden)
+        $this->actingAs($masterAdmin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/company-registrations/{$reg->id}/approve")
+            ->assertForbidden();
+        $this->actingAs($masterAdmin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/company-registrations/{$reg->id}/reject")
+            ->assertForbidden();
+
+        // 4. Server Admin sees the pending registration on /companies and approves it
+        $this->actingAs($serverAdmin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/companies?tab=registrations')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Companies/Index')
+                ->where('canReviewRegistrations', true)
+                ->where('pendingRegistrationsCount', 1)
+                ->where('initialTab', 'registrations')
+                ->has('registrations', 1)
+            );
+
+        $this->actingAs($serverAdmin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/company-registrations/{$reg->id}/approve", [
+                'company_code' => 'NOVA-UK',
+                'max_websites' => 100,
+                'review_note' => 'Verified agency workspace.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $reg->refresh();
+        $this->assertSame(CompanyRegistration::STATUS_APPROVED, $reg->status);
+        $this->assertSame($serverAdmin->id, $reg->reviewed_by);
+        $this->assertNotNull($reg->approved_company_id);
+        $this->assertNotNull($reg->approved_user_id);
+
+        $approvedCompany = Company::query()->findOrFail($reg->approved_company_id);
+        $this->assertSame('NOVA-UK', $approvedCompany->code);
+        $this->assertSame(Company::STATUS_ACTIVE, $approvedCompany->status);
+        $this->assertSame(100, $approvedCompany->max_websites);
+        $this->assertNotEmpty($approvedCompany->encodedApiKey());
+
+        $approvedUser = User::query()->findOrFail($reg->approved_user_id);
+        $this->assertSame(User::ROLE_MASTER_ADMIN, $approvedUser->role);
+        $this->assertSame($approvedCompany->id, $approvedUser->company_id);
+        $this->assertTrue($approvedUser->is_active);
+        $this->assertDatabaseHas('user_workspace_memberships', [
+            'user_id' => $approvedUser->id,
+            'company_id' => $approvedCompany->id,
+            'role' => User::ROLE_MASTER_ADMIN,
+            'is_primary' => true,
+            'is_active' => true,
+        ]);
+
+        // 5. Newly approved Master Admin can immediately sign in via POST /login with their original password
+        $this->post('/logout');
+        $this->post('/login', [
+            'email' => 'clara@novaweb.test',
+            'password' => 'NovaStrong123!',
+        ])->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($approvedUser);
+
+        // 6. Super Admin rejects a second registration request with a review note
+        $this->post('/logout');
+        $this->post('/register-company', [
+            'company_name' => 'Unverified Corp',
+            'contact_email' => 'hello@unverified.test',
+            'admin_name' => 'Alex Doe',
+            'admin_email' => 'alex@unverified.test',
+            'admin_password' => 'Unverified123!',
+            'admin_password_confirmation' => 'Unverified123!',
+        ])->assertRedirect()->assertSessionHas('registration_submitted');
+
+        $reg2 = CompanyRegistration::query()->where('admin_email', 'alex@unverified.test')->firstOrFail();
+
+        $this->actingAs($superAdmin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/company-registrations/{$reg2->id}/reject", [
+                'review_note' => 'Unable to verify business domain.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $reg2->refresh();
+        $this->assertSame(CompanyRegistration::STATUS_REJECTED, $reg2->status);
+        $this->assertSame($superAdmin->id, $reg2->reviewed_by);
+        $this->assertSame('Unable to verify business domain.', $reg2->review_note);
+        $this->assertDatabaseMissing('companies', ['name' => 'Unverified Corp']);
+        $this->assertDatabaseMissing('users', ['email' => 'alex@unverified.test']);
+
+        // 7. Re-approving an already rejected registration fails safely
+        $this->actingAs($superAdmin)
+            ->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/company-registrations/{$reg2->id}/approve")
+            ->assertRedirect()
+            ->assertSessionHas('error');
     }
 }

@@ -19,6 +19,7 @@ define( 'ONEACCESS_CONNECT_VERSION', '1.2.6' );
 define( 'ONEACCESS_CONNECT_FILE', __FILE__ );
 define( 'ONEACCESS_CONNECT_BASENAME', plugin_basename( __FILE__ ) );
 define( 'ONEACCESS_CONNECT_DIR', plugin_dir_path( __FILE__ ) );
+define( 'ONEACCESS_CONNECT_URL', plugin_dir_url( __FILE__ ) );
 define( 'ONEACCESS_CONNECT_OPTION_KEY', 'oneaccess_connect_settings' );
 
 require_once ONEACCESS_CONNECT_DIR . 'includes/class-oneaccess-storage.php';

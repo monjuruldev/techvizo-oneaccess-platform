@@ -31,7 +31,7 @@ import {
     Users,
     X,
 } from 'lucide-react';
-import { BrandMark } from '@/Components/BrandLogo';
+import BrandLogo, { BrandMark } from '@/Components/BrandLogo';
 import UserAvatar from '@/Components/UserAvatar';
 
 const SIDEBAR_STORAGE_KEY = 'oneaccess_sidebar_collapsed';
@@ -124,7 +124,14 @@ export default function AppLayout({ title, subtitle, actions, children }) {
         {
             heading: 'Management',
             items: [
-                { label: 'Companies', href: '/companies', icon: Briefcase, show: user?.can_view_companies },
+                {
+                    label: 'Companies',
+                    href: '/companies',
+                    icon: Briefcase,
+                    show: user?.can_view_companies,
+                    badge: alerts?.pending_company_registrations > 0 ? alerts.pending_company_registrations : null,
+                    badgeTone: 'bg-amber-500 text-white',
+                },
                 {
                     label: 'Branches',
                     href: '/branches',
@@ -380,26 +387,34 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                             : undefined
                     }
                     onMouseLeave={sidebarCollapsed ? hideTooltip : undefined}
-                    className={`flex items-center border-b border-zinc-100 py-4.5 ${
-                        sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-5'
+                    className={`flex items-center border-b border-zinc-100 py-4 ${
+                        sidebarCollapsed ? 'justify-center px-2' : 'px-4.5'
                     }`}
                 >
-                    <Link
-                        href="/dashboard"
-                        aria-label={user?.company ? user.company.name : appName}
-                        className="shrink-0 transition hover:opacity-90"
-                    >
-                        <BrandMark className="h-9 w-9 shadow-2xs" />
-                    </Link>
-                    {!sidebarCollapsed && (
-                        <div className="min-w-0 leading-tight">
-                            <p className="truncate text-sm font-semibold tracking-tight text-zinc-950">
-                                {user?.company ? user.company.name : appName}
-                            </p>
-                            <p className="truncate text-[11px] text-zinc-400">
-                                {user?.company ? `${appName} • ${user.company.code}` : 'Access & SSO Control'}
-                            </p>
-                        </div>
+                    {sidebarCollapsed ? (
+                        <Link
+                            href="/dashboard"
+                            aria-label={user?.company ? user.company.name : appName}
+                            className="shrink-0 transition hover:opacity-90"
+                        >
+                            <BrandMark className="h-9 w-9 shadow-2xs" alt={appName || 'ShieldPass'} />
+                        </Link>
+                    ) : (
+                        <Link
+                            href="/dashboard"
+                            aria-label={user?.company ? `${appName} — ${user.company.name}` : appName}
+                            className="block min-w-0 flex-1 transition hover:opacity-90"
+                        >
+                            <BrandLogo
+                                name={appName || 'ShieldPass'}
+                                size="md"
+                                subtitle={
+                                    user?.company
+                                        ? `${user.company.name} • ${user.company.code}`
+                                        : 'Access & SSO Control'
+                                }
+                            />
+                        </Link>
                     )}
                 </div>
 
@@ -508,9 +523,8 @@ export default function AppLayout({ title, subtitle, actions, children }) {
 
             {/* Mobile Header + Drawer */}
             <div className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200/80 bg-white/95 px-4 py-3 backdrop-blur-md lg:hidden">
-                <Link href="/dashboard" className="flex items-center gap-2.5">
-                    <BrandMark className="h-8 w-8 shadow-2xs" />
-                    <span className="text-sm font-bold tracking-tight text-zinc-950">{appName}</span>
+                <Link href="/dashboard" className="min-w-0 transition hover:opacity-90" aria-label={appName || 'ShieldPass'}>
+                    <BrandLogo name={appName || 'ShieldPass'} size="sm" />
                 </Link>
                 <button
                     type="button"
@@ -526,8 +540,12 @@ export default function AppLayout({ title, subtitle, actions, children }) {
             {mobileNavOpen && (
                 <div className="fixed inset-0 z-40 flex lg:hidden">
                     <div className="flex w-72 max-w-[85vw] flex-col border-r border-zinc-200 bg-white shadow-2xl">
-                        <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
-                            <span className="text-sm font-semibold text-zinc-950">{appName}</span>
+                        <div className="flex items-center justify-between border-b border-zinc-100 px-4.5 py-3.5">
+                            <BrandLogo
+                                name={appName || 'ShieldPass'}
+                                size="sm"
+                                subtitle={user?.company ? `${user.company.name} • ${user.company.code}` : null}
+                            />
                             <button
                                 type="button"
                                 onClick={() => setMobileNavOpen(false)}

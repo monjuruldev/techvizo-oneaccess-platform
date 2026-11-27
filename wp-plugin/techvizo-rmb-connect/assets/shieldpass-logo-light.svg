@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 218 52" fill="none" role="img" aria-label="ShieldPass">
+  <g transform="translate(0, 2)">
+    <path d="M22 2.8L38.2 8.8V21.6C38.2 32.1 31.2 39.1 22 42.6C12.8 39.1 5.8 32.1 5.8 21.6V8.8L22 2.8Z" stroke="#09090B" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M24.2 8.6L14.6 24H20.2L17.2 33.2H26.4L24 25L28.8 19H22.6L24.2 8.6Z" fill="#0284C7"/>
+  </g>
+  <text x="48" y="36" font-family="Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.85"><tspan fill="#09090B">Shield</tspan><tspan fill="#0284C7">Pass</tspan></text>
+</svg>

@@ -153,8 +153,8 @@
 <body>
     <div class="shell">
         <header class="brand">
-            <img src="/brand/shieldpass-icon.svg" alt="ShieldPass" width="48" height="48" style="border-radius:12px;margin-bottom:10px;">
-            <small>ShieldPass • Production Installer</small>
+            <img src="/brand/shieldpass-logo-dark.svg" alt="ShieldPass" style="height:40px;width:auto;margin:0 auto 12px;display:block;">
+            <small>Production Installer</small>
             <h1>ShieldPass Platform Setup</h1>
             <p>Passwordless WordPress, WooCommerce &amp; cPanel SSO Control Plane</p>
         </header>

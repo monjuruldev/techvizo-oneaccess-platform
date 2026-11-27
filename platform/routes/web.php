@@ -7,10 +7,12 @@ use App\Http\Controllers\Auth\TwoFactorController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\CodeCheckController;
 use App\Http\Controllers\CompanyController;
+use App\Http\Controllers\CompanyRegistrationController;
 use App\Http\Controllers\CsvImportController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmailSettingsController;
 use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InstallController;
 use App\Http\Controllers\IntegrationSettingsController;
 use App\Http\Controllers\OneClickLoginController;
@@ -37,6 +39,12 @@ Route::prefix('install')->name('install.')->middleware('not_installed')->group(f
     Route::post('/admin', [InstallController::class, 'createAdmin'])->name('admin.create');
 });
 
+// Public Landing Home Page & Self-Service Company Registration (reviewed by Super Admin / Server Admin)
+Route::get('/', [HomeController::class, 'index'])->name('home');
+Route::post('/register-company', [CompanyRegistrationController::class, 'store'])
+    ->middleware('throttle:10,1')
+    ->name('company-registrations.store');
+
 // Guest Authentication Routes
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
@@ -55,8 +63,6 @@ Route::middleware(['auth', 'active'])->group(function (): void {
 
 // Full Authenticated Platform Routes (2FA verified)
 Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
-    Route::redirect('/', '/dashboard');
-
     // 1. Centralised Dashboard & Active Workspace Switcher / Invitations
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::post('/workspace/switch', [WorkspaceMembershipController::class, 'switchWorkspace'])->name('workspace.switch');
@@ -85,6 +91,12 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::post('/companies/{company}/rotate-key', [CompanyController::class, 'rotateApiKey'])->name('companies.rotate-key');
         Route::delete('/companies/{company}', [CompanyController::class, 'destroy'])->name('companies.destroy');
     });
+
+    // 1a-reg. Company Self-Registration Approval / Rejection (Super Admin & Server Admin)
+    Route::post('/company-registrations/{registration}/approve', [CompanyRegistrationController::class, 'approve'])
+        ->name('company-registrations.approve');
+    Route::post('/company-registrations/{registration}/reject', [CompanyRegistrationController::class, 'reject'])
+        ->name('company-registrations.reject');
 
     // 1a-ii. Company Settings (for Company Master Admins managing their own company's WP security policy)
     Route::get('/company-settings', [CompanyController::class, 'companySettings'])->name('company-settings.index');

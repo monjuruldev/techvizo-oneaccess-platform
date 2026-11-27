@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\AccessRequest;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\CompanyRegistration;
 use App\Models\RevocationTask;
 use App\Models\SupportTicket;
 use App\Models\SystemSetting;
@@ -35,6 +36,19 @@ class HandleInertiaRequests extends Middleware
         $pendingRevocations = 0;
         $pendingAccessRequests = 0;
         $openSupportTickets = 0;
+        $pendingCompanyRegistrations = 0;
+
+        if ($user && ($user->isServerAdmin() || ($user->hasPermission('companies.manage') && $user->hasGlobalCompanyScope()))) {
+            try {
+                if (Schema::hasTable('company_registrations')) {
+                    $pendingCompanyRegistrations = CompanyRegistration::query()
+                        ->where('status', CompanyRegistration::STATUS_PENDING)
+                        ->count();
+                }
+            } catch (\Throwable) {
+                $pendingCompanyRegistrations = 0;
+            }
+        }
 
         if ($user && $user->isServerAdmin()) {
             try {
@@ -257,11 +271,13 @@ class HandleInertiaRequests extends Middleware
                 'pending_access_requests' => $pendingAccessRequests,
                 'pending_workspace_invitations' => count($pendingWorkspaceInvitations),
                 'open_support_tickets' => $openSupportTickets,
+                'pending_company_registrations' => $pendingCompanyRegistrations,
             ],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
                 'warning' => fn () => $request->session()->get('warning'),
+                'registration_submitted' => fn () => $request->session()->get('registration_submitted'),
                 'credentials' => fn () => $request->session()->get('credentials'),
                 'recovery_codes' => fn () => $request->session()->get('recovery_codes'),
                 'temp_password' => fn () => $request->session()->get('temp_password'),

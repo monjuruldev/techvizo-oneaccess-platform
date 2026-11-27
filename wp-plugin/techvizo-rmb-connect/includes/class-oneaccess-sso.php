@@ -325,7 +325,7 @@ class OneAccess_SSO {
             . '.url{margin-top:12px;font-size:11px;color:#71717a;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}'
             . '.foot{margin-top:22px;padding-top:16px;border-top:1px solid #f4f4f5;font-size:11px;color:#a1a1aa;}'
             . '</style></head><body><main class="card">'
-            . '<div class="badge" aria-hidden="true"><svg width="56" height="56" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="sp-blk-g" x1="16" y1="48" x2="48" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#10B981"/><stop offset="100%" stop-color="#06B6D4"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="#0F172A"/><path d="M46.5 24.8V18.2L32 11.8L17.5 18.2V28.4C17.5 31.2 19 33.6 21.4 35.1L31.5 41.2V44.4L37.4 39.2L31.5 34.4V37.2L23.5 32.3C22.4 31.6 21.8 30.5 21.8 29.2V21.1L32 16.6L42.2 21.1V24.8H46.5Z" fill="#FFFFFF"/><path d="M17.5 35.6C18.8 43.4 24.6 49.4 32 52.6C39.9 49.2 46.5 42.4 46.5 33.4C46.5 30.8 45.1 28.4 42.8 27L32.6 20.8V17.8L26.8 22.9L32.6 27.6V24.9L40.4 29.6C41.5 30.3 42.2 31.4 42.2 32.8C42.2 39.6 37.5 45.1 32 47.8C26.9 45.4 22.9 40.9 21.8 35.6H17.5Z" fill="url(#sp-blk-g)"/></svg></div>'
+            . '<div style="margin:0 auto 18px;display:flex;justify-content:center;"><img src="' . esc_url( ONEACCESS_CONNECT_URL . 'assets/shieldpass-logo-light.svg' ) . '" alt="' . esc_attr( $platform_name ) . '" style="height:34px;width:auto;display:block;"></div>'
             . '<p class="site">' . esc_html( $site_name ) . '</p>'
             . '<h1>' . esc_html( $title ) . '</h1>'
             . '<div class="msg">' . nl2br( esc_html( $message ) ) . '</div>';

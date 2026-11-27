@@ -1,11 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="ShieldPass">
-  <defs>
-    <linearGradient id="sp-fav-grad" x1="16" y1="48" x2="48" y2="24" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#10B981"/>
-      <stop offset="100%" stop-color="#06B6D4"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="#0F172A"/>
-  <path d="M46.5 24.8V18.2L32 11.8L17.5 18.2V28.4C17.5 31.2 19 33.6 21.4 35.1L31.5 41.2V44.4L37.4 39.2L31.5 34.4V37.2L23.5 32.3C22.4 31.6 21.8 30.5 21.8 29.2V21.1L32 16.6L42.2 21.1V24.8H46.5Z" fill="#FFFFFF"/>
-  <path d="M17.5 35.6C18.8 43.4 24.6 49.4 32 52.6C39.9 49.2 46.5 42.4 46.5 33.4C46.5 30.8 45.1 28.4 42.8 27L32.6 20.8V17.8L26.8 22.9L32.6 27.6V24.9L40.4 29.6C41.5 30.3 42.2 31.4 42.2 32.8C42.2 39.6 37.5 45.1 32 47.8C26.9 45.4 22.9 40.9 21.8 35.6H17.5Z" fill="url(#sp-fav-grad)"/>
+  <rect width="64" height="64" rx="15" fill="#09090B"/>
+  <path d="M32 11.2L49.2 17.6V31.2C49.2 42.4 41.8 49.8 32 53.6C22.2 49.8 14.8 42.4 14.8 31.2V17.6L32 11.2Z" stroke="#FFFFFF" stroke-width="4.4" stroke-linejoin="round"/>
+  <path d="M34.4 17L24 33.4H30L26.8 43.2H36.6L34 34.4L39.2 28H32.6L34.4 17Z" fill="#0EA5E9"/>
 </svg>

@@ -1,91 +1,103 @@
-import { useId } from 'react';
-
 /**
- * Production ShieldPass interlocking S-Shield vector icon.
- * Uses React useId() so multiple marks on the same page never clash gradient IDs.
+ * Production ShieldPass icon & full horizontal logo image components.
+ * Uses crisp SVG/PNG brand assets from /brand/ and gracefully supports white-label platform_name overrides.
  */
-export function BrandMark({ className = 'h-9 w-9', variant = 'badge' }) {
-    const rawId = useId();
-    const gradId = `sp-grad-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+export function BrandMark({ className = 'h-9 w-9', variant = 'badge', alt = 'ShieldPass' }) {
+    if (variant === 'outline-light' || variant === 'outline-dark') {
+        const strokeColor = variant === 'outline-dark' ? '#FFFFFF' : '#09090B';
+        const boltColor = variant === 'outline-dark' ? '#0EA5E9' : '#0284C7';
 
-    if (variant === 'plain-light') {
         return (
-            <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden="true">
-                <defs>
-                    <linearGradient id={gradId} x1="8" y1="44" x2="40" y2="20" gradientUnits="userSpaceOnUse">
-                        <stop offset="0%" stopColor="#10B981" />
-                        <stop offset="100%" stopColor="#06B6D4" />
-                    </linearGradient>
-                </defs>
+            <svg viewBox="0 0 44 48" fill="none" className={className} aria-hidden="true">
                 <path
-                    d="M38.5 18.8V12.2L24 5.8L9.5 12.2V22.4C9.5 25.2 11 27.6 13.4 29.1L23.5 35.2V38.4L29.4 33.2L23.5 28.4V31.2L15.5 26.3C14.4 25.6 13.8 24.5 13.8 23.2V15.1L24 10.6L34.2 15.1V18.8H38.5Z"
-                    fill="#0F172A"
+                    d="M22 2.8L38.2 8.8V21.6C38.2 32.1 31.2 39.1 22 42.6C12.8 39.1 5.8 32.1 5.8 21.6V8.8L22 2.8Z"
+                    stroke={strokeColor}
+                    strokeWidth="4"
+                    strokeLinejoin="round"
                 />
                 <path
-                    d="M9.5 29.6C10.8 37.4 16.6 43.4 24 46.6C31.9 43.2 38.5 36.4 38.5 27.4C38.5 24.8 37.1 22.4 34.8 21L24.6 14.8V11.8L18.8 16.9L24.6 21.6V18.9L32.4 23.6C33.5 24.3 34.2 25.4 34.2 26.8C34.2 33.6 29.5 39.1 24 41.8C18.9 39.4 14.9 34.9 13.8 29.6H9.5Z"
-                    fill={`url(#${gradId})`}
-                />
-            </svg>
-        );
-    }
-
-    if (variant === 'plain-dark') {
-        return (
-            <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden="true">
-                <defs>
-                    <linearGradient id={gradId} x1="8" y1="44" x2="40" y2="20" gradientUnits="userSpaceOnUse">
-                        <stop offset="0%" stopColor="#10B981" />
-                        <stop offset="100%" stopColor="#06B6D4" />
-                    </linearGradient>
-                </defs>
-                <path
-                    d="M38.5 18.8V12.2L24 5.8L9.5 12.2V22.4C9.5 25.2 11 27.6 13.4 29.1L23.5 35.2V38.4L29.4 33.2L23.5 28.4V31.2L15.5 26.3C14.4 25.6 13.8 24.5 13.8 23.2V15.1L24 10.6L34.2 15.1V18.8H38.5Z"
-                    fill="#FFFFFF"
-                />
-                <path
-                    d="M9.5 29.6C10.8 37.4 16.6 43.4 24 46.6C31.9 43.2 38.5 36.4 38.5 27.4C38.5 24.8 37.1 22.4 34.8 21L24.6 14.8V11.8L18.8 16.9L24.6 21.6V18.9L32.4 23.6C33.5 24.3 34.2 25.4 34.2 26.8C34.2 33.6 29.5 39.1 24 41.8C18.9 39.4 14.9 34.9 13.8 29.6H9.5Z"
-                    fill={`url(#${gradId})`}
+                    d="M24.2 8.6L14.6 24H20.2L17.2 33.2H26.4L24 25L28.8 19H22.6L24.2 8.6Z"
+                    fill={boltColor}
                 />
             </svg>
         );
     }
 
     return (
-        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-            <defs>
-                <linearGradient id={gradId} x1="16" y1="48" x2="48" y2="24" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#10B981" />
-                    <stop offset="100%" stopColor="#06B6D4" />
-                </linearGradient>
-            </defs>
-            <rect width="64" height="64" rx="16" fill="#0F172A" />
-            <path
-                d="M46.5 24.8V18.2L32 11.8L17.5 18.2V28.4C17.5 31.2 19 33.6 21.4 35.1L31.5 41.2V44.4L37.4 39.2L31.5 34.4V37.2L23.5 32.3C22.4 31.6 21.8 30.5 21.8 29.2V21.1L32 16.6L42.2 21.1V24.8H46.5Z"
-                fill="#FFFFFF"
-            />
-            <path
-                d="M17.5 35.6C18.8 43.4 24.6 49.4 32 52.6C39.9 49.2 46.5 42.4 46.5 33.4C46.5 30.8 45.1 28.4 42.8 27L32.6 20.8V17.8L26.8 22.9L32.6 27.6V24.9L40.4 29.6C41.5 30.3 42.2 31.4 42.2 32.8C42.2 39.6 37.5 45.1 32 47.8C26.9 45.4 22.9 40.9 21.8 35.6H17.5Z"
-                fill={`url(#${gradId})`}
-            />
-        </svg>
+        <img
+            src="/brand/shieldpass-icon.svg"
+            alt={alt}
+            decoding="async"
+            className={`${className} shrink-0 rounded-xl object-contain select-none`}
+        />
     );
 }
 
+const SIZE_CLASSES = {
+    xs: 'h-6',
+    sm: 'h-7',
+    md: 'h-8',
+    lg: 'h-10',
+    xl: 'h-11',
+};
+
+const ICON_SIZE_CLASSES = {
+    xs: 'h-6 w-6',
+    sm: 'h-7 w-7',
+    md: 'h-8 w-8',
+    lg: 'h-10 w-10',
+    xl: 'h-11 w-11',
+};
+
+const DEFAULT_BRAND_NAMES = new Set(['', 'shieldpass', 'oneaccess', 'techvizo/rmb oneaccess']);
+
 export default function BrandLogo({
     name = 'ShieldPass',
-    subtitle = 'Access & SSO Control',
-    iconClassName = 'h-9 w-9',
+    subtitle = null,
+    size = 'md',
     dark = false,
+    className = '',
 }) {
+    const cleanName = (name || 'ShieldPass').trim();
+    const isDefaultBrand = DEFAULT_BRAND_NAMES.has(cleanName.toLowerCase());
+    const heightClass = SIZE_CLASSES[size] || SIZE_CLASSES.md;
+    const iconSizeClass = ICON_SIZE_CLASSES[size] || ICON_SIZE_CLASSES.md;
+
+    if (isDefaultBrand) {
+        return (
+            <div className={`inline-flex min-w-0 flex-col justify-center ${className}`}>
+                <img
+                    src={dark ? '/brand/shieldpass-logo-dark.svg' : '/brand/shieldpass-logo-light.svg'}
+                    alt="ShieldPass"
+                    decoding="async"
+                    className={`${heightClass} w-auto max-w-full object-contain object-left select-none`}
+                />
+                {subtitle && (
+                    <p
+                        className={`mt-1 truncate text-[11px] font-medium leading-tight ${
+                            dark ? 'text-zinc-400' : 'text-zinc-500'
+                        }`}
+                    >
+                        {subtitle}
+                    </p>
+                )}
+            </div>
+        );
+    }
+
     return (
-        <div className="flex min-w-0 items-center gap-3">
-            <BrandMark className={`${iconClassName} shrink-0 shadow-2xs`} variant="badge" />
+        <div className={`flex min-w-0 items-center gap-2.5 ${className}`}>
+            <BrandMark className={`${iconSizeClass} shadow-2xs`} alt={cleanName} />
             <div className="min-w-0 leading-tight">
-                <p className={`truncate text-sm font-bold tracking-tight ${dark ? 'text-white' : 'text-zinc-950'}`}>
-                    {name}
+                <p
+                    className={`truncate font-extrabold tracking-tight ${
+                        size === 'lg' || size === 'xl' ? 'text-lg' : 'text-sm'
+                    } ${dark ? 'text-white' : 'text-zinc-950'}`}
+                >
+                    {cleanName}
                 </p>
                 {subtitle && (
-                    <p className={`truncate text-[11px] ${dark ? 'text-slate-400' : 'text-zinc-400'}`}>
+                    <p className={`truncate text-[11px] font-medium ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                         {subtitle}
                     </p>
                 )}

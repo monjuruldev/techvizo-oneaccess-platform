@@ -6,16 +6,22 @@
 </head>
 <body style="margin:0;padding:24px;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;">
     <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:16px;padding:28px;">
-        <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 14px;">
-            <tr>
-                <td style="padding-right:10px;vertical-align:middle;">
-                    <img src="{{ url('/brand/shieldpass-icon-64.png') }}" alt="{{ $platformName }}" width="28" height="28" style="display:block;border-radius:7px;border:0;">
-                </td>
-                <td style="vertical-align:middle;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#0F172A;">
-                    {{ $platformName }}
-                </td>
-            </tr>
-        </table>
+        @if(strtolower(trim((string) $platformName)) === 'shieldpass' || trim((string) $platformName) === '')
+            <div style="margin:0 0 18px;">
+                <img src="{{ url('/brand/shieldpass-logo-light.png') }}" alt="ShieldPass" height="30" style="display:block;height:30px;width:auto;border:0;">
+            </div>
+        @else
+            <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 14px;">
+                <tr>
+                    <td style="padding-right:10px;vertical-align:middle;">
+                        <img src="{{ url('/brand/shieldpass-icon-64.png') }}" alt="{{ $platformName }}" width="28" height="28" style="display:block;border-radius:7px;border:0;">
+                    </td>
+                    <td style="vertical-align:middle;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#09090B;">
+                        {{ $platformName }}
+                    </td>
+                </tr>
+            </table>
+        @endif
         <h1 style="margin:0 0 12px;font-size:20px;font-weight:700;color:#09090b;">
             {{ $heading }}
         </h1>

@@ -6,11 +6,13 @@ import {
     Building2,
     Check,
     CheckCircle2,
+    Clock,
     Copy,
     Edit3,
     Eye,
     FolderKanban,
     Globe,
+    Inbox,
     KeyRound,
     Loader2,
     Mail,
@@ -21,7 +23,9 @@ import {
     ShieldCheck,
     Trash2,
     Upload,
+    UserCheck,
     Users,
+    XCircle,
 } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
@@ -38,7 +42,25 @@ import ToggleSwitch from '@/Components/ToggleSwitch';
 import UniqueCodeInput from '@/Components/UniqueCodeInput';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function CompaniesIndex({ companies, canManageCompanies = false, filters = {} }) {
+export default function CompaniesIndex({
+    companies,
+    canManageCompanies = false,
+    canReviewRegistrations = false,
+    registrations = [],
+    pendingRegistrationsCount = 0,
+    initialTab = 'companies',
+    filters = {},
+}) {
+    const [activeTab, setActiveTab] = useState(
+        canReviewRegistrations && (initialTab === 'registrations' || (pendingRegistrationsCount > 0 && initialTab === 'registrations'))
+            ? 'registrations'
+            : 'companies'
+    );
+    const [regStatusFilter, setRegStatusFilter] = useState('all');
+    const [regSearch, setRegSearch] = useState('');
+    const [approvingRegistration, setApprovingRegistration] = useState(null);
+    const [rejectingRegistration, setRejectingRegistration] = useState(null);
+    const [approveCodeState, setApproveCodeState] = useState({ checking: false, hasConflict: false });
     const [showCreate, setShowCreate] = useState(false);
     const [showCsvImport, setShowCsvImport] = useState(false);
     const [showFilters, setShowFilters] = useState(false);
@@ -91,6 +113,60 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
         max_users: '',
         notes: '',
     });
+
+    const approveForm = useForm({
+        company_code: '',
+        max_branches: '',
+        max_websites: '',
+        max_users: '',
+        review_note: '',
+    });
+
+    const rejectForm = useForm({
+        review_note: '',
+    });
+
+    const openApproveRegistration = (reg) => {
+        setApprovingRegistration(reg);
+        approveForm.setData({
+            company_code: reg.company_code || '',
+            max_branches: '',
+            max_websites: '',
+            max_users: '',
+            review_note: '',
+        });
+        approveForm.clearErrors();
+    };
+
+    const openRejectRegistration = (reg) => {
+        setRejectingRegistration(reg);
+        rejectForm.setData({ review_note: '' });
+        rejectForm.clearErrors();
+    };
+
+    const handleApproveRegistration = (e) => {
+        e.preventDefault();
+        if (!approvingRegistration) return;
+        approveForm.post(`/company-registrations/${approvingRegistration.id}/approve`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                setApprovingRegistration(null);
+                approveForm.reset();
+            },
+        });
+    };
+
+    const handleRejectRegistration = (e) => {
+        e.preventDefault();
+        if (!rejectingRegistration) return;
+        rejectForm.post(`/company-registrations/${rejectingRegistration.id}/reject`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                setRejectingRegistration(null);
+                rejectForm.reset();
+            },
+        });
+    };
 
     const openEdit = (company) => {
         setEditingCompany(company);
@@ -178,6 +254,25 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
     const activeCount = (companies?.data || []).filter((c) => c.status === 'active').length;
     const suspendedCount = (companies?.data || []).filter((c) => c.status === 'suspended').length;
 
+    const filteredRegistrations = (registrations || []).filter((reg) => {
+        if (regStatusFilter !== 'all' && reg.status !== regStatusFilter) {
+            return false;
+        }
+        const q = regSearch.trim().toLowerCase();
+        if (!q) return true;
+        return [
+            reg.company_name,
+            reg.company_code,
+            reg.contact_email,
+            reg.admin_name,
+            reg.admin_email,
+            reg.location,
+            reg.country,
+        ]
+            .filter(Boolean)
+            .some((field) => String(field).toLowerCase().includes(q));
+    });
+
     return (
         <AppLayout
             title="Companies"
@@ -249,8 +344,280 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                 </div>
             </div>
 
-            {/* Filter Bar */}
-            <search>
+            {/* Pending Registrations Alert Banner */}
+            {canReviewRegistrations && pendingRegistrationsCount > 0 && activeTab !== 'registrations' && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-950">
+                    <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700">
+                            <Clock className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <div>
+                            <p className="font-semibold">
+                                {pendingRegistrationsCount} company registration request{pendingRegistrationsCount === 1 ? '' : 's'} awaiting approval
+                            </p>
+                            <p className="text-[11px] text-amber-800">
+                                Review applicant company &amp; Master Admin details and approve or reject workspace activation.
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('registrations')}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 text-xs font-semibold text-white transition hover:bg-amber-700"
+                    >
+                        <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Review Requests</span>
+                    </button>
+                </div>
+            )}
+
+            {/* Tab Switcher (Companies vs Registration Requests) */}
+            {canReviewRegistrations && (
+                <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200/80 pb-3">
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('companies')}
+                        className={`inline-flex min-h-[38px] items-center gap-2 rounded-xl px-4 text-xs font-semibold transition ${
+                            activeTab === 'companies'
+                                ? 'bg-zinc-950 text-white shadow-2xs'
+                                : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                        }`}
+                    >
+                        <Briefcase className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Active Companies</span>
+                        <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                activeTab === 'companies' ? 'bg-white/20 text-white' : 'bg-zinc-100 text-zinc-600'
+                            }`}
+                        >
+                            {totalCompanies}
+                        </span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('registrations')}
+                        className={`inline-flex min-h-[38px] items-center gap-2 rounded-xl px-4 text-xs font-semibold transition ${
+                            activeTab === 'registrations'
+                                ? 'bg-zinc-950 text-white shadow-2xs'
+                                : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                        }`}
+                    >
+                        <Inbox className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Registration Requests</span>
+                        {pendingRegistrationsCount > 0 ? (
+                            <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                {pendingRegistrationsCount} pending
+                            </span>
+                        ) : (
+                            <span
+                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                    activeTab === 'registrations' ? 'bg-white/20 text-white' : 'bg-zinc-100 text-zinc-600'
+                                }`}
+                            >
+                                {registrations.length}
+                            </span>
+                        )}
+                    </button>
+                </div>
+            )}
+
+            {activeTab === 'registrations' && canReviewRegistrations ? (
+                <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {[
+                                { key: 'all', label: 'All', count: registrations.length },
+                                {
+                                    key: 'pending',
+                                    label: 'Pending',
+                                    count: registrations.filter((r) => r.status === 'pending').length,
+                                },
+                                {
+                                    key: 'approved',
+                                    label: 'Approved',
+                                    count: registrations.filter((r) => r.status === 'approved').length,
+                                },
+                                {
+                                    key: 'rejected',
+                                    label: 'Rejected',
+                                    count: registrations.filter((r) => r.status === 'rejected').length,
+                                },
+                            ].map((pill) => (
+                                <button
+                                    key={pill.key}
+                                    type="button"
+                                    onClick={() => setRegStatusFilter(pill.key)}
+                                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition ${
+                                        regStatusFilter === pill.key
+                                            ? 'bg-zinc-950 text-white'
+                                            : 'border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
+                                    }`}
+                                >
+                                    <span>{pill.label}</span>
+                                    <span
+                                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                            regStatusFilter === pill.key
+                                                ? 'bg-white/20 text-white'
+                                                : 'bg-zinc-100 text-zinc-600'
+                                        }`}
+                                    >
+                                        {pill.count}
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
+
+                        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
+                            <input
+                                type="search"
+                                value={regSearch}
+                                onChange={(e) => setRegSearch(e.target.value)}
+                                placeholder="Search company or admin email…"
+                                className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-zinc-50/40 pr-3 pl-9 text-xs focus:border-zinc-900 focus:bg-white focus:outline-none"
+                            />
+                        </div>
+                    </div>
+
+                    {filteredRegistrations.length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center">
+                            <Inbox className="mx-auto h-8 w-8 text-zinc-300" aria-hidden="true" />
+                            <p className="mt-3 text-sm font-semibold text-zinc-900">No company registration requests found</p>
+                            <p className="mt-1 text-xs text-zinc-500">
+                                New self-service registrations submitted from the ShieldPass home page will appear here for approval.
+                            </p>
+                        </div>
+                    ) : (
+                        <ResponsiveTable
+                            caption="Self-service company registration requests"
+                            headers={[
+                                'Company Details',
+                                'Master Admin Applicant',
+                                'Status',
+                                'Submitted / Review',
+                                'Actions',
+                            ]}
+                        >
+                            {filteredRegistrations.map((reg) => (
+                                <tr key={reg.id} className="border-t border-zinc-100 transition hover:bg-zinc-50/70">
+                                    <th scope="row" className="px-4 py-3.5 text-left align-top font-normal">
+                                        <div className="space-y-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="text-sm font-semibold text-zinc-950">{reg.company_name}</span>
+                                                {reg.company_code && (
+                                                    <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-700">
+                                                        {reg.company_code}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+                                                <span className="inline-flex items-center gap-1">
+                                                    <Mail className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                                                    <span>{reg.contact_email}</span>
+                                                </span>
+                                                {reg.website_url && (
+                                                    <a
+                                                        href={reg.website_url}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="inline-flex items-center gap-1 text-sky-700 hover:underline"
+                                                    >
+                                                        <Globe className="h-3 w-3" aria-hidden="true" />
+                                                        <span>Website</span>
+                                                    </a>
+                                                )}
+                                                {(reg.location || reg.country) && (
+                                                    <span className="inline-flex items-center gap-1">
+                                                        <MapPin className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                                                        <span>{[reg.location, reg.country].filter(Boolean).join(', ')}</span>
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {reg.notes && (
+                                                <p className="max-w-md text-[11px] leading-relaxed text-zinc-500">{reg.notes}</p>
+                                            )}
+                                        </div>
+                                    </th>
+
+                                    <td data-label="Master Admin" className="px-4 py-3.5 align-top">
+                                        <p className="text-xs font-semibold text-zinc-900">{reg.admin_name}</p>
+                                        <p className="text-[11px] text-zinc-500">{reg.admin_email}</p>
+                                    </td>
+
+                                    <td data-label="Status" className="px-4 py-3.5 align-top">
+                                        <StatusBadge status={reg.status} />
+                                        {reg.approved_company && (
+                                            <div className="mt-1.5">
+                                                <Link
+                                                    href={`/companies/${reg.approved_company.id}`}
+                                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:underline"
+                                                >
+                                                    <span>{reg.approved_company.code}</span>
+                                                </Link>
+                                            </div>
+                                        )}
+                                    </td>
+
+                                    <td data-label="Submitted / Review" className="px-4 py-3.5 align-top text-[11px] text-zinc-500">
+                                        <p>Submitted: {formatDateTime(reg.created_at)}</p>
+                                        {reg.ip_address && <p className="font-mono text-[10px] text-zinc-400">IP: {reg.ip_address}</p>}
+                                        {reg.reviewed_at && (
+                                            <p className="mt-1 text-zinc-600">
+                                                Reviewed by <strong className="text-zinc-900">{reg.reviewer?.name || 'Admin'}</strong> on{' '}
+                                                {formatDateTime(reg.reviewed_at)}
+                                            </p>
+                                        )}
+                                        {reg.review_note && (
+                                            <p className="mt-1 rounded-lg bg-zinc-100/80 px-2 py-1 text-[11px] text-zinc-700">
+                                                Note: {reg.review_note}
+                                            </p>
+                                        )}
+                                    </td>
+
+                                    <td data-label="Actions" className="px-4 py-3.5 align-top">
+                                        {reg.status === 'pending' ? (
+                                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openApproveRegistration(reg)}
+                                                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                                                >
+                                                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                                    <span>Approve</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openRejectRegistration(reg)}
+                                                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                                                >
+                                                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                                    <span>Reject</span>
+                                                </button>
+                                            </div>
+                                        ) : reg.approved_company ? (
+                                            <div className="flex justify-end">
+                                                <Link
+                                                    href={`/companies/${reg.approved_company.id}`}
+                                                    className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                                                >
+                                                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                                    <span>Open Company</span>
+                                                </Link>
+                                            </div>
+                                        ) : (
+                                            <span className="block text-right text-[11px] text-zinc-400">Closed</span>
+                                        )}
+                                    </td>
+                                </tr>
+                            ))}
+                        </ResponsiveTable>
+                    )}
+                </div>
+            ) : (
+                <>
+                    {/* Filter Bar */}
+                    <search>
                 <form
                     onSubmit={(e) => {
                         e.preventDefault();
@@ -511,6 +878,178 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
             </ResponsiveTable>
 
             <Pagination paginator={companies} />
+                </>
+            )}
+
+            {/* Approve Company Registration Modal */}
+            <ModalDialog
+                open={Boolean(approvingRegistration)}
+                onClose={() => setApprovingRegistration(null)}
+                title={`Approve ${approvingRegistration?.company_name || 'Company'}?`}
+                description="Approving provisions an active isolated company workspace, generates its WordPress Auto-Connect API key, and activates the Master Admin account immediately."
+                maxWidth="max-w-xl"
+            >
+                {approvingRegistration && (
+                    <form onSubmit={handleApproveRegistration} className="space-y-4">
+                        <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 text-xs">
+                            <div className="grid gap-2 sm:grid-cols-2">
+                                <div>
+                                    <p className="text-[11px] text-zinc-500">Company</p>
+                                    <p className="font-semibold text-zinc-950">{approvingRegistration.company_name}</p>
+                                    <p className="text-[11px] text-zinc-500">{approvingRegistration.contact_email}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[11px] text-zinc-500">Master Admin Account</p>
+                                    <p className="font-semibold text-zinc-950">{approvingRegistration.admin_name}</p>
+                                    <p className="text-[11px] text-zinc-500">{approvingRegistration.admin_email}</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <UniqueCodeInput
+                            id="approve-reg-code"
+                            label="Company Code (optional — auto-generated if blank)"
+                            entityType="company"
+                            value={approveForm.data.company_code}
+                            onChange={(val) => approveForm.setData('company_code', val)}
+                            active={Boolean(approvingRegistration)}
+                            placeholder={approvingRegistration.company_code || 'Auto-generated if empty'}
+                            serverError={approveForm.errors.company_code}
+                            onValidityChange={setApproveCodeState}
+                        />
+
+                        <div className="grid gap-3 sm:grid-cols-3">
+                            <div className="space-y-1">
+                                <label htmlFor="approve-max-branches" className="block text-xs font-semibold text-zinc-700">
+                                    Max Branches
+                                </label>
+                                <input
+                                    id="approve-max-branches"
+                                    type="number"
+                                    min="1"
+                                    placeholder="Unlimited"
+                                    value={approveForm.data.max_branches}
+                                    onChange={(e) => approveForm.setData('max_branches', e.target.value)}
+                                    className="min-h-[38px] w-full rounded-xl border border-zinc-200 px-3 text-xs"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <label htmlFor="approve-max-websites" className="block text-xs font-semibold text-zinc-700">
+                                    Max Websites
+                                </label>
+                                <input
+                                    id="approve-max-websites"
+                                    type="number"
+                                    min="1"
+                                    placeholder="Unlimited"
+                                    value={approveForm.data.max_websites}
+                                    onChange={(e) => approveForm.setData('max_websites', e.target.value)}
+                                    className="min-h-[38px] w-full rounded-xl border border-zinc-200 px-3 text-xs"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <label htmlFor="approve-max-users" className="block text-xs font-semibold text-zinc-700">
+                                    Max Users
+                                </label>
+                                <input
+                                    id="approve-max-users"
+                                    type="number"
+                                    min="1"
+                                    placeholder="Unlimited"
+                                    value={approveForm.data.max_users}
+                                    onChange={(e) => approveForm.setData('max_users', e.target.value)}
+                                    className="min-h-[38px] w-full rounded-xl border border-zinc-200 px-3 text-xs"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="space-y-1">
+                            <label htmlFor="approve-reg-note" className="block text-xs font-semibold text-zinc-700">
+                                Approval Note <span className="font-normal text-zinc-400">(optional)</span>
+                            </label>
+                            <textarea
+                                id="approve-reg-note"
+                                rows={2}
+                                placeholder="Welcome note included in approval audit & email…"
+                                value={approveForm.data.review_note}
+                                onChange={(e) => approveForm.setData('review_note', e.target.value)}
+                                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+                            />
+                        </div>
+
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => setApprovingRegistration(null)}
+                                className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={approveForm.processing || approveCodeState.checking || approveCodeState.hasConflict}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                            >
+                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{approveForm.processing ? 'Approving…' : 'Approve & Activate Workspace'}</span>
+                            </button>
+                        </div>
+                    </form>
+                )}
+            </ModalDialog>
+
+            {/* Reject Company Registration Modal */}
+            <ModalDialog
+                open={Boolean(rejectingRegistration)}
+                onClose={() => setRejectingRegistration(null)}
+                title={`Reject ${rejectingRegistration?.company_name || 'Company'}?`}
+                description="Rejecting declines this workspace application. No company or user account will be created."
+                maxWidth="max-w-md"
+            >
+                {rejectingRegistration && (
+                    <form onSubmit={handleRejectRegistration} className="space-y-4">
+                        <div className="rounded-xl border border-rose-200/80 bg-rose-50/70 p-3 text-xs text-rose-950">
+                            <p className="font-semibold">{rejectingRegistration.company_name}</p>
+                            <p className="mt-0.5 text-[11px] text-rose-800">
+                                Applicant: {rejectingRegistration.admin_name} ({rejectingRegistration.admin_email})
+                            </p>
+                        </div>
+
+                        <div className="space-y-1">
+                            <label htmlFor="reject-reg-note" className="block text-xs font-semibold text-zinc-700">
+                                Rejection Reason <span className="font-normal text-zinc-400">(optional)</span>
+                            </label>
+                            <textarea
+                                id="reject-reg-note"
+                                rows={3}
+                                autoFocus
+                                placeholder="Explain why this company registration was declined…"
+                                value={rejectForm.data.review_note}
+                                onChange={(e) => rejectForm.setData('review_note', e.target.value)}
+                                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-xs"
+                            />
+                        </div>
+
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => setRejectingRegistration(null)}
+                                className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={rejectForm.processing}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                            >
+                                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{rejectForm.processing ? 'Rejecting…' : 'Reject Registration'}</span>
+                            </button>
+                        </div>
+                    </form>
+                )}
+            </ModalDialog>
 
             {/* Create Company Modal */}
             <ModalDialog

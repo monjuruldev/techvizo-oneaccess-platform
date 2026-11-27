@@ -1,7 +1,9 @@
 <?php
 
 return [
-    'platform_name' => env('APP_NAME', 'ShieldPass'),
+    'platform_name' => in_array(trim((string) env('APP_NAME', '')), ['', 'Laravel', 'OneAccess', 'Techvizo/RMB OneAccess'], true)
+        ? 'ShieldPass'
+        : env('APP_NAME', 'ShieldPass'),
     'plugin_version' => '1.2.6',
     'plugin_zip_path' => storage_path('app/plugins/techvizo-rmb-connect.zip'),
     'bundled_plugin_zip_path' => resource_path('plugins/techvizo-rmb-connect.zip'),

@@ -1,6 +1,6 @@
-import { Head, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { ArrowRight, KeyRound, Lock, ShieldCheck, Zap } from 'lucide-react';
-import { BrandMark } from '@/Components/BrandLogo';
+import BrandLogo from '@/Components/BrandLogo';
 import PasswordInput from '@/Components/PasswordInput';
 
 export default function Login({ platformName }) {
@@ -40,12 +40,20 @@ export default function Login({ platformName }) {
             <div className="grid min-h-screen bg-white lg:grid-cols-12">
                 {/* Primary Sign-In Sheet (top-positioned for mobile keyboard visibility) */}
                 <div className="flex flex-col justify-between px-6 py-8 sm:px-12 lg:col-span-5 lg:px-14 lg:py-10">
-                    <header className="flex items-center gap-3">
-                        <BrandMark className="h-10 w-10 shadow-xs" />
-                        <div className="leading-tight">
-                            <p className="text-[11px] font-semibold tracking-[0.14em] text-emerald-700 uppercase">Zero-Password SSO</p>
-                            <p className="text-base font-bold tracking-tight text-zinc-950">{platformName || 'ShieldPass'}</p>
-                        </div>
+                    <header className="flex items-center justify-between gap-3">
+                        <Link href="/" className="transition hover:opacity-90" aria-label="Back to ShieldPass Home">
+                            <BrandLogo
+                                name={platformName || 'ShieldPass'}
+                                size="lg"
+                                subtitle="Zero-Password SSO Control Plane"
+                            />
+                        </Link>
+                        <Link
+                            href="/?register=1"
+                            className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950"
+                        >
+                            Register Company
+                        </Link>
                     </header>
 
                     <main className="mx-auto my-8 w-full max-w-sm">
@@ -134,6 +142,13 @@ export default function Login({ platformName }) {
                                 <span>{processing ? 'Signing in…' : 'Sign In'}</span>
                                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
                             </button>
+
+                            <p className="pt-2 text-center text-xs text-zinc-500">
+                                New agency or company?{' '}
+                                <Link href="/?register=1" className="font-semibold text-sky-700 hover:text-sky-800 hover:underline">
+                                    Register your workspace
+                                </Link>
+                            </p>
                         </form>
                     </main>
 
@@ -162,9 +177,10 @@ export default function Login({ platformName }) {
                         className="pointer-events-none absolute -top-24 -right-24 h-96 w-96 rounded-full bg-sky-500/20 blur-3xl"
                     />
 
-                    <div className="relative z-10 flex items-center justify-between">
+                    <div className="relative z-10 flex items-center justify-between gap-4">
+                        <BrandLogo name={platformName || 'ShieldPass'} size="md" dark />
                         <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium text-zinc-300">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                            <span className="h-1.5 w-1.5 rounded-full bg-sky-400" aria-hidden="true" />
                             <span>Centralised Agency Access Control</span>
                         </span>
                     </div>

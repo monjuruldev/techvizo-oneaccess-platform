@@ -95,9 +95,8 @@
 </head>
 <body>
     <main class="card">
-        <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:1.15rem;">
-            <img src="/brand/shieldpass-icon.svg" alt="ShieldPass" width="32" height="32" style="border-radius:8px;">
-            <span style="font-size:1rem;font-weight:700;letter-spacing:-0.02em;color:#f8fafc;">ShieldPass</span>
+        <div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.15rem;">
+            <img src="/brand/shieldpass-logo-dark.svg" alt="ShieldPass" style="height:32px;width:auto;display:block;">
         </div>
         @if ($errorMessage)
             <div class="badge" aria-hidden="true">cP</div>

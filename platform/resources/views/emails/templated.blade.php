@@ -9,17 +9,21 @@
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;margin:0 auto;">
         <tr>
             <td style="background-color:#ffffff;border:1px solid #e4e4e7;border-radius:16px;overflow:hidden;">
-                <div style="background-color:{{ $brandColor ?: '#0F172A' }};padding:20px 28px;color:#ffffff;">
-                    <table role="presentation" cellspacing="0" cellpadding="0">
-                        <tr>
-                            <td style="padding-right:10px;vertical-align:middle;">
-                                <img src="{{ url('/brand/shieldpass-icon-64.png') }}" alt="{{ $brandName }}" width="28" height="28" style="display:block;border-radius:7px;border:0;">
-                            </td>
-                            <td style="vertical-align:middle;font-size:16px;font-weight:700;letter-spacing:-0.02em;color:#ffffff;">
-                                {{ $brandName }}
-                            </td>
-                        </tr>
-                    </table>
+                <div style="background-color:{{ $brandColor ?: '#09090B' }};padding:20px 28px;color:#ffffff;">
+                    @if(strtolower(trim((string) $brandName)) === 'shieldpass' || trim((string) $brandName) === '')
+                        <img src="{{ url('/brand/shieldpass-logo-dark.png') }}" alt="ShieldPass" height="30" style="display:block;height:30px;width:auto;border:0;">
+                    @else
+                        <table role="presentation" cellspacing="0" cellpadding="0">
+                            <tr>
+                                <td style="padding-right:10px;vertical-align:middle;">
+                                    <img src="{{ url('/brand/shieldpass-icon-64.png') }}" alt="{{ $brandName }}" width="28" height="28" style="display:block;border-radius:7px;border:0;">
+                                </td>
+                                <td style="vertical-align:middle;font-size:16px;font-weight:700;letter-spacing:-0.02em;color:#ffffff;">
+                                    {{ $brandName }}
+                                </td>
+                            </tr>
+                        </table>
+                    @endif
                 </div>
                 <div style="padding:28px;">
                     @if($renderedHeading !== '')
