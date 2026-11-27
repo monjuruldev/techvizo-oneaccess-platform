@@ -9,11 +9,13 @@ import {
     Check,
     CheckCircle2,
     Copy,
+    Download,
     FolderKanban,
     Globe,
     Inbox,
     KeyRound,
     LayoutDashboard,
+    LifeBuoy,
     LogOut,
     Mail,
     Menu,
@@ -27,6 +29,7 @@ import {
     Users,
     X,
 } from 'lucide-react';
+import UserAvatar from '@/Components/UserAvatar';
 
 export function formatDateTime(iso) {
     if (!iso) return '—';
@@ -94,6 +97,15 @@ export default function AppLayout({ title, subtitle, actions, children }) {
         {
             heading: 'Configuration',
             items: [
+                { label: 'WP Plugin', href: '/wp-plugin', icon: Download, show: true },
+                {
+                    label: 'Support & Feedback',
+                    href: '/support',
+                    icon: LifeBuoy,
+                    show: true,
+                    badge: alerts?.open_support_tickets > 0 ? alerts.open_support_tickets : null,
+                    badgeTone: 'bg-sky-600 text-white',
+                },
                 { label: 'Integrations', href: '/integrations', icon: Plug, show: user?.can_manage_integrations },
                 { label: 'Company Settings', href: '/company-settings', icon: Settings, show: user?.can_manage_company_settings },
                 { label: 'My Profile', href: '/profile', icon: UserIcon, show: true },
@@ -239,10 +251,11 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                 {renderNavLinks()}
 
                 <div className="border-t border-zinc-100 p-3.5">
-                    <div className="mb-2.5 flex items-center gap-2.5 rounded-xl bg-zinc-50 px-3 py-2.5">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-xs font-semibold text-white">
-                            {initials}
-                        </span>
+                    <Link
+                        href="/profile"
+                        className="mb-2.5 flex items-center gap-2.5 rounded-xl bg-zinc-50 px-3 py-2.5 transition hover:bg-zinc-100/80"
+                    >
+                        <UserAvatar user={user} size="sm" />
                         <div className="min-w-0">
                             <p className="truncate text-xs font-semibold text-zinc-900">{user?.name}</p>
                             <p className="truncate text-[11px] text-zinc-500">{user?.role_label}</p>
@@ -267,7 +280,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                                 )}
                             </div>
                         </div>
-                    </div>
+                    </Link>
                     <button
                         type="button"
                         onClick={handleLogout}

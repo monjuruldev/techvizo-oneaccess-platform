@@ -6,6 +6,7 @@ use App\Models\AccessRequest;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\RevocationTask;
+use App\Models\SupportTicket;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
@@ -33,6 +34,19 @@ class HandleInertiaRequests extends Middleware
         $user = $request->user();
         $pendingRevocations = 0;
         $pendingAccessRequests = 0;
+        $openSupportTickets = 0;
+
+        if ($user && $user->isServerAdmin()) {
+            try {
+                if (Schema::hasTable('support_tickets')) {
+                    $openSupportTickets = SupportTicket::query()
+                        ->whereIn('status', [SupportTicket::STATUS_OPEN, SupportTicket::STATUS_IN_PROGRESS])
+                        ->count();
+                }
+            } catch (\Throwable) {
+                $openSupportTickets = 0;
+            }
+        }
 
         if ($user && $user->hasPermission('security_audit.view')) {
             try {
@@ -194,6 +208,7 @@ class HandleInertiaRequests extends Middleware
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
+                    'avatar_url' => $user->avatarUrl(),
                     'role' => $user->effectiveRole(),
                     'primary_role' => $user->role,
                     'role_label' => $user->roleLabel(),
@@ -239,6 +254,7 @@ class HandleInertiaRequests extends Middleware
                 'pending_revocations' => $pendingRevocations,
                 'pending_access_requests' => $pendingAccessRequests,
                 'pending_workspace_invitations' => count($pendingWorkspaceInvitations),
+                'open_support_tickets' => $openSupportTickets,
             ],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),

@@ -54,29 +54,140 @@ class PluginRelease extends Model
     }
 
     /**
-     * Automatically register and activate the bundled WordPress plugin archive from
-     * config('oneaccess.plugin_zip_path') whenever it contains a strictly newer version
-     * than the currently active release (and hasn't been published yet).
+     * Curated release notes for bundled platform releases of Techvizo/RMB Connect.
+     */
+    public static function bundledChangelogFor(string $version): string
+    {
+        $catalog = [
+            '1.2.3' => implode("\n", [
+                "Bundled platform release v1.2.3 of Techvizo/RMB Connect:",
+                "- Direct wp-login.php Login Shield with customizable message and clickable OneAccess portal link (Global & Company override)",
+                "- Remote WordPress Role Account Provisioning (/wp-json/oneaccess/v1/provision-user) + automatic on-login managed user creation when a requested role does not yet exist on the site",
+                "- Scheduled WordPress password rotation & ephemeral single-use login session destroyer",
+                "- Encrypted WordPress password vault sync & on-demand password rotation for authorized administrators",
+                "- Single-use HMAC-SHA256 one-click SSO authentication with instant remote session revocation",
+            ]),
+        ];
+
+        return $catalog[$version] ?? implode("\n", [
+            "Bundled platform release v{$version} of Techvizo/RMB Connect:",
+            "- Single-use signed one-click SSO authentication",
+            "- Direct wp-login.php Login Shield with custom portal redirect",
+            "- Remote WordPress role user provisioning & instant revocation",
+            "- Scheduled WordPress password rotation & ephemeral session destroyer",
+        ]);
+    }
+
+    /**
+     * Resolve the newest bundled WordPress plugin ZIP inside Laravel (resources/plugins or storage/app/plugins).
+     *
+     * @return array{path: string, version: string, sha256: string}|null
+     */
+    public static function resolveBundledArchive(): ?array
+    {
+        if (! class_exists(ZipArchive::class)) {
+            return null;
+        }
+
+        $defaultStoragePath = storage_path('app/plugins/techvizo-rmb-connect.zip');
+        $configuredStoragePath = (string) config('oneaccess.plugin_zip_path', $defaultStoragePath);
+        $bundledResourcePath = (string) config('oneaccess.bundled_plugin_zip_path', resource_path('plugins/techvizo-rmb-connect.zip'));
+
+        // If an admin or test explicitly overrides plugin_zip_path to a non-default location, respect only that path.
+        $candidates = $configuredStoragePath !== '' && $configuredStoragePath !== $defaultStoragePath
+            ? [$configuredStoragePath]
+            : array_values(array_unique(array_filter([$bundledResourcePath, $configuredStoragePath])));
+
+        $best = null;
+        foreach ($candidates as $path) {
+            if (! is_file($path)) {
+                continue;
+            }
+            $version = self::extractVersionFromZip($path);
+            if (! $version) {
+                continue;
+            }
+
+            if ($best === null || version_compare($version, $best['version'], '>')) {
+                $best = [
+                    'path' => $path,
+                    'version' => $version,
+                    'sha256' => (string) hash_file('sha256', $path),
+                ];
+            }
+        }
+
+        return $best;
+    }
+
+    private static function extractVersionFromZip(string $zipPath): ?string
+    {
+        $zip = new ZipArchive();
+        if ($zip->open($zipPath) !== true) {
+            return null;
+        }
+        $version = null;
+        $mainFile = $zip->getFromName('techvizo-rmb-connect/techvizo-rmb-connect.php');
+        if (is_string($mainFile) && preg_match('/^\s*\*\s*Version:\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)/m', $mainFile, $m)) {
+            $version = $m[1];
+        }
+        $zip->close();
+
+        return $version;
+    }
+
+    /**
+     * Automatically register and activate the bundled WordPress plugin archive shipped inside Laravel
+     * (resources/plugins/techvizo-rmb-connect.zip or storage/app/plugins/techvizo-rmb-connect.zip)
+     * whenever it contains a newer version OR an updated bundled build of the current version — zero manual upload required.
      */
     public static function syncBundledReleaseIfNewer(?int $actorId = null): ?self
     {
-        $sourceZip = (string) config('oneaccess.plugin_zip_path');
-        if ($sourceZip === '' || ! is_file($sourceZip) || ! class_exists(ZipArchive::class)) {
+        $bundled = self::resolveBundledArchive();
+        if ($bundled === null) {
             return static::currentActive();
         }
 
-        $bundledVersion = null;
-        $zip = new ZipArchive();
-        if ($zip->open($sourceZip) === true) {
-            $mainFile = $zip->getFromName('techvizo-rmb-connect/techvizo-rmb-connect.php');
-            if (is_string($mainFile) && preg_match('/^\s*\*\s*Version:\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)/m', $mainFile, $m)) {
-                $bundledVersion = $m[1];
+        $sourceZip = $bundled['path'];
+        $bundledVersion = $bundled['version'];
+        $bundledHash = $bundled['sha256'];
+
+        // Keep storage/app/plugins/techvizo-rmb-connect.zip mirrored with the bundled resources ZIP
+        $storageMirror = (string) config('oneaccess.plugin_zip_path');
+        if ($storageMirror !== '' && realpath($sourceZip) !== realpath($storageMirror)) {
+            if (! is_file($storageMirror) || hash_file('sha256', $storageMirror) !== $bundledHash) {
+                File::ensureDirectoryExists(dirname($storageMirror));
+                File::copy($sourceZip, $storageMirror);
             }
-            $zip->close();
         }
 
-        if (! $bundledVersion) {
-            return static::currentActive();
+        $relativePath = "plugins/releases/techvizo-rmb-connect-{$bundledVersion}.zip";
+        $targetPath = storage_path('app/'.$relativePath);
+
+        $existingSame = static::query()->where('version', $bundledVersion)->first();
+        if ($existingSame !== null) {
+            // If the bundled ZIP file itself was refreshed or missing on disk, silently sync the file & metadata
+            $fileMissing = ! is_file($existingSame->absoluteFilePath());
+            $hashChanged = $existingSame->sha256 !== $bundledHash && str_starts_with((string) $existingSame->changelog, 'Bundled platform release');
+            if ($fileMissing || $hashChanged) {
+                File::ensureDirectoryExists(dirname($targetPath));
+                File::copy($sourceZip, $targetPath);
+                $existingSame->forceFill([
+                    'file_path' => $relativePath,
+                    'file_size' => filesize($targetPath) ?: 0,
+                    'sha256' => $bundledHash,
+                    'changelog' => self::bundledChangelogFor($bundledVersion),
+                ])->save();
+            }
+
+            $active = static::currentActive();
+            if ($active === null) {
+                $existingSame->forceFill(['is_active' => true])->save();
+
+                return $existingSame->fresh();
+            }
+
+            return $active;
         }
 
         $active = static::currentActive();
@@ -84,13 +195,6 @@ class PluginRelease extends Model
             return $active;
         }
 
-        // Do not overwrite an explicit release row if this exact version already exists
-        if (static::query()->where('version', $bundledVersion)->exists()) {
-            return $active;
-        }
-
-        $relativePath = "plugins/releases/techvizo-rmb-connect-{$bundledVersion}.zip";
-        $targetPath = storage_path('app/'.$relativePath);
         File::ensureDirectoryExists(dirname($targetPath));
         File::copy($sourceZip, $targetPath);
 
@@ -100,8 +204,8 @@ class PluginRelease extends Model
             'version' => $bundledVersion,
             'file_path' => $relativePath,
             'file_size' => filesize($targetPath) ?: 0,
-            'sha256' => hash_file('sha256', $targetPath),
-            'changelog' => "Bundled platform release v{$bundledVersion} of Techvizo/RMB Connect:\n- Single-use signed one-click SSO authentication\n- Scheduled WordPress password rotation & ephemeral session destroyer\n- Encrypted WordPress password sync & on-demand rotation for authorized admins",
+            'sha256' => $bundledHash,
+            'changelog' => self::bundledChangelogFor($bundledVersion),
             'requires_wp' => '6.0',
             'tested_up_to' => '6.7',
             'requires_php' => '7.4',

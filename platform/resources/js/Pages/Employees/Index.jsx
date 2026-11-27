@@ -13,6 +13,7 @@ import PasswordInput from '@/Components/PasswordInput';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
+import UserAvatar from '@/Components/UserAvatar';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function EmployeesIndex({
@@ -411,27 +412,32 @@ export default function EmployeesIndex({
                 {employees.data.map((emp) => (
                     <tr key={emp.id} className="hover:bg-slate-50/80">
                         <th scope="row" className="px-4 py-3.5 text-left font-medium">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                <Link href={`/employees/${emp.id}`} className="font-semibold text-slate-900 hover:text-sky-700">
-                                    {emp.name}
-                                </Link>
-                                {emp.workspaces_count > 1 && (
-                                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-                                        {emp.workspaces_count} workspaces
-                                    </span>
-                                )}
-                                {emp.is_shared_multi_company && (
-                                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                                        Shared User
-                                    </span>
-                                )}
-                            </div>
-                            <div className="text-xs font-normal text-slate-500">{emp.email}</div>
-                            {(emp.job_title || emp.department) && (
-                                <div className="text-[11px] font-normal text-slate-400">
-                                    {[emp.job_title, emp.department].filter(Boolean).join(' • ')}
+                            <div className="flex items-start gap-2.5">
+                                <UserAvatar user={emp} size="sm" className="mt-0.5" />
+                                <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <Link href={`/employees/${emp.id}`} className="font-semibold text-slate-900 hover:text-sky-700">
+                                            {emp.name}
+                                        </Link>
+                                        {emp.workspaces_count > 1 && (
+                                            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                                {emp.workspaces_count} workspaces
+                                            </span>
+                                        )}
+                                        {emp.is_shared_multi_company && (
+                                            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                                Shared User
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="text-xs font-normal text-slate-500">{emp.email}</div>
+                                    {(emp.job_title || emp.department) && (
+                                        <div className="text-[11px] font-normal text-slate-400">
+                                            {[emp.job_title, emp.department].filter(Boolean).join(' • ')}
+                                        </div>
+                                    )}
                                 </div>
-                            )}
+                            </div>
                         </th>
                         {isUsersMode && (
                             <td data-label="Role" className="px-4 py-3.5 text-xs font-semibold text-slate-700">

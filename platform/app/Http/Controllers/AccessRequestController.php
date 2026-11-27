@@ -117,15 +117,16 @@ class AccessRequestController extends Controller
             $requestableWebsites = $user->scopeBranchQuery(Website::query())
                 ->where('is_active', true)
                 ->whereNotIn('id', $activePermittedSiteIds)
-                ->with(['project:id,name,client_name'])
+                ->with(['project:id,name,client_name,tier_priority'])
                 ->orderBy('name')
-                ->get(['id', 'name', 'url', 'platform_type', 'environment', 'connection_status', 'project_id', 'branch_id', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role'])
+                ->get(['id', 'name', 'url', 'platform_type', 'environment', 'tier_priority', 'connection_status', 'project_id', 'branch_id', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role'])
                 ->map(fn (Website $site) => [
                     'id' => $site->id,
                     'name' => $site->name,
                     'url' => $site->url,
                     'platform_type' => $site->platform_type,
                     'environment' => $site->environment,
+                    'tier_priority' => $site->tier_priority ?: ($site->project?->tier_priority ?: Website::TIER_3),
                     'connection_status' => $site->connection_status,
                     'project' => $site->project?->only(['id', 'name', 'client_name']),
                     'wp_users' => $site->wp_users ?? [],
@@ -171,6 +172,7 @@ class AccessRequestController extends Controller
             'companies' => $companies,
             'branches' => $branches,
             'wpRoles' => config('oneaccess.wp_roles'),
+            'projectTiers' => config('oneaccess.project_tiers'),
             'filters' => [
                 'status' => $statusFilter,
                 'search' => $search,

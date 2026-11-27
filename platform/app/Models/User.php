@@ -64,6 +64,7 @@ class User extends Authenticatable
         'last_login_at',
         'last_login_ip',
         'must_change_password',
+        'avatar_path',
     ];
 
     protected $hidden = [
@@ -94,6 +95,23 @@ class User extends Authenticatable
             'last_login_at' => 'datetime',
             'must_change_password' => 'boolean',
         ];
+    }
+
+    public function avatarUrl(): ?string
+    {
+        if (! $this->avatar_path) {
+            return null;
+        }
+
+        $abs = storage_path('app/'.ltrim((string) $this->avatar_path, '/'));
+        if (! is_file($abs)) {
+            return null;
+        }
+
+        return route('media.avatar', [
+            'user' => $this->id,
+            'v' => $this->updated_at?->timestamp ?: 1,
+        ]);
     }
 
     public function isSuperAdmin(): bool

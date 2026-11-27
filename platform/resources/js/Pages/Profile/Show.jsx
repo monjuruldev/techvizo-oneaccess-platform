@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
     Activity,
+    Camera,
     CheckCircle2,
     KeyRound,
     Lock,
@@ -10,6 +11,8 @@ import {
     ShieldAlert,
     ShieldCheck,
     Smartphone,
+    Trash2,
+    Upload,
     User as UserIcon,
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
@@ -19,6 +22,7 @@ import ResponsiveTable from '@/Components/ResponsiveTable';
 import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
 import StatusBadge from '@/Components/StatusBadge';
 import ToggleSwitch from '@/Components/ToggleSwitch';
+import UserAvatar from '@/Components/UserAvatar';
 
 export default function ProfileShow({ profile, pendingTwoFactor, pendingEmailTwoFactor, serverTwoFactor, recentLogins }) {
     const { recoveryCodes } = usePage().props;
@@ -48,6 +52,13 @@ export default function ProfileShow({ profile, pendingTwoFactor, pendingEmailTwo
         }, 1000);
         return () => clearInterval(timer);
     }, [emailCooldown]);
+
+    const avatarInputRef = useRef(null);
+    const [avatarPreview, setAvatarPreview] = useState(null);
+
+    const avatarForm = useForm({
+        avatar: null,
+    });
 
     const profileForm = useForm({
         name: profile.name,
@@ -87,6 +98,42 @@ export default function ProfileShow({ profile, pendingTwoFactor, pendingEmailTwo
     const saveProfile = (e) => {
         e.preventDefault();
         profileForm.put('/profile', { preserveScroll: true });
+    };
+
+    const handleAvatarSelect = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        avatarForm.clearErrors();
+        avatarForm.setData('avatar', file);
+        const reader = new FileReader();
+        reader.onload = () => setAvatarPreview(typeof reader.result === 'string' ? reader.result : null);
+        reader.readAsDataURL(file);
+    };
+
+    const submitAvatar = (e) => {
+        e.preventDefault();
+        if (!avatarForm.data.avatar) return;
+        avatarForm.post('/profile/avatar', {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                avatarForm.reset();
+                setAvatarPreview(null);
+                if (avatarInputRef.current) {
+                    avatarInputRef.current.value = '';
+                }
+            },
+        });
+    };
+
+    const removeAvatar = () => {
+        router.delete('/profile/avatar', {
+            preserveScroll: true,
+            onSuccess: () => {
+                setAvatarPreview(null);
+                avatarForm.reset();
+            },
+        });
     };
 
     const savePassword = (e) => {
@@ -202,7 +249,86 @@ export default function ProfileShow({ profile, pendingTwoFactor, pendingEmailTwo
             <SettingsTabsLayout tabs={tabs} activeTab={activeTab} onChangeTab={setActiveTab}>
                 {/* TAB 1: PERSONAL DETAILS */}
                 {activeTab === 'profile' && (
-                    <section className="rounded-2xl border border-zinc-200/80 bg-white p-6">
+                    <div className="space-y-6">
+                        {/* Profile Photo Upload Card */}
+                        <section className="rounded-2xl border border-zinc-200/80 bg-white p-6">
+                            <div className="border-b border-zinc-100 pb-3.5">
+                                <h2 className="text-sm font-semibold text-zinc-950">Profile Photo</h2>
+                                <p className="text-xs text-zinc-500">
+                                    Upload a square JPG, PNG, or WebP avatar (max 2 MB). Displayed across the sidebar, team directory, and support tickets.
+                                </p>
+                            </div>
+
+                            <form onSubmit={submitAvatar} className="mt-4 flex flex-wrap items-center gap-5">
+                                <div className="relative">
+                                    <UserAvatar
+                                        name={profile.name}
+                                        avatarUrl={avatarPreview || profile.avatar_url}
+                                        size="xl"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => avatarInputRef.current?.click()}
+                                        aria-label="Choose profile photo"
+                                        className="absolute -right-1.5 -bottom-1.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-zinc-950 text-white shadow-xs hover:bg-zinc-800"
+                                    >
+                                        <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                </div>
+
+                                <div className="min-w-0 flex-1 space-y-2.5">
+                                    <input
+                                        ref={avatarInputRef}
+                                        id="p-avatar"
+                                        type="file"
+                                        accept="image/png,image/jpeg,image/webp,.jpg,.jpeg,.png,.webp"
+                                        onChange={handleAvatarSelect}
+                                        className="hidden"
+                                    />
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => avatarInputRef.current?.click()}
+                                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50"
+                                        >
+                                            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                                            <span>Choose Image</span>
+                                        </button>
+
+                                        {avatarForm.data.avatar && (
+                                            <button
+                                                type="submit"
+                                                disabled={avatarForm.processing}
+                                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                                            >
+                                                <span>{avatarForm.processing ? 'Uploading…' : 'Save Photo'}</span>
+                                            </button>
+                                        )}
+
+                                        {profile.avatar_url && !avatarForm.data.avatar && (
+                                            <button
+                                                type="button"
+                                                onClick={removeAvatar}
+                                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                                            >
+                                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                                <span>Remove</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                    {avatarForm.data.avatar && (
+                                        <p className="text-[11px] text-emerald-700">
+                                            Selected: <span className="font-mono font-semibold">{avatarForm.data.avatar.name}</span> — click Save Photo to apply.
+                                        </p>
+                                    )}
+                                    {avatarForm.errors.avatar && (
+                                        <p role="alert" className="text-xs font-medium text-rose-600">{avatarForm.errors.avatar}</p>
+                                    )}
+                                </div>
+                            </form>
+                        </section>
+
+                        <section className="rounded-2xl border border-zinc-200/80 bg-white p-6">
                         <div className="border-b border-zinc-100 pb-3.5">
                             <h2 className="text-sm font-semibold text-zinc-950">Personal Details</h2>
                             <p className="text-xs text-zinc-500">Your work identity across the OneAccess workspace.</p>
@@ -275,7 +401,8 @@ export default function ProfileShow({ profile, pendingTwoFactor, pendingEmailTwo
                                 </button>
                             </div>
                         </form>
-                    </section>
+                        </section>
+                    </div>
                 )}
 
                 {/* TAB 2: UPDATE PASSWORD */}

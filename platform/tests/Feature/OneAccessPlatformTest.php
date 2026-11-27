@@ -14,6 +14,7 @@ use App\Models\PluginRelease;
 use App\Models\Project;
 use App\Models\RevocationTask;
 use App\Models\Role;
+use App\Models\SupportTicket;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\UserWorkspaceMembership;
@@ -4356,5 +4357,169 @@ class OneAccessPlatformTest extends TestCase
         $this->assertTrue($perm2->auto_create_wp_user);
         $this->assertNull($perm2->wp_user_id);
         $this->assertSame(AccessRequest::STATUS_APPROVED, $req->fresh()->status);
+    }
+
+    public function test_bundled_wp_plugin_auto_publishes_and_all_users_can_view_notes_and_download(): void
+    {
+        $company = Company::query()->create(['name' => 'Plugin Access Co', 'code' => 'PLG-CO', 'status' => Company::STATUS_ACTIVE]);
+        $branch = Branch::query()->create(['company_id' => $company->id, 'name' => 'HQ', 'code' => 'PLG-HQ', 'status' => Branch::STATUS_ACTIVE]);
+
+        $master = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $company->id]);
+        $teamLead = $this->createUser(User::ROLE_TEAM_LEAD, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+        $employee = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+
+        // Bundled ZIP exists inside platform/resources/plugins/techvizo-rmb-connect.zip (zero manual upload needed)
+        $this->assertFileExists(config('oneaccess.bundled_plugin_zip_path'));
+        $this->assertSame(0, PluginRelease::query()->count());
+
+        // Employee visits /wp-plugin -> automatically syncs & activates bundled release and shows release notes
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/wp-plugin')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('WpPlugin/Index')
+                ->where('plugin.available', true)
+                ->where('plugin.version', config('oneaccess.plugin_version'))
+                ->has('releases', 1)
+            );
+
+        $release = PluginRelease::currentActive();
+        $this->assertNotNull($release);
+        $this->assertSame(config('oneaccess.plugin_version'), $release->version);
+
+        // Company Owner, Team Lead, and Employee can ALL download latest ZIP & per-release ZIP
+        foreach ([$master, $teamLead, $employee] as $actor) {
+            $resp = $this->actingAs($actor)->withSession(['oneaccess_2fa_verified' => true])
+                ->get('/wp-plugin/download');
+            $resp->assertOk();
+            $this->assertStringContainsString('application/zip', (string) $resp->headers->get('content-type'));
+        }
+
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/wp-plugin/releases/{$release->id}/download")
+            ->assertOk();
+
+        $this->assertSame(4, (int) $release->fresh()->download_count);
+    }
+
+    public function test_all_users_can_upload_view_and_remove_profile_avatar(): void
+    {
+        $employee = $this->createUser(User::ROLE_EMPLOYEE);
+
+        // Reject non-image file
+        $badFile = UploadedFile::fake()->create('script.txt', 10, 'text/plain');
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/profile/avatar', ['avatar' => $badFile])
+            ->assertSessionHasErrors('avatar');
+
+        // Upload valid PNG avatar
+        $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=');
+        $validImage = UploadedFile::fake()->createWithContent('avatar.png', $pngBytes);
+
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/profile/avatar', ['avatar' => $validImage])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $employee->refresh();
+        $this->assertNotNull($employee->avatar_path);
+        $absPath = storage_path('app/'.$employee->avatar_path);
+        $this->assertFileExists($absPath);
+
+        // Profile page exposes avatar_url and /media/avatar/{user} serves the image
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/profile')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('profile.avatar_url', $employee->avatarUrl())
+            );
+
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/media/avatar/{$employee->id}")
+            ->assertOk();
+
+        // Delete avatar cleans up file & returns 404
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete('/profile/avatar')
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertNull($employee->fresh()->avatar_path);
+        $this->assertFileDoesNotExist($absPath);
+
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/media/avatar/{$employee->id}")
+            ->assertNotFound();
+    }
+
+    public function test_support_and_feedback_submission_admin_response_and_closing(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $company = Company::query()->create(['name' => 'Support Co', 'code' => 'SUP-CO', 'status' => Company::STATUS_ACTIVE]);
+        $branch = Branch::query()->create(['company_id' => $company->id, 'name' => 'Support Ops', 'code' => 'SUP-BR', 'status' => Branch::STATUS_ACTIVE]);
+        $employee = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+        $site = $this->createWebsite(['name' => 'Helpdesk Site', 'url' => 'https://helpdesk-sup.test', 'company_id' => $company->id, 'branch_id' => $branch->id]);
+
+        // Employee submits support ticket / feedback
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/support', [
+                'category' => 'bug',
+                'priority' => 'high',
+                'website_id' => $site->id,
+                'subject' => 'Health check timed out on staging',
+                'message' => 'When running Sync Now on staging, we noticed a 15-second timeout.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $ticket = SupportTicket::query()->where('user_id', $employee->id)->firstOrFail();
+        $this->assertStringStartsWith('SUP-', $ticket->ticket_number);
+        $this->assertSame($site->id, $ticket->website_id);
+        $this->assertSame(SupportTicket::STATUS_OPEN, $ticket->status);
+
+        // Employee sees their own submission on /support, but cannot access admin response endpoint
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/support')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Support/Index')
+                ->where('canManageTickets', false)
+                ->has('myTickets.data', 1)
+            );
+
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/support/{$ticket->id}", [
+                'status' => 'resolved',
+                'admin_reply' => 'Self reply attempt',
+            ])
+            ->assertForbidden();
+
+        // Server Super Admin sees ticket in queue and responds + resolves it
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/support')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('canManageTickets', true)
+                ->has('allTickets.data', 1)
+            );
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/support/{$ticket->id}", [
+                'status' => 'resolved',
+                'admin_reply' => 'Increased plugin API timeout to 30 seconds — please retry.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame(SupportTicket::STATUS_RESOLVED, $ticket->fresh()->status);
+        $this->assertSame('Increased plugin API timeout to 30 seconds — please retry.', $ticket->fresh()->admin_reply);
+
+        // Employee can close their own ticket
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/support/{$ticket->id}/close")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame(SupportTicket::STATUS_CLOSED, $ticket->fresh()->status);
     }
 }

@@ -19,9 +19,11 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SecurityAuditController;
+use App\Http\Controllers\SupportController;
 use App\Http\Controllers\SystemSettingsController;
 use App\Http\Controllers\WebsiteController;
 use App\Http\Controllers\WorkspaceMembershipController;
+use App\Http\Controllers\WpPluginController;
 use Illuminate\Support\Facades\Route;
 
 // Built-in cPanel-friendly Web Installer (locked automatically once installed)
@@ -196,9 +198,23 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::post('/integrations/registration-key/rotate', [IntegrationSettingsController::class, 'rotateRegistrationKey'])->name('integrations.registration-key.rotate');
     });
 
-    // 9. My Profile & Personal 2FA
+    // 8b. WordPress Plugin Downloads & Release Notes (Accessible to ALL Authenticated Users)
+    Route::get('/wp-plugin', [WpPluginController::class, 'index'])->name('wp-plugin.index');
+    Route::get('/wp-plugin/download', [WpPluginController::class, 'downloadLatest'])->name('wp-plugin.download');
+    Route::get('/wp-plugin/releases/{release}/download', [WpPluginController::class, 'downloadRelease'])->name('wp-plugin.releases.download');
+
+    // 8c. Support & Feedback (Accessible to ALL Authenticated Users)
+    Route::get('/support', [SupportController::class, 'index'])->name('support.index');
+    Route::post('/support', [SupportController::class, 'store'])->name('support.store');
+    Route::put('/support/{supportTicket}', [SupportController::class, 'update'])->name('support.update');
+    Route::post('/support/{supportTicket}/close', [SupportController::class, 'close'])->name('support.close');
+
+    // 9. My Profile, Avatar Upload & Personal 2FA
     Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');
     Route::put('/profile', [ProfileController::class, 'updateProfile'])->name('profile.update');
+    Route::post('/profile/avatar', [ProfileController::class, 'updateAvatar'])->name('profile.avatar.update');
+    Route::delete('/profile/avatar', [ProfileController::class, 'destroyAvatar'])->name('profile.avatar.destroy');
+    Route::get('/media/avatar/{user}', [ProfileController::class, 'serveAvatar'])->name('media.avatar');
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
     Route::post('/profile/2fa/init', [ProfileController::class, 'initTwoFactor'])->name('profile.2fa.init');
     Route::post('/profile/2fa/cancel', [ProfileController::class, 'cancelTwoFactor'])->name('profile.2fa.cancel');

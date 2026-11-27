@@ -277,11 +277,11 @@ class GitHubPlatformUpdater
             Artisan::call('optimize:clear');
             $logLines[] = '[cache] '.trim(Artisan::output());
 
-            // Repackage WordPress plugin zip via pure PHP ZipArchive (cPanel-safe) & publish if newer
-            $repackaged = $this->repackageWordPressPlugin();
-            if ($repackaged) {
-                $published = \App\Models\PluginRelease::syncBundledReleaseIfNewer($actor?->id);
-                $logLines[] = '[wp-plugin] Synced bundled archive' . ($published ? " (active v{$published->version})" : '') . '.';
+            // Repackage WordPress plugin zip via pure PHP ZipArchive (cPanel-safe) & auto-publish bundled release
+            $this->repackageWordPressPlugin();
+            $published = \App\Models\PluginRelease::syncBundledReleaseIfNewer($actor?->id);
+            if ($published) {
+                $logLines[] = "[wp-plugin] Synced bundled archive (active v{$published->version}).";
             }
 
             // Record applied version metadata

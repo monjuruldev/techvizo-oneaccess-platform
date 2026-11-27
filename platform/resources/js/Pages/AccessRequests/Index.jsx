@@ -12,6 +12,7 @@ import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
+import TierBadge from '@/Components/TierBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
@@ -25,12 +26,18 @@ export default function AccessRequestsIndex({
     companies = [],
     branches = [],
     wpRoles,
+    projectTiers = {},
     filters = {},
 }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [activeSection, setActiveSection] = useState(canReview ? 'review' : 'request');
     const [catalogSearch, setCatalogSearch] = useState('');
+    const [catalogPlatform, setCatalogPlatform] = useState('');
+    const [catalogEnv, setCatalogEnv] = useState('');
+    const [catalogTier, setCatalogTier] = useState('');
+    const [catalogReqState, setCatalogReqState] = useState('');
+    const [showCatalogFilters, setShowCatalogFilters] = useState(false);
     const [showFilters, setShowFilters] = useState(false);
 
     const { values: qf, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/access-requests', {
@@ -73,18 +80,25 @@ export default function AccessRequestsIndex({
         review_notes: '',
     });
 
+    const activeCatalogFilterCount = [catalogPlatform, catalogEnv, catalogTier, catalogReqState].filter(Boolean).length;
+
     const filteredCatalog = useMemo(() => {
         const q = catalogSearch.trim().toLowerCase();
-        if (!q) return requestableWebsites;
-        return requestableWebsites.filter(
-            (w) =>
-                String(w.name || '').toLowerCase().includes(q) ||
-                String(w.url || '').toLowerCase().includes(q) ||
-                String(w.project?.name || '').toLowerCase().includes(q)
-        );
-    }, [requestableWebsites, catalogSearch]);
+        return requestableWebsites.filter((w) => {
+            if (catalogPlatform && w.platform_type !== catalogPlatform) return false;
+            if (catalogEnv && w.environment !== catalogEnv) return false;
+            if (catalogTier && (w.tier_priority || 'tier_3') !== catalogTier) return false;
+            if (catalogReqState === 'pending' && !w.has_pending_request) return false;
+            if (catalogReqState === 'available' && w.has_pending_request) return false;
+            if (q) {
+                const hay = `${w.name || ''} ${w.url || ''} ${w.project?.name || ''}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+    }, [requestableWebsites, catalogSearch, catalogPlatform, catalogEnv, catalogTier, catalogReqState]);
 
-    const catalogPage = useClientPagination(filteredCatalog, 9);
+    const catalogPage = useClientPagination(filteredCatalog, 12);
     const myRequestRows = myRequests?.data || [];
 
     const openRequestModal = (site) => {
@@ -404,99 +418,194 @@ export default function AccessRequestsIndex({
             {/* NON-ACCESS USER REQUEST DIRECTORY & MY REQUESTS */}
             {canRequest && (!canReview || activeSection === 'request') && (
                 <div className="space-y-6">
-                    {/* Available Websites to Request */}
+                    {/* Compact Available Websites Table (scales cleanly for hundreds of sites) */}
                     <section aria-label="Websites available for access request" className="space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                                <h2 className="text-base font-bold text-slate-900">Request Access to a Website</h2>
-                                <p className="text-xs text-slate-500">
-                                    Select any client website you don&apos;t yet have access to and submit a role request for approval.
+                                <h2 className="text-base font-bold text-zinc-950">
+                                    Request Access to a Website ({filteredCatalog.length})
+                                </h2>
+                                <p className="text-xs text-zinc-500">
+                                    Compact searchable list of active websites you can request WordPress role access for.
                                 </p>
                             </div>
-                            <div className="relative w-full sm:w-72">
-                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
+                            <div className="relative min-w-[200px] flex-1">
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
                                 <input
                                     type="search"
                                     value={catalogSearch}
                                     onChange={(e) => setCatalogSearch(e.target.value)}
-                                    placeholder="Search websites…"
+                                    placeholder="Live search website name, domain, or project…"
                                     aria-label="Search websites available for access request"
-                                    className="min-h-[38px] w-full rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-sm shadow-2xs"
+                                    className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-zinc-50/40 pr-3 pl-9 text-sm focus:border-zinc-900 focus:bg-white focus:outline-none"
                                 />
                             </div>
+
+                            <FilterToggleButton
+                                activeCount={activeCatalogFilterCount}
+                                onClick={() => setShowCatalogFilters(true)}
+                            />
+
+                            {(catalogSearch || activeCatalogFilterCount > 0) && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setCatalogSearch('');
+                                        setCatalogPlatform('');
+                                        setCatalogEnv('');
+                                        setCatalogTier('');
+                                        setCatalogReqState('');
+                                    }}
+                                    className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                                >
+                                    Reset
+                                </button>
+                            )}
                         </div>
 
-                        {catalogPage.pagedItems.length === 0 ? (
-                            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-                                {requestableWebsites.length === 0
-                                    ? 'You already have access to all active client websites.'
-                                    : 'No websites match your search.'}
+                        <FilterDrawer
+                            open={showCatalogFilters}
+                            onClose={() => setShowCatalogFilters(false)}
+                            title="Filter Requestable Websites"
+                            activeCount={activeCatalogFilterCount}
+                            onReset={() => {
+                                setCatalogPlatform('');
+                                setCatalogEnv('');
+                                setCatalogTier('');
+                                setCatalogReqState('');
+                            }}
+                        >
+                            <div className="space-y-1.5">
+                                <label htmlFor="cat-tier" className="block text-xs font-semibold text-zinc-700">Tier Priority</label>
+                                <SearchableSelect
+                                    id="cat-tier"
+                                    value={catalogTier}
+                                    onChange={setCatalogTier}
+                                    options={[
+                                        { value: '', label: 'All Tiers' },
+                                        ...Object.entries(projectTiers).map(([val, label]) => ({ value: val, label })),
+                                    ]}
+                                />
                             </div>
-                        ) : (
-                            <>
-                            <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-                                {catalogPage.pagedItems.map((site) => (
-                                    <div
-                                        key={site.id}
-                                        className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-slate-300"
-                                    >
-                                        <div>
-                                            <div className="flex items-start justify-between gap-2">
-                                                <div className="flex items-center gap-2.5">
-                                                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-                                                        <Globe className="h-4 w-4" aria-hidden="true" />
-                                                    </span>
-                                                    <div className="min-w-0">
-                                                        <p className="truncate text-sm font-semibold text-slate-900">{site.name}</p>
-                                                        <p className="truncate text-xs text-slate-500">{site.url}</p>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
-                                                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600 capitalize">
-                                                    {site.platform_type}
-                                                </span>
-                                                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-600 capitalize">
-                                                    {site.environment}
-                                                </span>
-                                                {site.project && (
-                                                    <span className="truncate rounded-md bg-sky-50 px-2 py-0.5 font-medium text-sky-800">
-                                                        {site.project.name}
-                                                    </span>
-                                                )}
-                                            </div>
-                                        </div>
+                            <div className="space-y-1.5">
+                                <label htmlFor="cat-platform" className="block text-xs font-semibold text-zinc-700">Platform</label>
+                                <SearchableSelect
+                                    id="cat-platform"
+                                    value={catalogPlatform}
+                                    onChange={setCatalogPlatform}
+                                    options={[
+                                        { value: '', label: 'All Platforms' },
+                                        { value: 'wordpress', label: 'WordPress' },
+                                        { value: 'woocommerce', label: 'WooCommerce' },
+                                    ]}
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <label htmlFor="cat-env" className="block text-xs font-semibold text-zinc-700">Environment</label>
+                                <SearchableSelect
+                                    id="cat-env"
+                                    value={catalogEnv}
+                                    onChange={setCatalogEnv}
+                                    options={[
+                                        { value: '', label: 'All Environments' },
+                                        { value: 'production', label: 'Production' },
+                                        { value: 'staging', label: 'Staging' },
+                                        { value: 'development', label: 'Development' },
+                                    ]}
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <label htmlFor="cat-req" className="block text-xs font-semibold text-zinc-700">Request Status</label>
+                                <SearchableSelect
+                                    id="cat-req"
+                                    value={catalogReqState}
+                                    onChange={setCatalogReqState}
+                                    options={[
+                                        { value: '', label: 'All Websites' },
+                                        { value: 'available', label: 'Available to Request' },
+                                        { value: 'pending', label: 'Pending Approval' },
+                                    ]}
+                                />
+                            </div>
+                        </FilterDrawer>
 
-                                        <div className="mt-4 border-t border-slate-100 pt-3">
-                                            {site.has_pending_request ? (
-                                                <span className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-semibold text-amber-800">
-                                                    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                                                    <span>Request Pending Approval</span>
-                                                </span>
-                                            ) : (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => openRequestModal(site)}
-                                                    className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-sky-600"
-                                                >
-                                                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                                                    <span>Request Access</span>
-                                                </button>
-                                            )}
+                        <ResponsiveTable
+                            caption="Websites available to request access"
+                            headers={['Website', 'Project', 'Tier', 'Platform / Env', 'Action']}
+                            isEmpty={catalogPage.pagedItems.length === 0}
+                            emptyText={
+                                requestableWebsites.length === 0
+                                    ? 'You already have access to all active client websites.'
+                                    : 'No websites match your search or filter.'
+                            }
+                        >
+                            {catalogPage.pagedItems.map((site) => (
+                                <tr key={site.id} className="hover:bg-zinc-50/70">
+                                    <th scope="row" className="px-4 py-2.5 text-left font-medium">
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-600">
+                                                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                                            </span>
+                                            <div className="min-w-0">
+                                                <p className="truncate text-xs font-semibold text-zinc-950">{site.name}</p>
+                                                <p className="truncate text-[11px] font-normal text-zinc-500">{site.url}</p>
+                                            </div>
                                         </div>
-                                    </div>
-                                ))}
-                            </div>
-                            <ClientPaginationBar
-                                page={catalogPage.page}
-                                totalPages={catalogPage.totalPages}
-                                total={catalogPage.total}
-                                from={catalogPage.from}
-                                to={catalogPage.to}
-                                onPageChange={catalogPage.setPage}
-                            />
-                            </>
-                        )}
+                                    </th>
+                                    <td data-label="Project" className="px-4 py-2.5 text-xs text-zinc-700">
+                                        {site.project ? (
+                                            <span className="inline-block rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">
+                                                {site.project.name}
+                                            </span>
+                                        ) : (
+                                            <span className="text-zinc-400">—</span>
+                                        )}
+                                    </td>
+                                    <td data-label="Tier" className="px-4 py-2.5 whitespace-nowrap">
+                                        <TierBadge tier={site.tier_priority} compact />
+                                    </td>
+                                    <td data-label="Platform / Env" className="px-4 py-2.5 whitespace-nowrap">
+                                        <div className="flex items-center gap-1.5 text-[11px]">
+                                            <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-medium text-zinc-700 capitalize">
+                                                {site.platform_type}
+                                            </span>
+                                            <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-medium text-zinc-600 capitalize">
+                                                {site.environment}
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td data-label="Action" className="px-4 py-2.5 text-right whitespace-nowrap">
+                                        {site.has_pending_request ? (
+                                            <span className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-800">
+                                                <Clock className="h-3 w-3" aria-hidden="true" />
+                                                <span>Pending</span>
+                                            </span>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                onClick={() => openRequestModal(site)}
+                                                className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-[11px] font-semibold text-white transition hover:bg-zinc-800"
+                                            >
+                                                <Send className="h-3 w-3" aria-hidden="true" />
+                                                <span>Request Access</span>
+                                            </button>
+                                        )}
+                                    </td>
+                                </tr>
+                            ))}
+                        </ResponsiveTable>
+
+                        <ClientPaginationBar
+                            page={catalogPage.page}
+                            totalPages={catalogPage.totalPages}
+                            total={catalogPage.total}
+                            from={catalogPage.from}
+                            to={catalogPage.to}
+                            onPageChange={catalogPage.setPage}
+                        />
                     </section>
 
                     {/* My Submitted Requests History */}

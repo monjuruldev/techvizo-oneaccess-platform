@@ -294,10 +294,11 @@ class IntegrationSettingsController extends Controller
         $actor = $request->user();
         abort_unless($actor->hasPermission('integrations.manage'), 403);
 
-        $active = PluginRelease::currentActive();
+        $active = PluginRelease::syncBundledReleaseIfNewer($actor->id);
+        $bundledPath = (string) config('oneaccess.bundled_plugin_zip_path', resource_path('plugins/techvizo-rmb-connect.zip'));
         $pluginPath = $active && is_file($active->absoluteFilePath())
             ? $active->absoluteFilePath()
-            : config('oneaccess.plugin_zip_path');
+            : (is_file($bundledPath) ? $bundledPath : config('oneaccess.plugin_zip_path'));
 
         if (! is_file($pluginPath)) {
             return back()->with('error', 'WordPress connector plugin archive has not been packaged yet. Run scripts/build-wp-plugin.sh.');

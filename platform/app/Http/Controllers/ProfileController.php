@@ -10,11 +10,14 @@ use App\Services\EmailOtpService;
 use App\Services\TotpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ProfileController extends Controller
 {
@@ -84,6 +87,7 @@ class ProfileController extends Controller
                 'job_title' => $user->job_title,
                 'department' => $user->department,
                 'phone' => $user->phone,
+                'avatar_url' => $user->avatarUrl(),
                 'two_factor_enabled' => $user->hasTwoFactorEnabled(),
                 'two_factor_app_enabled' => $user->hasAppTwoFactorEnabled(),
                 'two_factor_email_enabled' => $user->hasEmailTwoFactorEnabled(),
@@ -116,25 +120,117 @@ class ProfileController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'string', 'email', 'max:190', Rule::unique('users', 'email')->ignore($user->id)],
+            'email' => ['sometimes', 'required', 'string', 'email', 'max:190', Rule::unique('users', 'email')->ignore($user->id)],
             'job_title' => ['nullable', 'string', 'max:120'],
             'department' => ['nullable', 'string', 'max:120'],
             'phone' => ['nullable', 'string', 'max:40'],
         ]);
 
-        $user->update([
+        $updatePayload = [
             'name' => $validated['name'],
-            'email' => strtolower(trim($validated['email'])),
             'job_title' => $validated['job_title'] ?? null,
             'department' => $validated['department'] ?? null,
             'phone' => $validated['phone'] ?? null,
-        ]);
+        ];
+        if (! empty($validated['email'])) {
+            $updatePayload['email'] = strtolower(trim($validated['email']));
+        }
+
+        $user->update($updatePayload);
 
         $this->audit->log('auth', 'profile.updated', "Updated profile details for {$user->email}.", [
             'actor_id' => $user->id,
         ], 'info', 'success', $request);
 
         return back()->with('success', 'Profile updated successfully.');
+    }
+
+    public function updateAvatar(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $request->validate([
+            'avatar' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ]);
+
+        $file = $request->file('avatar');
+        $ext = strtolower((string) ($file->extension() ?: $file->getClientOriginalExtension() ?: 'png'));
+        if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            $ext = 'png';
+        }
+
+        $dir = storage_path('app/avatars');
+        File::ensureDirectoryExists($dir);
+
+        $filename = 'u_'.$user->id.'_'.Str::lower(Str::random(16)).'.'.$ext;
+        $relativePath = 'avatars/'.$filename;
+        $file->move($dir, $filename);
+
+        // Clean up previous avatar file if present
+        $this->deleteAvatarFile($user->avatar_path);
+
+        $user->forceFill([
+            'avatar_path' => $relativePath,
+        ])->save();
+
+        $this->audit->log('auth', 'profile.avatar_updated', "Updated profile photo for {$user->email}.", [
+            'actor_id' => $user->id,
+        ], 'info', 'success', $request);
+
+        return back()->with('success', 'Profile photo updated.');
+    }
+
+    public function destroyAvatar(Request $request): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $this->deleteAvatarFile($user->avatar_path);
+
+        $user->forceFill([
+            'avatar_path' => null,
+        ])->save();
+
+        $this->audit->log('auth', 'profile.avatar_removed', "Removed profile photo for {$user->email}.", [
+            'actor_id' => $user->id,
+        ], 'info', 'success', $request);
+
+        return back()->with('success', 'Profile photo removed.');
+    }
+
+    /**
+     * Serve a user's uploaded profile image directly from storage (cPanel-safe without requiring public/storage symlinks).
+     */
+    public function serveAvatar(User $user): BinaryFileResponse
+    {
+        if (! $user->avatar_path) {
+            abort(404);
+        }
+
+        $avatarsRoot = realpath(storage_path('app/avatars'));
+        $target = realpath(storage_path('app/'.ltrim((string) $user->avatar_path, '/')));
+
+        if (! $avatarsRoot || ! $target || ! str_starts_with($target, $avatarsRoot.DIRECTORY_SEPARATOR) || ! is_file($target)) {
+            abort(404);
+        }
+
+        return response()->file($target, [
+            'Cache-Control' => 'private, max-age=86400',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    private function deleteAvatarFile(?string $relativePath): void
+    {
+        if (! $relativePath) {
+            return;
+        }
+        $avatarsRoot = realpath(storage_path('app/avatars'));
+        $target = realpath(storage_path('app/'.ltrim($relativePath, '/')));
+        if ($avatarsRoot && $target && str_starts_with($target, $avatarsRoot.DIRECTORY_SEPARATOR) && is_file($target)) {
+            @unlink($target);
+        }
     }
 
     public function updatePassword(Request $request): RedirectResponse
