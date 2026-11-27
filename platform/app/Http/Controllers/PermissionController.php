@@ -125,48 +125,71 @@ class PermissionController extends Controller
                 'updated_at' => $p->updated_at?->toIso8601String(),
             ]);
 
-        $websites = Website::query()
-            ->when($manageableSiteIds !== null, fn ($q) => $q->whereIn('id', $manageableSiteIds))
+        $baseAllWebsitesQuery = $user->scopeBranchQuery(Website::query());
+        if (! $user->hasPermission('websites.manage')) {
+            $baseAllWebsitesQuery->whereIn('project_id', $user->managedProjects()->pluck('projects.id'));
+        }
+        $allWebsites = $baseAllWebsitesQuery
             ->orderBy('name')
-            ->get(['id', 'name', 'url', 'project_id', 'connection_status', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role']);
+            ->get(['id', 'name', 'url', 'company_id', 'branch_id', 'project_id', 'connection_status', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role']);
 
-        $projects = $user->scopeBranchQuery(Project::query())
+        $websites = $allWebsites
+            ->when($companyId === 'hq', fn ($c) => $c->whereNull('company_id'))
+            ->when($companyId !== '' && $companyId !== 'hq', fn ($c) => $c->where('company_id', (int) $companyId))
+            ->when($branchId === 'hq', fn ($c) => $c->whereNull('branch_id'))
+            ->when($branchId !== '' && $branchId !== 'hq', fn ($c) => $c->where('branch_id', (int) $branchId))
+            ->values();
+
+        $allProjects = $user->scopeBranchQuery(Project::query())
             ->when(! $user->hasPermission('projects.manage'), fn ($q) => $q->whereIn('id', $user->managedProjects()->pluck('projects.id')))
-            ->when($companyId === 'hq', fn ($q) => $q->whereNull('company_id'))
-            ->when($companyId !== '' && $companyId !== 'hq', fn ($q) => $q->where('company_id', (int) $companyId))
-            ->when($branchId === 'hq', fn ($q) => $q->whereNull('branch_id'))
-            ->when($branchId !== '' && $branchId !== 'hq', fn ($q) => $q->where('branch_id', (int) $branchId))
             ->orderBy('name')
             ->get(['id', 'name', 'code', 'client_name', 'company_id', 'branch_id']);
 
-        $employees = $user->scopeBranchQuery(User::query())
+        $projects = $allProjects
+            ->when($companyId === 'hq', fn ($c) => $c->whereNull('company_id'))
+            ->when($companyId !== '' && $companyId !== 'hq', fn ($c) => $c->where('company_id', (int) $companyId))
+            ->when($branchId === 'hq', fn ($c) => $c->whereNull('branch_id'))
+            ->when($branchId !== '' && $branchId !== 'hq', fn ($c) => $c->where('branch_id', (int) $branchId))
+            ->values();
+
+        $allEmployees = $user->scopeBranchQuery(User::query())
             ->where('is_active', true)
-            ->when($companyId === 'hq', fn ($q) => $q->whereNull('company_id'))
-            ->when($companyId !== '' && $companyId !== 'hq', fn ($q) => $q->where('company_id', (int) $companyId))
-            ->when($branchId === 'hq', fn ($q) => $q->whereNull('branch_id'))
-            ->when($branchId !== '' && $branchId !== 'hq', fn ($q) => $q->where('branch_id', (int) $branchId))
             ->orderBy('name')
             ->get(['id', 'name', 'email', 'role', 'company_id', 'branch_id']);
+
+        $employees = $allEmployees
+            ->when($companyId === 'hq', fn ($c) => $c->whereNull('company_id'))
+            ->when($companyId !== '' && $companyId !== 'hq', fn ($c) => $c->where('company_id', (int) $companyId))
+            ->when($branchId === 'hq', fn ($c) => $c->whereNull('branch_id'))
+            ->when($branchId !== '' && $branchId !== 'hq', fn ($c) => $c->where('branch_id', (int) $branchId))
+            ->values();
 
         $companies = $user->hasGlobalCompanyScope()
             ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
             : collect();
 
-        $branches = $user->hasGlobalBranchScope()
+        $allBranches = $user->hasGlobalBranchScope()
             ? $user->scopeCompanyQuery(Branch::query())
-                ->when($companyId === 'hq', fn ($q) => $q->whereNull('company_id'))
-                ->when($companyId !== '' && $companyId !== 'hq', fn ($q) => $q->where('company_id', (int) $companyId))
                 ->orderBy('name')
                 ->get(['id', 'company_id', 'name', 'code', 'status'])
             : collect();
 
+        $branches = $allBranches
+            ->when($companyId === 'hq', fn ($c) => $c->whereNull('company_id'))
+            ->when($companyId !== '' && $companyId !== 'hq', fn ($c) => $c->where('company_id', (int) $companyId))
+            ->values();
+
         return Inertia::render('Permissions/Index', [
             'permissions' => $permissions,
             'websites' => $websites,
+            'allWebsites' => $allWebsites,
             'projects' => $projects,
+            'allProjects' => $allProjects,
             'employees' => $employees,
+            'allEmployees' => $allEmployees,
             'companies' => $companies,
             'branches' => $branches,
+            'allBranches' => $allBranches,
             'wpRoles' => config('oneaccess.wp_roles'),
             'filters' => [
                 'search' => $search,

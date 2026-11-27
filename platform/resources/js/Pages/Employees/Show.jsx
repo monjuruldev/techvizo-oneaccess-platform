@@ -507,11 +507,11 @@ export default function EmployeesShow({
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
                             <label htmlFor="ee-role" className="block text-sm font-semibold text-slate-800">Platform Role</label>
-                            <select
+                            <SearchableSelect
                                 id="ee-role"
+                                name="role"
                                 value={editForm.data.role}
-                                onChange={(e) => {
-                                    const nextRole = e.target.value;
+                                onChange={(nextRole) => {
                                     const nextScope = roleScopesBySlug[nextRole] || 'branch';
                                     editForm.setData((prev) => ({
                                         ...prev,
@@ -520,15 +520,12 @@ export default function EmployeesShow({
                                         branch_id: nextScope === 'branch' ? prev.branch_id : '',
                                     }));
                                 }}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
-                            >
-                                {Object.entries(roles).map(([val, label]) => (
-                                    <option key={val} value={val}>{label}</option>
-                                ))}
-                                {!roles[employee.role] && (
-                                    <option value={employee.role}>{employee.role_label}</option>
-                                )}
-                            </select>
+                                options={[
+                                    ...Object.entries(roles).map(([val, label]) => ({ value: val, label })),
+                                    ...(!roles[employee.role] ? [{ value: employee.role, label: employee.role_label }] : []),
+                                ]}
+                                searchPlaceholder="Search role…"
+                            />
                         </div>
                         <div className="space-y-1.5">
                             <label htmlFor="ee-dept" className="block text-sm font-semibold text-slate-800">Department</label>
@@ -569,7 +566,17 @@ export default function EmployeesShow({
                                 id="ee-branch"
                                 name="branch_id"
                                 value={editForm.data.branch_id}
-                                onChange={(val) => editForm.setData('branch_id', val)}
+                                onChange={(val) => {
+                                    const picked = branches.find((b) => String(b.id) === String(val));
+                                    editForm.setData((prev) => ({
+                                        ...prev,
+                                        branch_id: val,
+                                        company_id:
+                                            !prev.company_id && picked?.company_id
+                                                ? String(picked.company_id)
+                                                : prev.company_id,
+                                    }));
+                                }}
                                 options={[
                                     {
                                         value: '',
@@ -581,6 +588,7 @@ export default function EmployeesShow({
                                     ...editBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
                                 ]}
                                 searchPlaceholder="Search branch…"
+                                emptyText="No branches found for selected company"
                             />
                             {editForm.errors.branch_id && <p role="alert" className="text-xs text-rose-600">{editForm.errors.branch_id}</p>}
                         </div>

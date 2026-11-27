@@ -132,6 +132,8 @@ class WebsiteController extends Controller
         $projects = $allProjects
             ->when($companyId === 'hq', fn ($c) => $c->whereNull('company_id'))
             ->when($companyId !== '' && $companyId !== 'hq', fn ($c) => $c->where('company_id', (int) $companyId))
+            ->when($branchId === 'hq', fn ($c) => $c->whereNull('branch_id'))
+            ->when($branchId !== '' && $branchId !== 'hq', fn ($c) => $c->where('branch_id', (int) $branchId))
             ->values();
 
         $companies = $user->hasGlobalCompanyScope()

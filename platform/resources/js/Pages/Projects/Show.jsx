@@ -149,12 +149,23 @@ export default function ProjectsShow({ project, employees, companies = [], branc
                                         id="pe-branch"
                                         name="branch_id"
                                         value={editForm.data.branch_id}
-                                        onChange={(val) => editForm.setData('branch_id', val)}
+                                        onChange={(val) => {
+                                            const picked = branches.find((b) => String(b.id) === String(val));
+                                            editForm.setData((prev) => ({
+                                                ...prev,
+                                                branch_id: val,
+                                                company_id:
+                                                    !prev.company_id && picked?.company_id
+                                                        ? String(picked.company_id)
+                                                        : prev.company_id,
+                                            }));
+                                        }}
                                         options={[
                                             { value: '', label: 'HQ / Unassigned Branch' },
                                             ...editBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
                                         ]}
                                         searchPlaceholder="Search branch…"
+                                        emptyText="No branches found for selected company"
                                     />
                                 </div>
                             )}
@@ -179,13 +190,18 @@ export default function ProjectsShow({ project, employees, companies = [], branc
                     </p>
                     <form onSubmit={addMember} className="mt-4 space-y-3">
                         <div className="space-y-1">
-                            <label htmlFor="pm-emp" className="block text-xs font-semibold text-slate-600">Employee *</label>
-                            <select id="pm-emp" required value={memberForm.data.user_id} onChange={(e) => memberForm.setData('user_id', e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                                <option value="">Select employee…</option>
-                                {employees.map((e) => (
-                                    <option key={e.id} value={e.id}>{e.name} ({e.email})</option>
-                                ))}
-                            </select>
+                            <label htmlFor="pm-emp" className="block text-xs font-semibold text-slate-600">Employee / User *</label>
+                            <SearchableSelect
+                                id="pm-emp"
+                                name="user_id"
+                                value={memberForm.data.user_id}
+                                onChange={(val) => memberForm.setData('user_id', val)}
+                                options={[
+                                    { value: '', label: 'Select user…' },
+                                    ...employees.map((e) => ({ value: String(e.id), label: e.name, sublabel: e.email })),
+                                ]}
+                                searchPlaceholder="Search employee or user…"
+                            />
                         </div>
                         <div className="space-y-1">
                             <label htmlFor="pm-role" className="block text-xs font-semibold text-slate-600">Project Role</label>

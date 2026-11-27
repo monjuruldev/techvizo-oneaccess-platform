@@ -13,11 +13,26 @@ import StatusBadge from '@/Components/StatusBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function PermissionsIndex({ permissions, websites, projects, employees, companies = [], branches = [], wpRoles, filters = {} }) {
+export default function PermissionsIndex({
+    permissions,
+    websites,
+    allWebsites = null,
+    projects,
+    allProjects = null,
+    employees,
+    allEmployees = null,
+    companies = [],
+    branches = [],
+    allBranches = null,
+    wpRoles,
+    filters = {},
+}) {
     const { auth, alerts } = usePage().props;
     const user = auth?.user;
     const [showGrant, setShowGrant] = useState(false);
     const [siteSearch, setSiteSearch] = useState('');
+    const [modalCompanyId, setModalCompanyId] = useState('');
+    const [modalBranchId, setModalBranchId] = useState('');
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/permissions', {
         search: filters.search || '',
@@ -40,25 +55,82 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
         notes: '',
     });
 
+    const sourceWebsites = allWebsites ?? websites;
+    const sourceProjects = allProjects ?? projects;
+    const sourceEmployees = allEmployees ?? employees;
+    const sourceBranches = allBranches ?? branches;
+
+    const modalBranches = useMemo(() => {
+        if (!user?.has_global_company_scope || !modalCompanyId) return sourceBranches;
+        if (modalCompanyId === 'hq') return sourceBranches.filter((b) => !b.company_id);
+        return sourceBranches.filter((b) => String(b.company_id ?? '') === String(modalCompanyId));
+    }, [sourceBranches, user?.has_global_company_scope, modalCompanyId]);
+
+    const modalEmployees = useMemo(() => {
+        return sourceEmployees.filter((emp) => {
+            if (modalCompanyId === 'hq' && emp.company_id) return false;
+            if (modalCompanyId && modalCompanyId !== 'hq' && String(emp.company_id ?? '') !== String(modalCompanyId)) return false;
+            if (modalBranchId === 'hq' && emp.branch_id) return false;
+            if (modalBranchId && modalBranchId !== 'hq' && String(emp.branch_id ?? '') !== String(modalBranchId)) return false;
+            return true;
+        });
+    }, [sourceEmployees, modalCompanyId, modalBranchId]);
+
+    const selectedEmployee = useMemo(
+        () => sourceEmployees.find((e) => String(e.id) === String(form.data.user_id)) || null,
+        [sourceEmployees, form.data.user_id]
+    );
+
+    const modalProjects = useMemo(() => {
+        const effCompany = modalCompanyId || (selectedEmployee?.company_id ? String(selectedEmployee.company_id) : '');
+        const effBranch = modalBranchId || (selectedEmployee?.branch_id ? String(selectedEmployee.branch_id) : '');
+        return sourceProjects.filter((p) => {
+            if (effCompany === 'hq' && p.company_id) return false;
+            if (effCompany && effCompany !== 'hq' && String(p.company_id ?? '') !== String(effCompany)) return false;
+            if (effBranch === 'hq' && p.branch_id) return false;
+            if (effBranch && effBranch !== 'hq' && p.branch_id !== null && p.branch_id !== undefined && String(p.branch_id) !== String(effBranch)) return false;
+            return true;
+        });
+    }, [sourceProjects, modalCompanyId, modalBranchId, selectedEmployee]);
+
+    const scopedModalWebsites = useMemo(() => {
+        const effCompany = modalCompanyId || (selectedEmployee?.company_id ? String(selectedEmployee.company_id) : '');
+        const effBranch = modalBranchId || (selectedEmployee?.branch_id ? String(selectedEmployee.branch_id) : '');
+        return sourceWebsites.filter((w) => {
+            if (effCompany === 'hq' && w.company_id) return false;
+            if (effCompany && effCompany !== 'hq' && String(w.company_id ?? '') !== String(effCompany)) return false;
+            if (effBranch === 'hq' && w.branch_id) return false;
+            if (effBranch && effBranch !== 'hq' && w.branch_id !== null && w.branch_id !== undefined && String(w.branch_id) !== String(effBranch)) return false;
+            return true;
+        });
+    }, [sourceWebsites, modalCompanyId, modalBranchId, selectedEmployee]);
+
     const filteredSites = useMemo(() => {
         const q = siteSearch.trim().toLowerCase();
-        if (!q) return websites;
-        return websites.filter(
+        if (!q) return scopedModalWebsites;
+        return scopedModalWebsites.filter(
             (w) => String(w.name || '').toLowerCase().includes(q) || String(w.url || '').toLowerCase().includes(q)
         );
-    }, [websites, siteSearch]);
+    }, [scopedModalWebsites, siteSearch]);
 
     const selectedSingleSite = useMemo(() => {
         if (form.data.website_ids.length !== 1 || form.data.project_id) return null;
-        return websites.find((w) => Number(w.id) === Number(form.data.website_ids[0])) || null;
-    }, [form.data.website_ids, form.data.project_id, websites]);
+        return sourceWebsites.find((w) => Number(w.id) === Number(form.data.website_ids[0])) || null;
+    }, [form.data.website_ids, form.data.project_id, sourceWebsites]);
+
+    const openGrantModal = () => {
+        setModalCompanyId(f.company_id || '');
+        setModalBranchId(f.branch_id || '');
+        setSiteSearch('');
+        setShowGrant(true);
+    };
 
     const toggleSite = (id) => {
         const has = form.data.website_ids.includes(id);
         const nextIds = has ? form.data.website_ids.filter((x) => x !== id) : [...form.data.website_ids, id];
 
         if (nextIds.length === 1 && !form.data.project_id) {
-            const site = websites.find((w) => Number(w.id) === Number(nextIds[0]));
+            const site = sourceWebsites.find((w) => Number(w.id) === Number(nextIds[0]));
             form.setData((prev) => ({
                 ...prev,
                 website_ids: nextIds,
@@ -97,7 +169,7 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
             actions={
                 <button
                     type="button"
-                    onClick={() => setShowGrant(true)}
+                    onClick={openGrantModal}
                     className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
                 >
                     <Plus className="h-4 w-4" aria-hidden="true" />
@@ -168,7 +240,7 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
                                 id="pf-branch"
                                 name="branch_id"
                                 value={f.branch_id}
-                                onChange={(val) => updateInstant({ branch_id: val })}
+                                onChange={(val) => updateInstant({ branch_id: val, user_id: '', website_id: '' })}
                                 options={buildBranchFilterOptions(branches)}
                                 searchPlaceholder="Search branch…"
                             />
@@ -297,21 +369,107 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
                 description="Grant an employee one-click login access mapped to an existing WordPress user (with role) instead of creating new users."
             >
                 <form onSubmit={submitGrant} className="space-y-4">
+                    {(user?.has_global_company_scope || user?.has_global_branch_scope) && (
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            {user?.has_global_company_scope && (
+                                <div className="space-y-1.5">
+                                    <label htmlFor="pg-company" className="block text-sm font-semibold text-slate-800">Filter by Company</label>
+                                    <SearchableSelect
+                                        id="pg-company"
+                                        value={modalCompanyId}
+                                        onChange={(val) => {
+                                            setModalCompanyId(val);
+                                            setModalBranchId('');
+                                            form.setData((prev) => ({
+                                                ...prev,
+                                                user_id: '',
+                                                project_id: '',
+                                                website_ids: [],
+                                                wp_user_id: '',
+                                            }));
+                                        }}
+                                        options={buildCompanyFilterOptions(companies)}
+                                        searchPlaceholder="Search company…"
+                                    />
+                                </div>
+                            )}
+                            {user?.has_global_branch_scope && (
+                                <div className="space-y-1.5">
+                                    <label htmlFor="pg-branch" className="block text-sm font-semibold text-slate-800">Filter by Branch</label>
+                                    <SearchableSelect
+                                        id="pg-branch"
+                                        value={modalBranchId}
+                                        onChange={(val) => {
+                                            setModalBranchId(val);
+                                            const picked = sourceBranches.find((b) => String(b.id) === String(val));
+                                            if (!modalCompanyId && picked?.company_id) {
+                                                setModalCompanyId(String(picked.company_id));
+                                            }
+                                            form.setData((prev) => ({
+                                                ...prev,
+                                                user_id: '',
+                                                project_id: '',
+                                                website_ids: [],
+                                                wp_user_id: '',
+                                            }));
+                                        }}
+                                        options={buildBranchFilterOptions(modalBranches)}
+                                        searchPlaceholder="Search branch…"
+                                        emptyText="No branches found for selected company"
+                                    />
+                                </div>
+                            )}
+                        </div>
+                    )}
+
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
-                            <label htmlFor="pg-user" className="block text-sm font-semibold text-slate-800">Employee *</label>
-                            <select id="pg-user" required autoFocus value={form.data.user_id} onChange={(e) => form.setData('user_id', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
-                                <option value="">Select active employee…</option>
-                                {employees.map((e) => <option key={e.id} value={e.id}>{e.name} ({e.email})</option>)}
-                            </select>
+                            <label htmlFor="pg-user" className="block text-sm font-semibold text-slate-800">Employee / User *</label>
+                            <SearchableSelect
+                                id="pg-user"
+                                name="user_id"
+                                value={form.data.user_id}
+                                onChange={(val) => {
+                                    const picked = sourceEmployees.find((e) => String(e.id) === String(val));
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        user_id: val,
+                                        project_id: '',
+                                        website_ids: [],
+                                        wp_user_id: '',
+                                    }));
+                                    if (picked) {
+                                        if (!modalCompanyId && picked.company_id) {
+                                            setModalCompanyId(String(picked.company_id));
+                                        }
+                                        if (!modalBranchId && picked.branch_id) {
+                                            setModalBranchId(String(picked.branch_id));
+                                        }
+                                    }
+                                }}
+                                options={[
+                                    { value: '', label: 'Select active user…' },
+                                    ...modalEmployees.map((e) => ({ value: String(e.id), label: e.name, sublabel: e.email })),
+                                ]}
+                                searchPlaceholder="Search employee or user…"
+                                emptyText="No users found for selected scope"
+                            />
                             {form.errors.user_id && <p role="alert" className="text-xs text-rose-600">{form.errors.user_id}</p>}
                         </div>
                         <div className="min-w-0 space-y-1.5">
                             <label htmlFor="pg-proj" className="block text-sm font-semibold text-slate-800">Or Assign Entire Project</label>
-                            <select id="pg-proj" value={form.data.project_id} onChange={(e) => form.setData('project_id', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
-                                <option value="">None (pick sites below)</option>
-                                {projects.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.client_name})</option>)}
-                            </select>
+                            <SearchableSelect
+                                id="pg-proj"
+                                name="project_id"
+                                value={form.data.project_id}
+                                onChange={(val) => form.setData('project_id', val)}
+                                options={[
+                                    { value: '', label: 'None (pick sites below)' },
+                                    ...modalProjects.map((p) => ({ value: String(p.id), label: p.name, sublabel: p.client_name })),
+                                ]}
+                                searchPlaceholder="Search project…"
+                                emptyText="No projects found for selected scope"
+                            />
                         </div>
                     </div>
 
@@ -347,6 +505,11 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
                                     )}
                                 </label>
                             ))}
+                            {filteredSites.length === 0 && (
+                                <p className="py-2 text-center text-xs text-slate-500">
+                                    No client websites match the selected Company / Branch scope.
+                                </p>
+                            )}
                         </div>
                     </fieldset>
 

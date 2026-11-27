@@ -63,11 +63,31 @@ export default function EmployeesIndex({
     const showCompanySelect = Boolean(user?.has_global_company_scope) && selectedRoleScope !== 'server';
     const showBranchSelect = Boolean(user?.has_global_branch_scope) && selectedRoleScope === 'branch';
 
+    const companyCodeById = useMemo(
+        () => Object.fromEntries(companies.map((c) => [String(c.id), c.code || c.name])),
+        [companies]
+    );
+
     const modalBranches = useMemo(() => {
         const list = allBranches ?? branches;
         if (!user?.has_global_company_scope || !form.data.company_id) return list;
         return list.filter((b) => String(b.company_id ?? '') === String(form.data.company_id));
     }, [allBranches, branches, user?.has_global_company_scope, form.data.company_id]);
+
+    const openCreateModal = () => {
+        const nextScope = isUsersMode ? (roleScopesBySlug[defaultRole] || 'branch') : 'branch';
+        const initialCompany =
+            nextScope !== 'server' && f.company_id && f.company_id !== 'hq' ? String(f.company_id) : '';
+        const initialBranch =
+            nextScope === 'branch' && f.branch_id && f.branch_id !== 'hq' ? String(f.branch_id) : '';
+        form.setData((prev) => ({
+            ...prev,
+            role: defaultRole,
+            company_id: initialCompany,
+            branch_id: initialBranch,
+        }));
+        setShowCreate(true);
+    };
 
     const handleFilter = (e) => {
         e.preventDefault();
@@ -117,7 +137,7 @@ export default function EmployeesIndex({
                     !isBlocked ? (
                         <button
                             type="button"
-                            onClick={() => setShowCreate(true)}
+                            onClick={openCreateModal}
                             className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white hover:bg-zinc-800"
                         >
                             <UserPlus className="h-4 w-4" aria-hidden="true" />
@@ -482,7 +502,18 @@ export default function EmployeesIndex({
                                 id="c-branch"
                                 name="branch_id"
                                 value={form.data.branch_id}
-                                onChange={(val) => form.setData('branch_id', val)}
+                                onChange={(val) => {
+                                    const list = allBranches ?? branches;
+                                    const picked = list.find((b) => String(b.id) === String(val));
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        branch_id: val,
+                                        company_id:
+                                            !prev.company_id && picked?.company_id
+                                                ? String(picked.company_id)
+                                                : prev.company_id,
+                                    }));
+                                }}
                                 options={[
                                     {
                                         value: '',
@@ -491,9 +522,17 @@ export default function EmployeesIndex({
                                                 ? 'Select branch for this Branch Admin…'
                                                 : 'HQ / Unassigned Branch',
                                     },
-                                    ...modalBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                    ...modalBranches.map((b) => ({
+                                        value: String(b.id),
+                                        label: b.name,
+                                        sublabel:
+                                            !form.data.company_id && b.company_id && companyCodeById[String(b.company_id)]
+                                                ? `${b.code} • ${companyCodeById[String(b.company_id)]}`
+                                                : b.code,
+                                    })),
                                 ]}
                                 searchPlaceholder="Search branch…"
+                                emptyText="No branches found for selected company"
                             />
                             {form.errors.branch_id && <p role="alert" className="text-xs text-rose-600">{form.errors.branch_id}</p>}
                         </div>

@@ -2742,4 +2742,115 @@ class OneAccessPlatformTest extends TestCase
         $this->assertNotNull($branchAdmin);
         $this->assertNotNull($teamLead);
     }
+
+    public function test_cascading_filter_dropdowns_update_branches_projects_websites_and_users_by_selection(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+
+        $coA = Company::query()->create([
+            'name' => 'Cascade Alpha',
+            'code' => 'C-ALP',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $brA1 = Branch::query()->create([
+            'company_id' => $coA->id,
+            'name' => 'Alpha Br 1',
+            'code' => 'AB-1',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $brA2 = Branch::query()->create([
+            'company_id' => $coA->id,
+            'name' => 'Alpha Br 2',
+            'code' => 'AB-2',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $projA1 = Project::query()->create([
+            'company_id' => $coA->id,
+            'branch_id' => $brA1->id,
+            'name' => 'Proj A1',
+            'code' => 'PA-1',
+            'client_name' => 'Client A1',
+            'status' => Project::STATUS_ACTIVE,
+        ]);
+        $projA2 = Project::query()->create([
+            'company_id' => $coA->id,
+            'branch_id' => $brA2->id,
+            'name' => 'Proj A2',
+            'code' => 'PA-2',
+            'client_name' => 'Client A2',
+            'status' => Project::STATUS_ACTIVE,
+        ]);
+        $siteA1 = $this->createWebsite(['name' => 'Site A1', 'company_id' => $coA->id, 'branch_id' => $brA1->id, 'project_id' => $projA1->id]);
+        $siteA2 = $this->createWebsite(['name' => 'Site A2', 'company_id' => $coA->id, 'branch_id' => $brA2->id, 'project_id' => $projA2->id]);
+        $empA1 = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $coA->id, 'branch_id' => $brA1->id]);
+
+        $coB = Company::query()->create([
+            'name' => 'Cascade Beta',
+            'code' => 'C-BET',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $brB1 = Branch::query()->create([
+            'company_id' => $coB->id,
+            'name' => 'Beta Br 1',
+            'code' => 'BB-1',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $projB1 = Project::query()->create([
+            'company_id' => $coB->id,
+            'branch_id' => $brB1->id,
+            'name' => 'Proj B1',
+            'code' => 'PB-1',
+            'client_name' => 'Client B1',
+            'status' => Project::STATUS_ACTIVE,
+        ]);
+        $siteB1 = $this->createWebsite(['name' => 'Site B1', 'company_id' => $coB->id, 'branch_id' => $brB1->id, 'project_id' => $projB1->id]);
+        $empB1 = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $coB->id, 'branch_id' => $brB1->id]);
+
+        // 1. /websites cascades Company -> Branches -> Projects while preserving allBranches/allProjects for modal
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/websites?company_id={$coA->id}&branch_id={$brA1->id}")
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('branches', 2)
+                ->has('allBranches', 3)
+                ->has('projects', 1)
+                ->where('projects.0.id', $projA1->id)
+                ->has('allProjects', 3)
+            );
+
+        // 2. /permissions cascades Company -> Branch -> Employees & Websites while preserving full modal lists
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/permissions?company_id={$coA->id}&branch_id={$brA1->id}")
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('branches', 2)
+                ->has('allBranches', 3)
+                ->has('employees', 1)
+                ->where('employees.0.id', $empA1->id)
+                ->has('websites', 1)
+                ->where('websites.0.id', $siteA1->id)
+                ->has('allWebsites', 3)
+            );
+
+        // 3. /activity-logs cascades Company & Branch -> Websites & Employees dropdowns
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/activity-logs?company_id={$coA->id}&branch_id={$brA1->id}")
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('branches', 2)
+                ->has('employees', 1)
+                ->where('employees.0.id', $empA1->id)
+                ->has('websites', 1)
+                ->where('websites.0.id', $siteA1->id)
+            );
+
+        $this->assertNotNull($siteA2);
+        $this->assertNotNull($siteB1);
+        $this->assertNotNull($empB1);
+    }
 }

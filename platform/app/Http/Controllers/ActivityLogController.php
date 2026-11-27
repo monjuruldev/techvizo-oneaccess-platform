@@ -58,11 +58,26 @@ class ActivityLogController extends Controller
                 'created_at' => $l->created_at?->toIso8601String(),
             ]);
 
+        $filterCompanyId = $filters['company_id'];
+        $filterBranchId = $filters['branch_id'];
+
         $employees = $user->hasPermission('activity_logs.view_all')
-            ? $user->scopeBranchQuery(User::query())->orderBy('name')->get(['id', 'name', 'email'])
+            ? $user->scopeBranchQuery(User::query())
+                ->when($filterCompanyId === 'hq', fn ($q) => $q->whereNull('company_id'))
+                ->when($filterCompanyId !== '' && $filterCompanyId !== 'hq', fn ($q) => $q->where('company_id', (int) $filterCompanyId))
+                ->when($filterBranchId === 'hq', fn ($q) => $q->whereNull('branch_id'))
+                ->when($filterBranchId !== '' && $filterBranchId !== 'hq', fn ($q) => $q->where('branch_id', (int) $filterBranchId))
+                ->orderBy('name')
+                ->get(['id', 'name', 'email', 'company_id', 'branch_id'])
             : collect([$user->only(['id', 'name', 'email'])]);
 
-        $websites = $user->viewableWebsitesQuery()->orderBy('name')->get(['id', 'name', 'url']);
+        $websites = $user->viewableWebsitesQuery()
+            ->when($filterCompanyId === 'hq', fn ($q) => $q->whereNull('company_id'))
+            ->when($filterCompanyId !== '' && $filterCompanyId !== 'hq', fn ($q) => $q->where('company_id', (int) $filterCompanyId))
+            ->when($filterBranchId === 'hq', fn ($q) => $q->whereNull('branch_id'))
+            ->when($filterBranchId !== '' && $filterBranchId !== 'hq', fn ($q) => $q->where('branch_id', (int) $filterBranchId))
+            ->orderBy('name')
+            ->get(['id', 'name', 'url', 'company_id', 'branch_id']);
         $activeWebsite = $filters['website_id'] !== ''
             ? $websites->firstWhere('id', (int) $filters['website_id'])
             : null;

@@ -190,7 +190,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
                                 id="al-branch"
                                 name="branch_id"
                                 value={f.branch_id}
-                                onChange={(val) => updateInstant({ branch_id: val })}
+                                onChange={(val) => updateInstant({ branch_id: val, employee_id: '', website_id: '' })}
                                 options={buildBranchFilterOptions(branches)}
                                 searchPlaceholder="Search branch…"
                             />

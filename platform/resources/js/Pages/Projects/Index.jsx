@@ -42,6 +42,17 @@ export default function ProjectsIndex({ projects, companies = [], branches = [],
         return list.filter((b) => String(b.company_id ?? '') === String(form.data.company_id));
     }, [allBranches, branches, user?.has_global_company_scope, form.data.company_id]);
 
+    const openCreateModal = () => {
+        const initialCompany = f.company_id && f.company_id !== 'hq' ? String(f.company_id) : '';
+        const initialBranch = f.branch_id && f.branch_id !== 'hq' ? String(f.branch_id) : '';
+        form.setData((prev) => ({
+            ...prev,
+            company_id: initialCompany,
+            branch_id: initialBranch,
+        }));
+        setShowCreate(true);
+    };
+
     const handleFilter = (e) => {
         e.preventDefault();
         dispatch(f);
@@ -65,7 +76,7 @@ export default function ProjectsIndex({ projects, companies = [], branches = [],
                 user?.can_create_projects && (
                     <button
                         type="button"
-                        onClick={() => setShowCreate(true)}
+                        onClick={openCreateModal}
                         className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
                     >
                         <FolderPlus className="h-4 w-4" aria-hidden="true" />
@@ -287,12 +298,24 @@ export default function ProjectsIndex({ projects, companies = [], branches = [],
                                 id="p-branch"
                                 name="branch_id"
                                 value={form.data.branch_id}
-                                onChange={(val) => form.setData('branch_id', val)}
+                                onChange={(val) => {
+                                    const list = allBranches ?? branches;
+                                    const picked = list.find((b) => String(b.id) === String(val));
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        branch_id: val,
+                                        company_id:
+                                            !prev.company_id && picked?.company_id
+                                                ? String(picked.company_id)
+                                                : prev.company_id,
+                                    }));
+                                }}
                                 options={[
                                     { value: '', label: 'HQ / Unassigned Branch' },
                                     ...modalBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
                                 ]}
                                 searchPlaceholder="Search branch…"
+                                emptyText="No branches found for selected company"
                             />
                         </div>
                     )}

@@ -59,9 +59,29 @@ export default function WebsitesIndex({
 
     const modalProjects = useMemo(() => {
         const list = allProjects ?? projects;
-        if (!user?.has_global_company_scope || !form.data.company_id) return list;
-        return list.filter((p) => String(p.company_id ?? '') === String(form.data.company_id));
-    }, [allProjects, projects, user?.has_global_company_scope, form.data.company_id]);
+        return list.filter((p) => {
+            if (user?.has_global_company_scope && form.data.company_id && String(p.company_id ?? '') !== String(form.data.company_id)) {
+                return false;
+            }
+            if (user?.has_global_branch_scope && form.data.branch_id && p.branch_id !== null && p.branch_id !== undefined && String(p.branch_id) !== String(form.data.branch_id)) {
+                return false;
+            }
+            return true;
+        });
+    }, [allProjects, projects, user?.has_global_company_scope, user?.has_global_branch_scope, form.data.company_id, form.data.branch_id]);
+
+    const openCreateModal = () => {
+        const initialCompany = f.company_id && f.company_id !== 'hq' ? String(f.company_id) : '';
+        const initialBranch = f.branch_id && f.branch_id !== 'hq' ? String(f.branch_id) : '';
+        const initialProject = f.project_id ? String(f.project_id) : '';
+        form.setData((prev) => ({
+            ...prev,
+            company_id: initialCompany,
+            branch_id: initialBranch,
+            project_id: initialProject,
+        }));
+        setShowCreate(true);
+    };
 
     const handleFilter = (e) => {
         e.preventDefault();
@@ -86,7 +106,7 @@ export default function WebsitesIndex({
                 user?.can_manage_websites ? (
                     <button
                         type="button"
-                        onClick={() => setShowCreate(true)}
+                        onClick={openCreateModal}
                         className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
                     >
                         <Plus className="h-4 w-4" aria-hidden="true" />
@@ -158,7 +178,7 @@ export default function WebsitesIndex({
                                 id="ws-branch"
                                 name="branch_id"
                                 value={f.branch_id}
-                                onChange={(val) => updateInstant({ branch_id: val })}
+                                onChange={(val) => updateInstant({ branch_id: val, project_id: '' })}
                                 options={buildBranchFilterOptions(branches)}
                                 searchPlaceholder="Search branch…"
                             />
@@ -424,43 +444,6 @@ export default function WebsitesIndex({
                         </div>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <label htmlFor="site-project" className="block text-sm font-semibold text-slate-800">
-                                Client Project
-                            </label>
-                            <select
-                                id="site-project"
-                                name="project_id"
-                                value={form.data.project_id}
-                                onChange={(e) => form.setData('project_id', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
-                            >
-                                <option value="">No project assigned</option>
-                                {modalProjects.map((p) => (
-                                    <option key={p.id} value={p.id}>{p.name} ({p.client_name})</option>
-                                ))}
-                            </select>
-                        </div>
-
-                        <div className="space-y-1.5">
-                            <label htmlFor="site-admin-path" className="block text-sm font-semibold text-slate-800">
-                                WP Admin Redirect Path
-                            </label>
-                            <input
-                                id="site-admin-path"
-                                name="admin_path"
-                                type="text"
-                                autoCorrect="off"
-                                autoCapitalize="none"
-                                spellCheck={false}
-                                value={form.data.admin_path}
-                                onChange={(e) => form.setData('admin_path', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5"
-                            />
-                        </div>
-                    </div>
-
                     {user?.has_global_company_scope && (
                         <div className="space-y-1.5">
                             <label htmlFor="site-company" className="block text-sm font-semibold text-slate-800">
@@ -497,15 +480,92 @@ export default function WebsitesIndex({
                                 id="site-branch"
                                 name="branch_id"
                                 value={form.data.branch_id}
-                                onChange={(val) => form.setData('branch_id', val)}
+                                onChange={(val) => {
+                                    const list = allBranches ?? branches;
+                                    const picked = list.find((b) => String(b.id) === String(val));
+                                    form.setData((prev) => {
+                                        const nextCompanyId =
+                                            !prev.company_id && picked?.company_id
+                                                ? String(picked.company_id)
+                                                : prev.company_id;
+                                        const currentProj = (allProjects ?? projects).find(
+                                            (p) => String(p.id) === String(prev.project_id)
+                                        );
+                                        const keepProject =
+                                            currentProj &&
+                                            (!val || !currentProj.branch_id || String(currentProj.branch_id) === String(val));
+                                        return {
+                                            ...prev,
+                                            company_id: nextCompanyId,
+                                            branch_id: val,
+                                            project_id: keepProject ? prev.project_id : '',
+                                        };
+                                    });
+                                }}
                                 options={[
                                     { value: '', label: 'HQ / Unassigned Branch (or inherit from selected Project)' },
                                     ...modalBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
                                 ]}
                                 searchPlaceholder="Search branch…"
+                                emptyText="No branches found for selected company"
                             />
                         </div>
                     )}
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                            <label htmlFor="site-project" className="block text-sm font-semibold text-slate-800">
+                                Client Project
+                            </label>
+                            <SearchableSelect
+                                id="site-project"
+                                name="project_id"
+                                value={form.data.project_id}
+                                onChange={(val) => {
+                                    const picked = (allProjects ?? projects).find((p) => String(p.id) === String(val));
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        project_id: val,
+                                        company_id:
+                                            !prev.company_id && picked?.company_id
+                                                ? String(picked.company_id)
+                                                : prev.company_id,
+                                        branch_id:
+                                            !prev.branch_id && picked?.branch_id
+                                                ? String(picked.branch_id)
+                                                : prev.branch_id,
+                                    }));
+                                }}
+                                options={[
+                                    { value: '', label: 'No project assigned' },
+                                    ...modalProjects.map((p) => ({
+                                        value: String(p.id),
+                                        label: p.name,
+                                        sublabel: p.client_name,
+                                    })),
+                                ]}
+                                searchPlaceholder="Search project…"
+                                emptyText="No projects found for selected scope"
+                            />
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <label htmlFor="site-admin-path" className="block text-sm font-semibold text-slate-800">
+                                WP Admin Redirect Path
+                            </label>
+                            <input
+                                id="site-admin-path"
+                                name="admin_path"
+                                type="text"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                value={form.data.admin_path}
+                                onChange={(e) => form.setData('admin_path', e.target.value)}
+                                className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5"
+                            />
+                        </div>
+                    </div>
 
                     <div className="space-y-1.5">
                         <label htmlFor="site-notes" className="block text-sm font-semibold text-slate-800">

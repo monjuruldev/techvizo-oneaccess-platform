@@ -73,9 +73,16 @@ export default function WebsitesShow({ website, permissions, employees, projects
     }, [branches, user?.has_global_company_scope, editForm.data.company_id]);
 
     const editProjects = useMemo(() => {
-        if (!user?.has_global_company_scope || !editForm.data.company_id) return projects;
-        return projects.filter((p) => String(p.company_id ?? '') === String(editForm.data.company_id));
-    }, [projects, user?.has_global_company_scope, editForm.data.company_id]);
+        return projects.filter((p) => {
+            if (user?.has_global_company_scope && editForm.data.company_id && String(p.company_id ?? '') !== String(editForm.data.company_id)) {
+                return false;
+            }
+            if (user?.has_global_branch_scope && editForm.data.branch_id && p.branch_id !== null && p.branch_id !== undefined && String(p.branch_id) !== String(editForm.data.branch_id)) {
+                return false;
+            }
+            return true;
+        });
+    }, [projects, user?.has_global_company_scope, user?.has_global_branch_scope, editForm.data.company_id, editForm.data.branch_id]);
 
     const grantForm = useForm({
         user_id: '',
@@ -726,22 +733,19 @@ export default function WebsitesShow({ website, permissions, employees, projects
                 <form onSubmit={handleGrant} method="POST" action="/permissions" className="space-y-4">
                     <div className="space-y-1.5">
                         <label htmlFor="grant-emp" className="block text-sm font-semibold text-zinc-800">
-                            Employee <span className="text-rose-600">*</span>
+                            Employee / User <span className="text-rose-600">*</span>
                         </label>
-                        <select
+                        <SearchableSelect
                             id="grant-emp"
                             name="user_id"
-                            required
-                            autoFocus
                             value={grantForm.data.user_id}
-                            onChange={(e) => grantForm.setData('user_id', e.target.value)}
-                            className="min-h-[44px] w-full border px-3"
-                        >
-                            <option value="">Select employee…</option>
-                            {employees.map((emp) => (
-                                <option key={emp.id} value={emp.id}>{emp.name} ({emp.email})</option>
-                            ))}
-                        </select>
+                            onChange={(val) => grantForm.setData('user_id', val)}
+                            options={[
+                                { value: '', label: 'Select user…' },
+                                ...employees.map((emp) => ({ value: String(emp.id), label: emp.name, sublabel: emp.email })),
+                            ]}
+                            searchPlaceholder="Search employee or user…"
+                        />
                         {grantForm.errors.user_id && <p role="alert" className="text-xs text-rose-600">{grantForm.errors.user_id}</p>}
                     </div>
 
@@ -852,39 +856,6 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         <input id="edit-url" type="url" required value={editForm.data.url} onChange={(e) => editForm.setData('url', e.target.value)} className="min-h-[44px] w-full border px-3.5" />
                         {editForm.errors.url && <p role="alert" className="text-xs text-rose-600">{editForm.errors.url}</p>}
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <label htmlFor="edit-platform" className="block text-sm font-semibold text-zinc-800">Platform</label>
-                            <select id="edit-platform" value={editForm.data.platform_type} onChange={(e) => editForm.setData('platform_type', e.target.value)} className="min-h-[44px] w-full border px-3">
-                                {Object.entries(platforms).map(([val, label]) => (
-                                    <option key={val} value={val}>{label}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <div className="space-y-1.5">
-                            <label htmlFor="edit-project" className="block text-sm font-semibold text-zinc-800">Project</label>
-                            <select id="edit-project" value={editForm.data.project_id} onChange={(e) => editForm.setData('project_id', e.target.value)} className="min-h-[44px] w-full border px-3">
-                                <option value="">None</option>
-                                {editProjects.map((p) => (
-                                    <option key={p.id} value={p.id}>{p.name}</option>
-                                ))}
-                            </select>
-                        </div>
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <label htmlFor="edit-env" className="block text-sm font-semibold text-zinc-800">Environment</label>
-                            <select id="edit-env" value={editForm.data.environment} onChange={(e) => editForm.setData('environment', e.target.value)} className="min-h-[44px] w-full border px-3">
-                                <option value="production">Production</option>
-                                <option value="staging">Staging</option>
-                                <option value="development">Development</option>
-                            </select>
-                        </div>
-                        <div className="space-y-1.5">
-                            <label htmlFor="edit-admin" className="block text-sm font-semibold text-zinc-800">Admin Path</label>
-                            <input id="edit-admin" type="text" value={editForm.data.admin_path} onChange={(e) => editForm.setData('admin_path', e.target.value)} className="min-h-[44px] w-full border px-3.5" />
-                        </div>
-                    </div>
                     {user?.has_global_company_scope && (
                         <div className="space-y-1.5">
                             <label htmlFor="edit-company" className="block text-sm font-semibold text-zinc-800">Company</label>
@@ -916,15 +887,86 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                 id="edit-branch"
                                 name="branch_id"
                                 value={editForm.data.branch_id}
-                                onChange={(val) => editForm.setData('branch_id', val)}
+                                onChange={(val) => {
+                                    const picked = branches.find((b) => String(b.id) === String(val));
+                                    editForm.setData((prev) => {
+                                        const currentProj = projects.find((p) => String(p.id) === String(prev.project_id));
+                                        const keepProject =
+                                            currentProj &&
+                                            (!val || !currentProj.branch_id || String(currentProj.branch_id) === String(val));
+                                        return {
+                                            ...prev,
+                                            company_id:
+                                                !prev.company_id && picked?.company_id
+                                                    ? String(picked.company_id)
+                                                    : prev.company_id,
+                                            branch_id: val,
+                                            project_id: keepProject ? prev.project_id : '',
+                                        };
+                                    });
+                                }}
                                 options={[
                                     { value: '', label: 'HQ / Unassigned Branch (or inherit from Project)' },
                                     ...editBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
                                 ]}
                                 searchPlaceholder="Search branch…"
+                                emptyText="No branches found for selected company"
                             />
                         </div>
                     )}
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                            <label htmlFor="edit-platform" className="block text-sm font-semibold text-zinc-800">Platform</label>
+                            <select id="edit-platform" value={editForm.data.platform_type} onChange={(e) => editForm.setData('platform_type', e.target.value)} className="min-h-[44px] w-full border px-3">
+                                {Object.entries(platforms).map(([val, label]) => (
+                                    <option key={val} value={val}>{label}</option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <label htmlFor="edit-project" className="block text-sm font-semibold text-zinc-800">Project</label>
+                            <SearchableSelect
+                                id="edit-project"
+                                name="project_id"
+                                value={editForm.data.project_id}
+                                onChange={(val) => {
+                                    const picked = projects.find((p) => String(p.id) === String(val));
+                                    editForm.setData((prev) => ({
+                                        ...prev,
+                                        project_id: val,
+                                        company_id:
+                                            !prev.company_id && picked?.company_id
+                                                ? String(picked.company_id)
+                                                : prev.company_id,
+                                        branch_id:
+                                            !prev.branch_id && picked?.branch_id
+                                                ? String(picked.branch_id)
+                                                : prev.branch_id,
+                                    }));
+                                }}
+                                options={[
+                                    { value: '', label: 'None' },
+                                    ...editProjects.map((p) => ({ value: String(p.id), label: p.name, sublabel: p.client_name })),
+                                ]}
+                                searchPlaceholder="Search project…"
+                                emptyText="No projects found for selected scope"
+                            />
+                        </div>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                            <label htmlFor="edit-env" className="block text-sm font-semibold text-zinc-800">Environment</label>
+                            <select id="edit-env" value={editForm.data.environment} onChange={(e) => editForm.setData('environment', e.target.value)} className="min-h-[44px] w-full border px-3">
+                                <option value="production">Production</option>
+                                <option value="staging">Staging</option>
+                                <option value="development">Development</option>
+                            </select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <label htmlFor="edit-admin" className="block text-sm font-semibold text-zinc-800">Admin Path</label>
+                            <input id="edit-admin" type="text" value={editForm.data.admin_path} onChange={(e) => editForm.setData('admin_path', e.target.value)} className="min-h-[44px] w-full border px-3.5" />
+                        </div>
+                    </div>
                     <label className="flex items-center gap-2.5 text-sm text-zinc-700">
                         <input type="checkbox" checked={editForm.data.is_active} onChange={(e) => editForm.setData('is_active', e.target.checked)} />
                         <span>Website is active and enabled for one-click login</span>
