@@ -68,6 +68,10 @@ export default function CompaniesShow({
 }) {
     const [showEdit, setShowEdit] = useState(false);
     const [showNewBranch, setShowNewBranch] = useState(false);
+    const [editingBranch, setEditingBranch] = useState(null);
+    const [rotatingBranch, setRotatingBranch] = useState(null);
+    const [deletingBranch, setDeletingBranch] = useState(null);
+    const [copiedBranchId, setCopiedBranchId] = useState(null);
     const [showSuspend, setShowSuspend] = useState(false);
     const [showRotateKey, setShowRotateKey] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
@@ -102,6 +106,50 @@ export default function CompaniesShow({
         contact_email: '',
         notes: '',
     });
+
+    const editBranchForm = useForm({
+        company_id: String(company.id),
+        name: '',
+        code: '',
+        status: 'active',
+        location: '',
+        contact_email: '',
+        notes: '',
+    });
+
+    const openEditBranch = (branch) => {
+        setEditingBranch(branch);
+        editBranchForm.setData({
+            company_id: String(company.id),
+            name: branch.name || '',
+            code: branch.code || '',
+            status: branch.status || 'active',
+            location: branch.location || '',
+            contact_email: branch.contact_email || '',
+            notes: branch.notes || '',
+        });
+        editBranchForm.clearErrors();
+    };
+
+    const handleUpdateBranch = (e) => {
+        e.preventDefault();
+        if (!editingBranch) return;
+        editBranchForm.put(`/branches/${editingBranch.id}`, {
+            preserveScroll: true,
+            onSuccess: () => setEditingBranch(null),
+        });
+    };
+
+    const copyBranchKey = async (branch) => {
+        if (!branch?.api_key) return;
+        try {
+            await navigator.clipboard.writeText(branch.api_key);
+            setCopiedBranchId(branch.id);
+            setTimeout(() => setCopiedBranchId(null), 2000);
+        } catch {
+            // Clipboard unavailable
+        }
+    };
 
     const filteredBranches = useMemo(() => {
         const q = branchQuery.trim().toLowerCase();
@@ -224,19 +272,19 @@ export default function CompaniesShow({
                                     <span>Add Branch</span>
                                 </button>
                             )}
-                            <Link
-                                href={`/branches?company_id=${company.id}`}
-                                className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
-                            >
-                                <span>Open Branches</span>
-                                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                            </Link>
                         </div>
                     </div>
 
                     <ResponsiveTable
                         caption={`Branches inside ${company.name}`}
-                        headers={['Branch', 'Status', 'Users', 'Projects', 'Websites', 'Created', 'Actions']}
+                        headers={[
+                            'Branch',
+                            'Status',
+                            'Resources',
+                            ...(canManageBranches ? ['Branch WP API Key'] : []),
+                            'Created',
+                            'Actions',
+                        ]}
                         isEmpty={branchesPage.pagedItems.length === 0}
                         emptyText={branches.length === 0 ? 'No branches created for this company yet.' : 'No branches match your search.'}
                     >
@@ -256,25 +304,75 @@ export default function CompaniesShow({
                                 <td data-label="Status" className="px-4 py-3">
                                     <StatusBadge status={b.status} />
                                 </td>
-                                <td data-label="Users" className="px-4 py-3 text-xs font-semibold text-zinc-700 tabular-nums">
-                                    {b.users_count}
+                                <td data-label="Resources" className="px-4 py-3 text-xs text-zinc-700">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-0.5 font-medium">
+                                            <Users className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                                            {b.users_count}
+                                        </span>
+                                        <span className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-0.5 font-medium">
+                                            <FolderKanban className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                                            {b.projects_count}
+                                        </span>
+                                        <span className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-0.5 font-medium">
+                                            <Globe className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                                            {b.websites_count}
+                                        </span>
+                                    </div>
                                 </td>
-                                <td data-label="Projects" className="px-4 py-3 text-xs font-semibold text-zinc-700 tabular-nums">
-                                    {b.projects_count}
-                                </td>
-                                <td data-label="Websites" className="px-4 py-3 text-xs font-semibold text-zinc-700 tabular-nums">
-                                    {b.websites_count}
-                                </td>
+                                {canManageBranches && (
+                                    <td data-label="Branch WP API Key" className="px-4 py-3">
+                                        {b.api_key ? (
+                                            <div className="flex items-center gap-1.5">
+                                                <code className="max-w-[130px] truncate rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 font-mono text-[11px] text-zinc-700">
+                                                    {b.api_key}
+                                                </code>
+                                                <ActionIconButton
+                                                    icon={copiedBranchId === b.id ? Check : Copy}
+                                                    label={copiedBranchId === b.id ? 'Copied Branch API Key' : 'Copy Branch WP API Key'}
+                                                    onClick={() => copyBranchKey(b)}
+                                                    variant={copiedBranchId === b.id ? 'success' : 'neutral'}
+                                                />
+                                                <ActionIconButton
+                                                    icon={RefreshCw}
+                                                    label={`Rotate API Key for ${b.name}`}
+                                                    onClick={() => setRotatingBranch(b)}
+                                                    variant="warning"
+                                                />
+                                            </div>
+                                        ) : (
+                                            <span className="text-xs text-zinc-400">—</span>
+                                        )}
+                                    </td>
+                                )}
                                 <td data-label="Created" className="px-4 py-3 text-xs whitespace-nowrap text-zinc-500">
                                     {formatDateTime(b.created_at)}
                                 </td>
-                                <td data-label="Actions" className="px-4 py-3 text-right">
-                                    <ActionIconButton
-                                        icon={Eye}
-                                        label={`View ${b.name} Details`}
-                                        href={`/branches/${b.id}`}
-                                        variant="neutral"
-                                    />
+                                <td data-label="Actions" className="px-4 py-3 text-right whitespace-nowrap">
+                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                        <ActionIconButton
+                                            icon={Eye}
+                                            label={`View ${b.name} Details`}
+                                            href={`/branches/${b.id}`}
+                                            variant="neutral"
+                                        />
+                                        {canManageBranches && (
+                                            <>
+                                                <ActionIconButton
+                                                    icon={Edit3}
+                                                    label={`Edit ${b.name}`}
+                                                    onClick={() => openEditBranch(b)}
+                                                    variant="neutral"
+                                                />
+                                                <ActionIconButton
+                                                    icon={Trash2}
+                                                    label={`Delete ${b.name}`}
+                                                    onClick={() => setDeletingBranch(b)}
+                                                    variant="danger"
+                                                />
+                                            </>
+                                        )}
+                                    </div>
                                 </td>
                             </tr>
                         ))}
@@ -314,10 +412,10 @@ export default function CompaniesShow({
                             />
                         </div>
                         <Link
-                            href={`/employees?company_id=${company.id}`}
+                            href={`/users?company_id=${company.id}`}
                             className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
-                            <span>Manage in Directory</span>
+                            <span>Manage in Users</span>
                             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                         </Link>
                     </div>
@@ -1244,6 +1342,171 @@ export default function CompaniesShow({
                             className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
                         >
                             Delete Company
+                        </button>
+                    </div>
+                </div>
+            </ModalDialog>
+
+            {/* Edit Branch Modal (inline inside Company Details) */}
+            <ModalDialog
+                open={Boolean(editingBranch)}
+                onClose={() => setEditingBranch(null)}
+                title={`Edit Branch — ${editingBranch?.name || ''}`}
+                description={`Update branch metadata or status under ${company.name}.`}
+            >
+                <form onSubmit={handleUpdateBranch} className="space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1">
+                            <label htmlFor="ceb-name" className="block text-xs font-semibold text-zinc-700">Branch Name *</label>
+                            <input
+                                id="ceb-name"
+                                type="text"
+                                required
+                                value={editBranchForm.data.name}
+                                onChange={(e) => editBranchForm.setData('name', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                            />
+                            {editBranchForm.errors.name && <p className="text-xs text-rose-600">{editBranchForm.errors.name}</p>}
+                        </div>
+                        <div className="space-y-1">
+                            <label htmlFor="ceb-code" className="block text-xs font-semibold text-zinc-700">Branch Code *</label>
+                            <input
+                                id="ceb-code"
+                                type="text"
+                                required
+                                value={editBranchForm.data.code}
+                                onChange={(e) => editBranchForm.setData('code', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase"
+                            />
+                            {editBranchForm.errors.code && <p className="text-xs text-rose-600">{editBranchForm.errors.code}</p>}
+                        </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1">
+                            <label htmlFor="ceb-loc" className="block text-xs font-semibold text-zinc-700">Location / City</label>
+                            <input
+                                id="ceb-loc"
+                                type="text"
+                                value={editBranchForm.data.location}
+                                onChange={(e) => editBranchForm.setData('location', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <label htmlFor="ceb-email" className="block text-xs font-semibold text-zinc-700">Contact Email</label>
+                            <input
+                                id="ceb-email"
+                                type="email"
+                                value={editBranchForm.data.contact_email}
+                                onChange={(e) => editBranchForm.setData('contact_email', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                            />
+                        </div>
+                    </div>
+
+                    <div className="space-y-1">
+                        <label htmlFor="ceb-status" className="block text-xs font-semibold text-zinc-700">Status</label>
+                        <select
+                            id="ceb-status"
+                            value={editBranchForm.data.status}
+                            onChange={(e) => editBranchForm.setData('status', e.target.value)}
+                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                        >
+                            <option value="active">Active</option>
+                            <option value="inactive">Inactive</option>
+                        </select>
+                    </div>
+
+                    <div className="space-y-1">
+                        <label htmlFor="ceb-notes" className="block text-xs font-semibold text-zinc-700">Notes</label>
+                        <textarea
+                            id="ceb-notes"
+                            rows={2}
+                            value={editBranchForm.data.notes}
+                            onChange={(e) => editBranchForm.setData('notes', e.target.value)}
+                            className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+                        />
+                    </div>
+
+                    <div className="flex justify-end gap-2 border-t border-zinc-100 pt-4">
+                        <button type="button" onClick={() => setEditingBranch(null)} className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700">
+                            Cancel
+                        </button>
+                        <button type="submit" disabled={editBranchForm.processing} className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60">
+                            {editBranchForm.processing ? 'Saving…' : 'Save Changes'}
+                        </button>
+                    </div>
+                </form>
+            </ModalDialog>
+
+            {/* Rotate Branch API Key Modal */}
+            <ModalDialog
+                open={Boolean(rotatingBranch)}
+                onClose={() => setRotatingBranch(null)}
+                title="Rotate Branch WordPress API Key?"
+                description="Existing connected websites stay online. Only new auto-connections require the newly generated branch key."
+                maxWidth="max-w-md"
+            >
+                <div className="space-y-4">
+                    <p className="text-sm text-zinc-600">
+                        Rotate the WordPress Auto-Connect API key for{' '}
+                        <strong className="font-semibold text-zinc-950">{rotatingBranch?.name}</strong>?
+                    </p>
+                    <div className="flex justify-end gap-2">
+                        <button type="button" autoFocus onClick={() => setRotatingBranch(null)} className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700">
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() =>
+                                router.post(
+                                    `/branches/${rotatingBranch.id}/rotate-key`,
+                                    {},
+                                    { preserveScroll: true, onSuccess: () => setRotatingBranch(null) }
+                                )
+                            }
+                            className="min-h-[38px] rounded-xl bg-amber-600 px-4 text-xs font-semibold text-white hover:bg-amber-700"
+                        >
+                            Rotate Key
+                        </button>
+                    </div>
+                </div>
+            </ModalDialog>
+
+            {/* Delete Branch Modal */}
+            <ModalDialog
+                open={Boolean(deletingBranch)}
+                onClose={() => setDeletingBranch(null)}
+                title={`Delete Branch — ${deletingBranch?.name || ''}?`}
+                description="Branches can only be deleted once all users, projects, and websites have been reassigned."
+                maxWidth="max-w-md"
+            >
+                <div className="space-y-4">
+                    {(deletingBranch?.users_count > 0 ||
+                        deletingBranch?.projects_count > 0 ||
+                        deletingBranch?.websites_count > 0) && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                            This branch currently holds <strong>{deletingBranch.users_count} user(s)</strong>,{' '}
+                            <strong>{deletingBranch.projects_count} project(s)</strong>, and{' '}
+                            <strong>{deletingBranch.websites_count} website(s)</strong>. Reassign them first.
+                        </div>
+                    )}
+                    <div className="flex justify-end gap-2">
+                        <button type="button" autoFocus onClick={() => setDeletingBranch(null)} className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700">
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() =>
+                                router.delete(`/branches/${deletingBranch.id}`, {
+                                    preserveScroll: true,
+                                    onSuccess: () => setDeletingBranch(null),
+                                })
+                            }
+                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
+                        >
+                            Delete Branch
                         </button>
                     </div>
                 </div>

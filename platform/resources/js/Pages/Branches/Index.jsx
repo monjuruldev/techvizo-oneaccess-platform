@@ -345,7 +345,7 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                         <td data-label="Resources" className="px-4 py-3.5 align-top">
                             <div className="flex flex-wrap items-center gap-1.5">
                                 <Link
-                                    href={`/employees?branch_id=${branch.id}`}
+                                    href={`/users?branch_id=${branch.id}`}
                                     className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50"
                                 >
                                     <Users className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />

@@ -149,10 +149,10 @@ export default function BranchesShow({
                             />
                         </div>
                         <Link
-                            href={`/employees?branch_id=${branch.id}`}
+                            href={`/users?branch_id=${branch.id}`}
                             className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
-                            <span>Open in Directory</span>
+                            <span>Open in Users</span>
                             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                         </Link>
                     </div>
@@ -495,11 +495,23 @@ export default function BranchesShow({
             actions={
                 <div className="flex flex-wrap items-center gap-2">
                     <Link
-                        href="/branches"
+                        href={
+                            user?.can_view_companies
+                                ? branch.company
+                                    ? `/companies/${branch.company.id}`
+                                    : '/companies'
+                                : '/branches'
+                        }
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                     >
                         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Back</span>
+                        <span>
+                            {user?.can_view_companies
+                                ? branch.company
+                                    ? `Back to ${branch.company.name}`
+                                    : 'Back to Companies'
+                                : 'Back'}
+                        </span>
                     </Link>
 
                     {canManageBranches && (

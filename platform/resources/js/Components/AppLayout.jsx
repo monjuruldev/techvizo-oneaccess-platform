@@ -21,6 +21,7 @@ import {
     ShieldCheck,
     SlidersHorizontal,
     User as UserIcon,
+    UserCog,
     Users,
     X,
 } from 'lucide-react';
@@ -68,8 +69,14 @@ export default function AppLayout({ title, subtitle, actions, children }) {
             heading: 'Management',
             items: [
                 { label: 'Companies', href: '/companies', icon: Briefcase, show: user?.can_view_companies },
-                { label: 'Branches', href: '/branches', icon: Building2, show: user?.can_view_branches },
-                { label: 'Employees & Users', href: '/employees', icon: Users, show: user?.can_manage_employees },
+                {
+                    label: 'Branches',
+                    href: '/branches',
+                    icon: Building2,
+                    show: Boolean(user?.can_view_branches && !user?.can_view_companies),
+                },
+                { label: 'Employees', href: '/employees', icon: Users, show: user?.can_manage_employees },
+                { label: 'Users', href: '/users', icon: UserCog, show: user?.can_manage_employees },
                 { label: 'Projects', href: '/projects', icon: FolderKanban, show: user?.can_manage_projects },
                 { label: 'Website Permissions', href: '/permissions', icon: KeyRound, show: user?.can_manage_permissions },
                 {
@@ -122,7 +129,12 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                             const active =
                                 currentUrl === item.href ||
                                 currentUrl.startsWith(`${item.href}/`) ||
-                                currentUrl.startsWith(`${item.href}?`);
+                                currentUrl.startsWith(`${item.href}?`) ||
+                                (item.href === '/companies' &&
+                                    Boolean(user?.can_view_companies) &&
+                                    (currentUrl === '/branches' ||
+                                        currentUrl.startsWith('/branches/') ||
+                                        currentUrl.startsWith('/branches?')));
                             return (
                                 <li key={item.href}>
                                     <Link

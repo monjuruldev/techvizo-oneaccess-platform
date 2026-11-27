@@ -73,12 +73,23 @@ class EmployeeController extends Controller
 
     public function index(Request $request): Response
     {
+        return $this->renderDirectory($request, 'employees');
+    }
+
+    public function usersIndex(Request $request): Response
+    {
+        return $this->renderDirectory($request, 'users');
+    }
+
+    private function renderDirectory(Request $request, string $mode): Response
+    {
         /** @var User $actor */
         $actor = $request->user();
         abort_unless($actor->hasPermission('employees.view') || $actor->hasPermission('employees.manage'), 403);
 
+        $isEmployeesOnly = $mode === 'employees';
         $search = trim((string) $request->query('search', ''));
-        $role = (string) $request->query('role', '');
+        $role = $isEmployeesOnly ? '' : (string) $request->query('role', '');
         $status = (string) $request->query('status', '');
         $companyId = $actor->hasGlobalCompanyScope() ? (string) $request->query('company_id', '') : '';
         $branchId = $actor->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
@@ -86,6 +97,10 @@ class EmployeeController extends Controller
         $query = $actor->scopeBranchQuery(User::query(), 'users.branch_id')
             ->with(['company:id,name,code', 'branch:id,name,code'])
             ->withCount(['activeWebsitePermissions as websites_count', 'projects as projects_count']);
+
+        if ($isEmployeesOnly) {
+            $query->whereIn('users.role', [User::ROLE_EMPLOYEE, User::ROLE_DEVELOPER]);
+        }
 
         if ($companyId === 'hq') {
             $query->whereNull('users.company_id');
@@ -154,6 +169,11 @@ class EmployeeController extends Controller
             ]);
 
         $assignableRoles = Role::assignableMapFor($actor);
+        if ($isEmployeesOnly) {
+            $assignableRoles = array_key_exists(User::ROLE_EMPLOYEE, $assignableRoles)
+                ? [User::ROLE_EMPLOYEE => $assignableRoles[User::ROLE_EMPLOYEE]]
+                : [User::ROLE_EMPLOYEE => 'Employee'];
+        }
         $roleScopesBySlug = Role::allCached()->mapWithKeys(fn (Role $r) => [$r->slug => $r->scope])->all();
 
         $companies = $actor->hasGlobalCompanyScope()
@@ -172,6 +192,8 @@ class EmployeeController extends Controller
             ->values();
 
         return Inertia::render('Employees/Index', [
+            'directoryMode' => $mode,
+            'basePath' => $isEmployeesOnly ? '/employees' : '/users',
             'employees' => $employees,
             'roles' => $assignableRoles,
             'allRoles' => Role::allLabelsMap(),
@@ -629,6 +651,7 @@ class EmployeeController extends Controller
 
         $deletedEmail = $employee->email;
         $deletedName = $employee->name;
+        $deletedRoleSlug = $employee->role;
         $deletedRole = $employee->roleLabel();
         $deletedBranchId = $employee->branch_id;
 
@@ -647,7 +670,11 @@ class EmployeeController extends Controller
             ],
         ], 'critical', 'success', $request);
 
-        return redirect()->route('employees.index')
+        $isEmployeeRole = in_array($deletedRoleSlug, [User::ROLE_EMPLOYEE, User::ROLE_DEVELOPER], true);
+        $referer = (string) $request->headers->get('referer', '');
+        $targetRoute = (! $isEmployeeRole || str_contains($referer, '/users')) ? 'users.index' : 'employees.index';
+
+        return redirect()->route($targetRoute)
             ->with('warning', "User '{$deletedName}' ({$deletedEmail}) has been permanently deleted and revoked from all connected WordPress sites.");
     }
 

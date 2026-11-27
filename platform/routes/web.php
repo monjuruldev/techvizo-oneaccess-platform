@@ -97,9 +97,10 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         ->middleware('throttle:sso-launch')
         ->name('websites.one-click-login');
 
-    // 3. Employee Management (Scoped by Branch & Role Hierarchy)
+    // 3. Employees (employee-only) & Users (all roles) Management (Scoped by Company, Branch & Role Hierarchy)
     Route::middleware('permission:employees.view,employees.manage')->group(function (): void {
         Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
+        Route::get('/users', [EmployeeController::class, 'usersIndex'])->name('users.index');
         Route::get('/employees/{employee}', [EmployeeController::class, 'show'])->name('employees.show');
     });
     Route::middleware('permission:employees.manage')->group(function (): void {

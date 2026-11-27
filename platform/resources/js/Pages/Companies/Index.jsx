@@ -350,7 +350,7 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                         <td data-label="Resources & Limits" className="px-4 py-3.5 align-top">
                             <div className="flex flex-wrap items-center gap-1.5">
                                 <Link
-                                    href={`/branches?company_id=${company.id}`}
+                                    href={`/companies/${company.id}`}
                                     title="Branches"
                                     className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50"
                                 >
@@ -361,8 +361,8 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                                     </span>
                                 </Link>
                                 <Link
-                                    href={`/employees?company_id=${company.id}`}
-                                    title="Employees & Users"
+                                    href={`/users?company_id=${company.id}`}
+                                    title="Users"
                                     className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50"
                                 >
                                     <Users className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />

@@ -14,6 +14,8 @@ import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function EmployeesIndex({
+    directoryMode = 'employees',
+    basePath = '/employees',
     employees,
     roles = {},
     allRoles = {},
@@ -27,15 +29,18 @@ export default function EmployeesIndex({
 }) {
     const { auth } = usePage().props;
     const user = auth?.user;
+    const isUsersMode = directoryMode === 'users';
     const [showCreate, setShowCreate] = useState(false);
     const [suspendTarget, setSuspendTarget] = useState(null);
     const [deleteTarget, setDeleteTarget] = useState(null);
     const isBlocked = Boolean(userManagementPolicy?.blocked);
-    const defaultRole = roles.employee ? 'employee' : Object.keys(roles)[0] || 'employee';
+    const defaultRole = isUsersMode
+        ? (roles.employee ? 'employee' : Object.keys(roles)[0] || 'employee')
+        : 'employee';
 
-    const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/employees', {
+    const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter(basePath, {
         search: filters.search || '',
-        role: filters.role || '',
+        role: isUsersMode ? (filters.role || '') : '',
         status: filters.status || '',
         company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
@@ -54,7 +59,7 @@ export default function EmployeesIndex({
         password_confirmation: '',
     });
 
-    const selectedRoleScope = roleScopesBySlug[form.data.role] || 'branch';
+    const selectedRoleScope = isUsersMode ? (roleScopesBySlug[form.data.role] || 'branch') : 'branch';
     const showCompanySelect = Boolean(user?.has_global_company_scope) && selectedRoleScope !== 'server';
     const showBranchSelect = Boolean(user?.has_global_branch_scope) && selectedRoleScope === 'branch';
 
@@ -101,8 +106,12 @@ export default function EmployeesIndex({
 
     return (
         <AppLayout
-            title="Employees & Users"
-            subtitle="Create employee & user accounts, enforce branch & role-based access, suspend accounts, or permanently remove users."
+            title={isUsersMode ? 'Users' : 'Employees'}
+            subtitle={
+                isUsersMode
+                    ? 'Directory of all platform users across every role — Server Admins, Master Admins, Branch Admins, Team Leads, and Employees.'
+                    : 'Manage employee accounts, enforce company & branch access, suspend accounts, or permanently remove employees.'
+            }
             actions={
                 canManageEmployees ? (
                     !isBlocked ? (
@@ -112,7 +121,7 @@ export default function EmployeesIndex({
                             className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white hover:bg-zinc-800"
                         >
                             <UserPlus className="h-4 w-4" aria-hidden="true" />
-                            <span>Add Employee &amp; User</span>
+                            <span>{isUsersMode ? 'Add User' : 'Add Employee'}</span>
                         </button>
                     ) : (
                         <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900">
@@ -123,7 +132,7 @@ export default function EmployeesIndex({
                 ) : null
             }
         >
-            <Head title="Employees & Users" />
+            <Head title={isUsersMode ? 'Users' : 'Employees'} />
 
             {isBlocked && (
                 <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-5 py-3 text-xs text-amber-950">
@@ -146,7 +155,7 @@ export default function EmployeesIndex({
                 <form
                     onSubmit={handleFilter}
                     method="GET"
-                    action="/employees"
+                    action={basePath}
                     className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
                 >
                     <div className="min-w-[220px] flex-1 space-y-1">
@@ -168,7 +177,7 @@ export default function EmployeesIndex({
                                 spellCheck={false}
                                 value={f.search}
                                 onChange={(e) => updateDebounced({ search: e.target.value })}
-                                placeholder="Live search employees & users…"
+                                placeholder={isUsersMode ? 'Live search all users…' : 'Live search employees…'}
                                 className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
                             />
                         </div>
@@ -202,20 +211,22 @@ export default function EmployeesIndex({
                         </div>
                     )}
 
-                    <div className="w-48 space-y-1">
-                        <label htmlFor="emp-role" className="block text-xs font-semibold text-slate-600">Role</label>
-                        <SearchableSelect
-                            id="emp-role"
-                            name="role"
-                            value={f.role}
-                            onChange={(val) => updateInstant({ role: val })}
-                            options={[
-                                { value: '', label: 'All Roles' },
-                                ...Object.entries(allRoles).map(([val, label]) => ({ value: val, label })),
-                            ]}
-                            searchPlaceholder="Search role…"
-                        />
-                    </div>
+                    {isUsersMode && (
+                        <div className="w-48 space-y-1">
+                            <label htmlFor="emp-role" className="block text-xs font-semibold text-slate-600">Role</label>
+                            <SearchableSelect
+                                id="emp-role"
+                                name="role"
+                                value={f.role}
+                                onChange={(val) => updateInstant({ role: val })}
+                                options={[
+                                    { value: '', label: 'All Roles' },
+                                    ...Object.entries(allRoles).map(([val, label]) => ({ value: val, label })),
+                                ]}
+                                searchPlaceholder="Search role…"
+                            />
+                        </div>
+                    )}
 
                     <div className="w-44 space-y-1">
                         <label htmlFor="emp-status" className="block text-xs font-semibold text-slate-600">Account Status</label>
@@ -246,10 +257,10 @@ export default function EmployeesIndex({
             </search>
 
             <ResponsiveTable
-                caption="OneAccess employees and users directory"
+                caption={isUsersMode ? 'All OneAccess users directory' : 'OneAccess employees directory'}
                 headers={[
-                    'Employee / User',
-                    'Role',
+                    isUsersMode ? 'User' : 'Employee',
+                    ...(isUsersMode ? ['Role'] : []),
                     ...(user?.has_global_company_scope ? ['Company'] : []),
                     ...(user?.has_global_branch_scope ? ['Branch'] : []),
                     'Status',
@@ -259,7 +270,7 @@ export default function EmployeesIndex({
                     'Actions',
                 ]}
                 isEmpty={employees.data.length === 0}
-                emptyText="No employees or users match your filter."
+                emptyText={isUsersMode ? 'No users match your filter.' : 'No employees match your filter.'}
             >
                 {employees.data.map((emp) => (
                     <tr key={emp.id} className="hover:bg-slate-50/80">
@@ -274,17 +285,31 @@ export default function EmployeesIndex({
                                 </div>
                             )}
                         </th>
-                        <td data-label="Role" className="px-4 py-3.5 text-xs font-semibold text-slate-700">
-                            {emp.role_label}
-                        </td>
+                        {isUsersMode && (
+                            <td data-label="Role" className="px-4 py-3.5 text-xs font-semibold text-slate-700">
+                                {emp.role_label}
+                            </td>
+                        )}
                         {user?.has_global_company_scope && (
                             <td data-label="Company" className="px-4 py-3.5">
-                                <CompanyBadge company={emp.company} fallback="Server / Global" />
+                                {emp.company ? (
+                                    <Link href={`/companies/${emp.company.id}`} className="hover:opacity-80">
+                                        <CompanyBadge company={emp.company} />
+                                    </Link>
+                                ) : (
+                                    <CompanyBadge company={null} fallback="Server / Global" />
+                                )}
                             </td>
                         )}
                         {user?.has_global_branch_scope && (
                             <td data-label="Branch" className="px-4 py-3.5">
-                                <BranchBadge branch={emp.branch} fallback={emp.branch_id ? 'Branch' : 'Global / HQ'} />
+                                {emp.branch ? (
+                                    <Link href={`/branches/${emp.branch.id}`} className="hover:opacity-80">
+                                        <BranchBadge branch={emp.branch} />
+                                    </Link>
+                                ) : (
+                                    <BranchBadge branch={null} fallback="Global / HQ" />
+                                )}
                             </td>
                         )}
                         <td data-label="Status" className="px-4 py-3.5">
@@ -355,8 +380,12 @@ export default function EmployeesIndex({
             <ModalDialog
                 open={showCreate}
                 onClose={() => setShowCreate(false)}
-                title="Add Employee & User Account"
-                description="Provision a central OneAccess account. Assign a role and branch below."
+                title={isUsersMode ? 'Add User Account' : 'Add Employee Account'}
+                description={
+                    isUsersMode
+                        ? 'Provision a OneAccess user account and assign their role, company, and branch.'
+                        : 'Provision a branch employee account in OneAccess.'
+                }
             >
                 <form onSubmit={handleCreate} method="POST" action="/employees" className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -372,27 +401,29 @@ export default function EmployeesIndex({
                         </div>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <label htmlFor="c-role" className="block text-sm font-semibold text-slate-800">Platform Role *</label>
-                            <SearchableSelect
-                                id="c-role"
-                                name="role"
-                                value={form.data.role}
-                                onChange={(nextRole) => {
-                                    const nextScope = roleScopesBySlug[nextRole] || 'branch';
-                                    form.setData((prev) => ({
-                                        ...prev,
-                                        role: nextRole,
-                                        company_id: nextScope === 'server' ? '' : prev.company_id,
-                                        branch_id: nextScope === 'branch' ? prev.branch_id : '',
-                                    }));
-                                }}
-                                options={Object.entries(roles).map(([val, label]) => ({ value: val, label }))}
-                                searchPlaceholder="Search role…"
-                            />
-                            {form.errors.role && <p role="alert" className="text-xs text-rose-600">{form.errors.role}</p>}
-                        </div>
+                    <div className={`grid gap-4 ${isUsersMode ? 'sm:grid-cols-2' : ''}`}>
+                        {isUsersMode && (
+                            <div className="space-y-1.5">
+                                <label htmlFor="c-role" className="block text-sm font-semibold text-slate-800">Platform Role *</label>
+                                <SearchableSelect
+                                    id="c-role"
+                                    name="role"
+                                    value={form.data.role}
+                                    onChange={(nextRole) => {
+                                        const nextScope = roleScopesBySlug[nextRole] || 'branch';
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            role: nextRole,
+                                            company_id: nextScope === 'server' ? '' : prev.company_id,
+                                            branch_id: nextScope === 'branch' ? prev.branch_id : '',
+                                        }));
+                                    }}
+                                    options={Object.entries(roles).map(([val, label]) => ({ value: val, label }))}
+                                    searchPlaceholder="Search role…"
+                                />
+                                {form.errors.role && <p role="alert" className="text-xs text-rose-600">{form.errors.role}</p>}
+                            </div>
+                        )}
                         <div className="space-y-1.5">
                             <label htmlFor="c-title" className="block text-sm font-semibold text-slate-800">Job Title</label>
                             <input id="c-title" name="job_title" type="text" value={form.data.job_title} onChange={(e) => form.setData('job_title', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5" />
@@ -439,8 +470,11 @@ export default function EmployeesIndex({
                                     Assigned Branch {form.data.role === 'branch_admin' && <span className="text-rose-600">*</span>}
                                 </label>
                                 {modalBranches.length === 0 && (
-                                    <Link href="/branches" className="text-xs font-semibold text-sky-700 hover:underline">
-                                        + Create a branch first
+                                    <Link
+                                        href={user?.can_view_companies ? '/companies' : '/branches'}
+                                        className="text-xs font-semibold text-sky-700 hover:underline"
+                                    >
+                                        {user?.can_view_companies ? '+ Manage under Companies' : '+ Create a branch first'}
                                     </Link>
                                 )}
                             </div>
@@ -504,7 +538,7 @@ export default function EmployeesIndex({
                     <div className="flex justify-end gap-3 border-t border-slate-200 pt-4">
                         <button type="button" onClick={() => setShowCreate(false)} className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700">Cancel</button>
                         <button type="submit" disabled={form.processing} className="min-h-[42px] rounded-xl bg-zinc-950 px-5 text-sm font-semibold text-white hover:bg-zinc-800">
-                            {form.processing ? 'Creating…' : 'Create User'}
+                            {form.processing ? 'Creating…' : isUsersMode ? 'Create User' : 'Create Employee'}
                         </button>
                     </div>
                 </form>

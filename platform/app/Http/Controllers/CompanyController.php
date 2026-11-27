@@ -93,6 +93,7 @@ class CompanyController extends Controller
         $company->load(['creator:id,name,email']);
 
         $canManage = $actor->hasPermission('companies.manage');
+        $canManageBranches = $actor->hasPermission('branches.manage');
 
         $branches = $company->branches()
             ->withCount(['users', 'projects', 'websites'])
@@ -105,6 +106,8 @@ class CompanyController extends Controller
                 'status' => $b->status,
                 'location' => $b->location,
                 'contact_email' => $b->contact_email,
+                'notes' => $b->notes,
+                'api_key' => $canManageBranches ? $b->encodedApiKey() : null,
                 'users_count' => $b->users_count,
                 'projects_count' => $b->projects_count,
                 'websites_count' => $b->websites_count,

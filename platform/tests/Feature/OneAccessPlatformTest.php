@@ -1769,6 +1769,12 @@ class OneAccessPlatformTest extends TestCase
             ->where('projects.data.0.id', $projectA->id)
         );
         $sessionA->get('/employees')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->where('directoryMode', 'employees')
+            ->has('employees.data', 1) // employeeA only
+            ->where('employees.data.0.id', $employeeA->id)
+        );
+        $sessionA->get('/users')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->where('directoryMode', 'users')
             ->has('employees.data', 3) // branchAdminA, teamLeadA, employeeA
         );
         $sessionA->get('/activity-logs')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2649,11 +2655,91 @@ class OneAccessPlatformTest extends TestCase
         $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
             ->get("/branches/{$branchB1->id}")->assertForbidden();
 
-        // 4. Deleting an empty branch from its Show page redirects cleanly to /branches
+        // 4. Deleting an empty branch under Company B as Server Admin redirects cleanly to Company B Details
         $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
             ->from("/branches/{$branchB1->id}")
             ->delete("/branches/{$branchB1->id}")
-            ->assertRedirect(route('branches.index'))
+            ->assertRedirect(route('companies.show', $companyB->id))
             ->assertSessionHas('success');
+    }
+
+    public function test_employees_directory_shows_only_employees_while_users_directory_shows_all_roles(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $serverAdmin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
+        $company = Company::query()->create([
+            'name' => 'Orbit Tech',
+            'code' => 'ORBIT',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $branch = Branch::query()->create([
+            'company_id' => $company->id,
+            'name' => 'Orbit Core',
+            'code' => 'ORB-1',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+
+        $master = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $company->id]);
+        $branchAdmin = $this->createUser(User::ROLE_BRANCH_ADMIN, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+        $teamLead = $this->createUser(User::ROLE_TEAM_LEAD, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+        $emp1 = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+        $legacyDev = $this->createUser(User::ROLE_DEVELOPER, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+
+        // 1. /employees shows ONLY employees (employee + legacy developer alias)
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/employees')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Employees/Index')
+                ->where('directoryMode', 'employees')
+                ->where('basePath', '/employees')
+                ->has('employees.data', 2)
+                ->where('employees.data', function ($rows) use ($emp1, $legacyDev): bool {
+                    $ids = collect($rows)->pluck('id')->sort()->values()->all();
+
+                    return $ids === collect([$emp1->id, $legacyDev->id])->sort()->values()->all();
+                })
+            );
+
+        // 2. /users shows ALL 7 users across every role and supports filtering by role
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/users')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Employees/Index')
+                ->where('directoryMode', 'users')
+                ->where('basePath', '/users')
+                ->has('employees.data', 7)
+            );
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/users?role='.User::ROLE_MASTER_ADMIN)
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('employees.data', 1)
+                ->where('employees.data.0.id', $master->id)
+            );
+
+        // 3. Company Master Admin sees only their company's 5 users on /users and 2 employees on /employees
+        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/users')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('employees.data', 5)
+            );
+
+        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/employees')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('employees.data', 2)
+            );
+
+        // Silence unused warnings
+        $this->assertNotNull($serverAdmin);
+        $this->assertNotNull($branchAdmin);
+        $this->assertNotNull($teamLead);
     }
 }

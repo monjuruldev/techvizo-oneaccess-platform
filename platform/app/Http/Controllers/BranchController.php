@@ -370,6 +370,10 @@ class BranchController extends Controller
             'company_id' => $companyId,
         ], 'warning', 'success', $request);
 
+        if ($actor->hasGlobalCompanyScope() && $companyId !== null) {
+            return redirect()->route('companies.show', $companyId)->with('success', "Branch '{$name}' deleted.");
+        }
+
         return redirect()->route('branches.index')->with('success', "Branch '{$name}' deleted.");
     }
 }

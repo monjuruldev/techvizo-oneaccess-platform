@@ -136,7 +136,7 @@ export default function EmployeesShow({
             actions={
                 <div className="flex flex-wrap items-center gap-2">
                     <Link
-                        href="/employees"
+                        href={employee.role === 'employee' || employee.role === 'developer' ? '/employees' : '/users'}
                         className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                     >
                         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
