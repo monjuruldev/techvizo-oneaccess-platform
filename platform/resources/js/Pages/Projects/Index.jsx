@@ -6,15 +6,17 @@ import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
+import TierBadge from '@/Components/TierBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function ProjectsIndex({ projects, filters }) {
+export default function ProjectsIndex({ projects, projectTiers = {}, filters }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/projects', {
         search: filters.search || '',
         status: filters.status || '',
+        tier_priority: filters.tier_priority || '',
     });
 
     const form = useForm({
@@ -23,6 +25,7 @@ export default function ProjectsIndex({ projects, filters }) {
         client_name: '',
         description: '',
         status: 'active',
+        tier_priority: 'tier_3',
     });
 
     const handleFilter = (e) => {
@@ -80,6 +83,15 @@ export default function ProjectsIndex({ projects, filters }) {
                             />
                         </div>
                     </div>
+                    <div className="w-44 space-y-1">
+                        <label htmlFor="pr-tier" className="block text-xs font-semibold text-slate-600">Tier Priority</label>
+                        <select id="pr-tier" name="tier_priority" value={f.tier_priority} onChange={(e) => updateInstant({ tier_priority: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                            <option value="">All Tiers</option>
+                            {Object.entries(projectTiers).map(([val, label]) => (
+                                <option key={val} value={val}>{label}</option>
+                            ))}
+                        </select>
+                    </div>
                     <div className="w-40 space-y-1">
                         <label htmlFor="pr-status" className="block text-xs font-semibold text-slate-600">Status</label>
                         <select id="pr-status" name="status" value={f.status} onChange={(e) => updateInstant({ status: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
@@ -89,10 +101,10 @@ export default function ProjectsIndex({ projects, filters }) {
                             <option value="archived">Archived</option>
                         </select>
                     </div>
-                    {(f.search || f.status) && (
+                    {(f.search || f.status || f.tier_priority) && (
                         <button
                             type="button"
-                            onClick={() => reset({ search: '', status: '' })}
+                            onClick={() => reset({ search: '', status: '', tier_priority: '' })}
                             className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
@@ -103,9 +115,9 @@ export default function ProjectsIndex({ projects, filters }) {
 
             <ResponsiveTable
                 caption="Client projects"
-                headers={['Project', 'Client', 'Code', 'Status', 'Websites', 'Team', 'Created', 'Actions']}
+                headers={['Project', 'Client', 'Code', 'Tier Priority', 'Status', 'Websites', 'Team', 'Created', 'Actions']}
                 isEmpty={projects.data.length === 0}
-                emptyText="No client projects created yet."
+                emptyText="No client projects match the current filter."
             >
                 {projects.data.map((project) => (
                     <tr key={project.id} className="hover:bg-slate-50/80">
@@ -116,6 +128,7 @@ export default function ProjectsIndex({ projects, filters }) {
                         </th>
                         <td data-label="Client" className="px-4 py-3.5 text-slate-700">{project.client_name}</td>
                         <td data-label="Code" className="px-4 py-3.5 font-mono text-xs text-slate-600">{project.code}</td>
+                        <td data-label="Tier Priority" className="px-4 py-3.5"><TierBadge tier={project.tier_priority} /></td>
                         <td data-label="Status" className="px-4 py-3.5"><StatusBadge status={project.status} /></td>
                         <td data-label="Websites" className="px-4 py-3.5 text-xs font-semibold text-slate-700">{project.websites_count}</td>
                         <td data-label="Team" className="px-4 py-3.5 text-xs font-semibold text-slate-700">{project.users_count}</td>
@@ -145,10 +158,18 @@ export default function ProjectsIndex({ projects, filters }) {
                             {form.errors.client_name && <p role="alert" className="text-xs text-rose-600">{form.errors.client_name}</p>}
                         </div>
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-4 sm:grid-cols-3">
                         <div className="space-y-1.5">
-                            <label htmlFor="p-code" className="block text-sm font-semibold text-slate-800">Project Code (optional)</label>
-                            <input id="p-code" type="text" value={form.data.code} onChange={(e) => form.setData('code', e.target.value)} placeholder="Auto-generated if blank" className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5" />
+                            <label htmlFor="p-code" className="block text-sm font-semibold text-slate-800">Project Code</label>
+                            <input id="p-code" type="text" value={form.data.code} onChange={(e) => form.setData('code', e.target.value)} placeholder="Auto-generated" className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5" />
+                        </div>
+                        <div className="space-y-1.5">
+                            <label htmlFor="p-tier" className="block text-sm font-semibold text-slate-800">Tier Priority *</label>
+                            <select id="p-tier" value={form.data.tier_priority} onChange={(e) => form.setData('tier_priority', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
+                                {Object.entries(projectTiers).map(([val, label]) => (
+                                    <option key={val} value={val}>{label}</option>
+                                ))}
+                            </select>
                         </div>
                         <div className="space-y-1.5">
                             <label htmlFor="p-status" className="block text-sm font-semibold text-slate-800">Status</label>

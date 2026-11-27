@@ -35,9 +35,10 @@ class WebsiteController extends Controller
         $status = (string) $request->query('status', '');
         $platform = (string) $request->query('platform', '');
         $projectId = (string) $request->query('project_id', '');
+        $tierPriority = (string) $request->query('tier_priority', '');
 
         $query = $user->viewableWebsitesQuery()
-            ->with(['project:id,name,code,client_name'])
+            ->with(['project:id,name,code,client_name,tier_priority'])
             ->withCount(['activePermissions as assigned_employees_count']);
 
         if ($search !== '') {
@@ -58,6 +59,10 @@ class WebsiteController extends Controller
 
         if ($projectId !== '') {
             $query->where('project_id', (int) $projectId);
+        }
+
+        if ($tierPriority !== '' && in_array($tierPriority, Project::TIERS, true)) {
+            $query->whereHas('project', fn ($pq) => $pq->where('tier_priority', $tierPriority));
         }
 
         $permissionsMap = $user->activeWebsitePermissions()->get()->keyBy('website_id');
@@ -91,7 +96,7 @@ class WebsiteController extends Controller
                     'last_health_latency_ms' => $site->last_health_latency_ms,
                     'last_error' => $site->last_error,
                     'assigned_employees_count' => $site->assigned_employees_count,
-                    'project' => $site->project?->only(['id', 'name', 'code', 'client_name']),
+                    'project' => $site->project?->only(['id', 'name', 'code', 'client_name', 'tier_priority']),
                     'wp_role' => $perm?->wp_role ?? ($user->isAdmin() ? 'administrator' : null),
                     'can_login' => $user->permittedWpRoleFor($site) !== null,
                     'can_manage' => $user->canManageWebsite($site),
@@ -100,17 +105,20 @@ class WebsiteController extends Controller
 
         $projects = Project::query()
             ->when(! $user->isAdmin(), fn ($q) => $q->whereIn('id', $user->projects()->pluck('projects.id')))
+            ->orderBy('tier_priority')
             ->orderBy('name')
-            ->get(['id', 'name', 'code', 'client_name']);
+            ->get(['id', 'name', 'code', 'client_name', 'tier_priority']);
 
         return Inertia::render('Websites/Index', [
             'websites' => $websites,
             'projects' => $projects,
+            'projectTiers' => config('oneaccess.project_tiers'),
             'filters' => [
                 'search' => $search,
                 'status' => $status,
                 'platform' => $platform,
                 'project_id' => $projectId,
+                'tier_priority' => $tierPriority,
             ],
             'platforms' => config('oneaccess.platforms'),
         ]);
@@ -195,7 +203,7 @@ class WebsiteController extends Controller
         $user = $request->user();
         abort_unless($user->viewableWebsitesQuery()->where('id', $website->id)->exists(), 403);
 
-        $website->load(['project:id,name,code,client_name', 'creator:id,name,email']);
+        $website->load(['project:id,name,code,client_name,tier_priority', 'creator:id,name,email']);
 
         $permissions = $website->permissions()
             ->with(['user:id,name,email,role,job_title,is_active', 'granter:id,name'])
@@ -232,7 +240,7 @@ class WebsiteController extends Controller
             'website' => [
                 'id' => $website->id,
                 'project_id' => $website->project_id,
-                'project' => $website->project?->only(['id', 'name', 'code', 'client_name']),
+                'project' => $website->project?->only(['id', 'name', 'code', 'client_name', 'tier_priority']),
                 'name' => $website->name,
                 'url' => $website->url,
                 'admin_path' => $website->admin_path,

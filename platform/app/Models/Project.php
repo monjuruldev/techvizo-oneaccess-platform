@@ -16,14 +16,34 @@ class Project extends Model
     public const STATUS_ON_HOLD = 'on_hold';
     public const STATUS_ARCHIVED = 'archived';
 
+    public const TIER_1 = 'tier_1';
+    public const TIER_2 = 'tier_2';
+    public const TIER_3 = 'tier_3';
+    public const TIER_4 = 'tier_4';
+
+    public const TIERS = [
+        self::TIER_1,
+        self::TIER_2,
+        self::TIER_3,
+        self::TIER_4,
+    ];
+
     protected $fillable = [
         'name',
         'code',
         'client_name',
         'description',
         'status',
+        'tier_priority',
         'created_by',
     ];
+
+    public function tierLabel(): string
+    {
+        $tiers = config('oneaccess.project_tiers', []);
+
+        return (string) ($tiers[$this->tier_priority] ?? 'Tier 3 (Standard)');
+    }
 
     public function creator(): BelongsTo
     {

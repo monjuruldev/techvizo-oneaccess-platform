@@ -1479,4 +1479,84 @@ class OneAccessPlatformTest extends TestCase
             ->assertRedirect()
             ->assertSessionHasNoErrors();
     }
+
+    public function test_project_tier_priority_creation_update_and_filtering_across_projects_and_websites(): void
+    {
+        $admin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
+        $session = $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true]);
+
+        // 1. Create Tier 1 and Tier 4 projects (plus verify invalid tier rejected)
+        $session->post('/projects', [
+            'name' => 'Invalid Tier Project',
+            'client_name' => 'Bad Corp',
+            'status' => 'active',
+            'tier_priority' => 'tier_99',
+        ])->assertSessionHasErrors('tier_priority');
+
+        $session->post('/projects', [
+            'name' => 'VIP Enterprise Store',
+            'code' => 'VIP-01',
+            'client_name' => 'VIP Holdings',
+            'status' => 'active',
+            'tier_priority' => Project::TIER_1,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $session->post('/projects', [
+            'name' => 'Maintenance Brochure',
+            'code' => 'LOW-04',
+            'client_name' => 'Small Local Co',
+            'status' => 'active',
+            'tier_priority' => Project::TIER_4,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $tier1Project = Project::query()->where('code', 'VIP-01')->firstOrFail();
+        $tier4Project = Project::query()->where('code', 'LOW-04')->firstOrFail();
+        $this->assertSame(Project::TIER_1, $tier1Project->tier_priority);
+        $this->assertSame(Project::TIER_4, $tier4Project->tier_priority);
+
+        // 2. Projects index orders Tier 1 ahead of Tier 4 and filters cleanly by tier_priority
+        $session->get('/projects')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('Projects/Index')
+            ->has('projectTiers')
+            ->where('projects.data.0.code', 'VIP-01')
+            ->where('projects.data.0.tier_priority', Project::TIER_1)
+        );
+
+        $session->get('/projects?tier_priority=tier_1')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('Projects/Index')
+            ->where('filters.tier_priority', Project::TIER_1)
+            ->has('projects.data', 1)
+            ->where('projects.data.0.code', 'VIP-01')
+        );
+
+        // 3. Websites index filters by project tier_priority and returns project.tier_priority
+        $siteVip = $this->createWebsite(['name' => 'VIP Shop', 'project_id' => $tier1Project->id]);
+        $this->createWebsite(['name' => 'Low Blog', 'project_id' => $tier4Project->id]);
+
+        $session->get('/websites?tier_priority=tier_1')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('Websites/Index')
+            ->where('filters.tier_priority', Project::TIER_1)
+            ->has('projectTiers')
+            ->has('websites.data', 1)
+            ->where('websites.data.0.id', $siteVip->id)
+            ->where('websites.data.0.project.tier_priority', Project::TIER_1)
+        );
+
+        // 4. Updating a project's tier_priority persists cleanly
+        $session->put("/projects/{$tier4Project->id}", [
+            'name' => $tier4Project->name,
+            'code' => $tier4Project->code,
+            'client_name' => $tier4Project->client_name,
+            'status' => $tier4Project->status,
+            'tier_priority' => Project::TIER_2,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame(Project::TIER_2, $tier4Project->fresh()->tier_priority);
+
+        $session->get("/projects/{$tier4Project->id}")->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('Projects/Show')
+            ->where('project.tier_priority', Project::TIER_2)
+            ->has('projectTiers')
+        );
+    }
 }

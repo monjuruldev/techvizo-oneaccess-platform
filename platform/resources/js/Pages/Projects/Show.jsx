@@ -6,8 +6,9 @@ import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPag
 import ModalDialog from '@/Components/ModalDialog';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
+import TierBadge from '@/Components/TierBadge';
 
-export default function ProjectsShow({ project, employees, canEditProject }) {
+export default function ProjectsShow({ project, employees, projectTiers = {}, canEditProject }) {
     const [showDelete, setShowDelete] = useState(false);
     const websitesPage = useClientPagination(project.websites || [], 10);
     const membersPage = useClientPagination(project.members || [], 10);
@@ -23,6 +24,7 @@ export default function ProjectsShow({ project, employees, canEditProject }) {
         client_name: project.client_name,
         description: project.description || '',
         status: project.status,
+        tier_priority: project.tier_priority || 'tier_3',
     });
 
     const addMember = (e) => {
@@ -61,9 +63,12 @@ export default function ProjectsShow({ project, employees, canEditProject }) {
             <div className="grid gap-6 lg:grid-cols-3">
                 {/* Project Metadata */}
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
-                    <div className="mb-4 flex items-center justify-between">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                         <h2 className="text-base font-bold text-slate-900">Project Details</h2>
-                        <StatusBadge status={project.status} />
+                        <div className="flex items-center gap-2">
+                            <TierBadge tier={project.tier_priority} />
+                            <StatusBadge status={project.status} />
+                        </div>
                     </div>
 
                     {canEditProject ? (
@@ -78,10 +83,18 @@ export default function ProjectsShow({ project, employees, canEditProject }) {
                                     <input id="pe-client" type="text" required value={editForm.data.client_name} onChange={(e) => editForm.setData('client_name', e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 text-sm" />
                                 </div>
                             </div>
-                            <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-4 sm:grid-cols-3">
                                 <div className="space-y-1">
                                     <label htmlFor="pe-code" className="block text-xs font-semibold text-slate-600">Project Code</label>
                                     <input id="pe-code" type="text" required value={editForm.data.code} onChange={(e) => editForm.setData('code', e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 font-mono text-sm" />
+                                </div>
+                                <div className="space-y-1">
+                                    <label htmlFor="pe-tier" className="block text-xs font-semibold text-slate-600">Tier Priority</label>
+                                    <select id="pe-tier" value={editForm.data.tier_priority} onChange={(e) => editForm.setData('tier_priority', e.target.value)} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                                        {Object.entries(projectTiers).map(([val, label]) => (
+                                            <option key={val} value={val}>{label}</option>
+                                        ))}
+                                    </select>
                                 </div>
                                 <div className="space-y-1">
                                     <label htmlFor="pe-status" className="block text-xs font-semibold text-slate-600">Status</label>

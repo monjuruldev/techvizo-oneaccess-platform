@@ -36,4 +36,11 @@ return [
         'wordpress' => 'WordPress',
         'woocommerce' => 'WooCommerce',
     ],
+
+    'project_tiers' => [
+        'tier_1' => 'Tier 1 (Critical)',
+        'tier_2' => 'Tier 2 (High)',
+        'tier_3' => 'Tier 3 (Standard)',
+        'tier_4' => 'Tier 4 (Low)',
+    ],
 ];

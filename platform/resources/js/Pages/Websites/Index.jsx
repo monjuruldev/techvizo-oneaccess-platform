@@ -7,9 +7,10 @@ import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
+import TierBadge from '@/Components/TierBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function WebsitesIndex({ websites, projects, filters, platforms }) {
+export default function WebsitesIndex({ websites, projects, projectTiers = {}, filters, platforms }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
@@ -19,6 +20,7 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
         status: filters.status || '',
         platform: filters.platform || '',
         project_id: filters.project_id || '',
+        tier_priority: filters.tier_priority || '',
     });
 
     const form = useForm({
@@ -121,6 +123,22 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
                         </select>
                     </div>
 
+                    <div className="w-44 space-y-1">
+                        <label htmlFor="ws-tier" className="block text-xs font-semibold text-slate-600">Tier Priority</label>
+                        <select
+                            id="ws-tier"
+                            name="tier_priority"
+                            value={f.tier_priority}
+                            onChange={(e) => updateInstant({ tier_priority: e.target.value })}
+                            className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                        >
+                            <option value="">All Tiers</option>
+                            {Object.entries(projectTiers).map(([val, label]) => (
+                                <option key={val} value={val}>{label}</option>
+                            ))}
+                        </select>
+                    </div>
+
                     <div className="w-36 space-y-1">
                         <label htmlFor="ws-platform" className="block text-xs font-semibold text-slate-600">Platform</label>
                         <select
@@ -154,10 +172,10 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
                         </select>
                     </div>
 
-                    {(f.search || f.project_id || f.platform || f.status) && (
+                    {(f.search || f.project_id || f.tier_priority || f.platform || f.status) && (
                         <button
                             type="button"
-                            onClick={() => reset({ search: '', project_id: '', platform: '', status: '' })}
+                            onClick={() => reset({ search: '', project_id: '', tier_priority: '', platform: '', status: '' })}
                             className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
@@ -182,10 +200,11 @@ export default function WebsitesIndex({ websites, projects, filters, platforms }
                         </th>
                         <td data-label="Project" className="px-4 py-3.5 text-xs text-slate-600">
                             {site.project ? (
-                                <>
+                                <div className="space-y-1">
                                     <div className="font-semibold text-slate-800">{site.project.name}</div>
                                     <div>{site.project.client_name}</div>
-                                </>
+                                    <TierBadge tier={site.project.tier_priority} compact />
+                                </div>
                             ) : (
                                 <span className="text-slate-400">—</span>
                             )}

@@ -25,6 +25,7 @@ import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import RotateSecretModal from '@/Components/RotateSecretModal';
 import StatusBadge from '@/Components/StatusBadge';
+import TierBadge from '@/Components/TierBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 
 export default function WebsitesShow({ website, permissions, employees, projects, wpRoles, platforms }) {
@@ -312,8 +313,9 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         </div>
                         <div>
                             <dt className="text-xs font-medium text-zinc-500">Client Project</dt>
-                            <dd className="mt-0.5 font-medium text-zinc-800">
-                                {website.project ? `${website.project.name} (${website.project.client_name})` : 'Unassigned'}
+                            <dd className="mt-0.5 flex flex-wrap items-center gap-2 font-medium text-zinc-800">
+                                <span>{website.project ? `${website.project.name} (${website.project.client_name})` : 'Unassigned'}</span>
+                                {website.project && <TierBadge tier={website.project.tier_priority} compact />}
                             </dd>
                         </div>
                         <div>

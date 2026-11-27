@@ -24,6 +24,7 @@ class ProjectController extends Controller
 
         $search = trim((string) $request->query('search', ''));
         $status = (string) $request->query('status', '');
+        $tierPriority = (string) $request->query('tier_priority', '');
 
         $query = Project::query()
             ->when(! $user->isAdmin(), fn ($q) => $q->whereIn('id', $user->projects()->pluck('projects.id')))
@@ -41,7 +42,11 @@ class ProjectController extends Controller
             $query->where('status', $status);
         }
 
-        $projects = $query->orderByDesc('created_at')->paginate(20)->withQueryString()
+        if ($tierPriority !== '' && in_array($tierPriority, Project::TIERS, true)) {
+            $query->where('tier_priority', $tierPriority);
+        }
+
+        $projects = $query->orderBy('tier_priority')->orderByDesc('created_at')->paginate(20)->withQueryString()
             ->through(fn (Project $p) => [
                 'id' => $p->id,
                 'name' => $p->name,
@@ -49,6 +54,8 @@ class ProjectController extends Controller
                 'client_name' => $p->client_name,
                 'description' => $p->description,
                 'status' => $p->status,
+                'tier_priority' => $p->tier_priority ?: Project::TIER_3,
+                'tier_label' => $p->tierLabel(),
                 'websites_count' => $p->websites_count,
                 'users_count' => $p->users_count,
                 'created_at' => $p->created_at?->toIso8601String(),
@@ -56,9 +63,11 @@ class ProjectController extends Controller
 
         return Inertia::render('Projects/Index', [
             'projects' => $projects,
+            'projectTiers' => config('oneaccess.project_tiers'),
             'filters' => [
                 'search' => $search,
                 'status' => $status,
+                'tier_priority' => $tierPriority,
             ],
         ]);
     }
@@ -75,6 +84,7 @@ class ProjectController extends Controller
             'client_name' => ['required', 'string', 'max:150'],
             'description' => ['nullable', 'string', 'max:2000'],
             'status' => ['required', Rule::in([Project::STATUS_ACTIVE, Project::STATUS_ON_HOLD, Project::STATUS_ARCHIVED])],
+            'tier_priority' => ['sometimes', 'nullable', Rule::in(Project::TIERS)],
         ]);
 
         $code = ! empty($validated['code'])
@@ -91,12 +101,14 @@ class ProjectController extends Controller
             'client_name' => $validated['client_name'],
             'description' => $validated['description'] ?? null,
             'status' => $validated['status'],
+            'tier_priority' => ! empty($validated['tier_priority']) ? $validated['tier_priority'] : Project::TIER_3,
             'created_by' => $actor->id,
         ]);
 
-        $this->audit->log('project', 'project.created', "Created client project {$project->name} ({$project->code}).", [
+        $this->audit->log('project', 'project.created', "Created client project {$project->name} ({$project->code}, {$project->tierLabel()}).", [
             'actor_id' => $actor->id,
             'project_id' => $project->id,
+            'metadata' => ['tier_priority' => $project->tier_priority],
         ], 'info', 'success', $request);
 
         return redirect()->route('projects.show', $project)->with('success', "Project '{$project->name}' created.");
@@ -129,6 +141,8 @@ class ProjectController extends Controller
                 'client_name' => $project->client_name,
                 'description' => $project->description,
                 'status' => $project->status,
+                'tier_priority' => $project->tier_priority ?: Project::TIER_3,
+                'tier_label' => $project->tierLabel(),
                 'created_at' => $project->created_at?->toIso8601String(),
                 'websites' => $project->websites,
                 'members' => $project->users->map(fn (User $u) => [
@@ -143,6 +157,7 @@ class ProjectController extends Controller
             ],
             'employees' => $allEmployees,
             'wpRoles' => config('oneaccess.wp_roles'),
+            'projectTiers' => config('oneaccess.project_tiers'),
             'canEditProject' => $user->isAdmin(),
         ]);
     }
@@ -159,6 +174,7 @@ class ProjectController extends Controller
             'client_name' => ['required', 'string', 'max:150'],
             'description' => ['nullable', 'string', 'max:2000'],
             'status' => ['required', Rule::in([Project::STATUS_ACTIVE, Project::STATUS_ON_HOLD, Project::STATUS_ARCHIVED])],
+            'tier_priority' => ['sometimes', 'nullable', Rule::in(Project::TIERS)],
         ]);
 
         $project->update([
@@ -167,11 +183,13 @@ class ProjectController extends Controller
             'client_name' => $validated['client_name'],
             'description' => $validated['description'] ?? null,
             'status' => $validated['status'],
+            'tier_priority' => ! empty($validated['tier_priority']) ? $validated['tier_priority'] : ($project->tier_priority ?: Project::TIER_3),
         ]);
 
-        $this->audit->log('project', 'project.updated', "Updated project {$project->name}.", [
+        $this->audit->log('project', 'project.updated', "Updated project {$project->name} ({$project->tierLabel()}).", [
             'actor_id' => $actor->id,
             'project_id' => $project->id,
+            'metadata' => ['tier_priority' => $project->tier_priority],
         ], 'info', 'success', $request);
 
         return back()->with('success', 'Project details updated.');
