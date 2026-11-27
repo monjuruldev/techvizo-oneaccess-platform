@@ -3253,4 +3253,53 @@ class OneAccessPlatformTest extends TestCase
             ->assertJsonPath('credentials.1.has_password', true)
             ->assertJsonPath('credentials.1.current_password', $freshEditorPass);
     }
+
+    public function test_outdated_wp_plugin_returns_upgrade_guidance_on_rotate(): void
+    {
+        $company = Company::query()->create([
+            'name' => 'Legacy Plugin Co',
+            'code' => 'LEGCO',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $master = $this->createUser(User::ROLE_MASTER_ADMIN, [
+            'company_id' => $company->id,
+            'password' => 'MasterPass123!',
+        ]);
+        $site = $this->createWebsite([
+            'name' => 'Legacy Site',
+            'url' => 'https://legacy-plugin.test',
+            'company_id' => $company->id,
+            'connection_status' => Website::STATUS_CONNECTED,
+            'plugin_version' => '1.2.1',
+            'wp_users' => [
+                ['id' => 1, 'user_login' => 'wpadmin', 'user_email' => 'wpadmin@legacy-plugin.test', 'display_name' => 'WP Admin', 'wp_role' => 'administrator'],
+            ],
+        ]);
+
+        Http::fake([
+            'https://legacy-plugin.test/wp-json/oneaccess/v1/health*' => Http::response([
+                'status' => 'healthy',
+                'wp_version' => '6.7',
+                'plugin_version' => '1.2.1',
+                'php_version' => '8.3',
+                'is_https' => true,
+                'wp_users' => $site->wp_users,
+                'installed_plugins' => [],
+                'installed_themes' => [],
+                'recent_logs' => [],
+            ], 200),
+            'https://legacy-plugin.test/*' => Http::response([
+                'message' => 'Unknown OneAccess API endpoint.',
+            ], 404),
+        ]);
+
+        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+            ->postJson("/websites/{$site->id}/wp-passwords/rotate", [
+                'current_password' => 'MasterPass123!',
+                'wp_user_id' => 1,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('message', "WordPress site 'Legacy Site' is running Techvizo/RMB Connect v1.2.1, which does not include the v1.2.2 password rotation endpoint yet. Please update the Techvizo/RMB Connect plugin on WordPress to v1.2.2+ (via WP Admin -> Plugins -> Check for updates, or upload techvizo-rmb-connect.zip from Integration Settings) and click Sync.");
+    }
 }

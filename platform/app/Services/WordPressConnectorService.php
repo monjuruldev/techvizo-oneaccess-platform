@@ -897,9 +897,25 @@ class WordPressConnectorService
         ]);
 
         if (! $result['ok']) {
+            $err = (string) ($result['error'] ?? '');
+            $looksOutdated = str_contains(strtolower($err), 'unknown oneaccess api endpoint')
+                || str_contains(strtolower($err), 'rest_no_route')
+                || str_contains(strtolower($err), 'http 404');
+
+            if ($looksOutdated) {
+                $this->checkHealth($website, $actor, false);
+                $website->refresh();
+                $installedVer = $website->plugin_version ?: 'older than 1.2.2';
+
+                return [
+                    'ok' => false,
+                    'message' => "WordPress site '{$website->name}' is running Techvizo/RMB Connect v{$installedVer}, which does not include the v1.2.2 password rotation endpoint yet. Please update the Techvizo/RMB Connect plugin on WordPress to v1.2.2+ (via WP Admin -> Plugins -> Check for updates, or upload techvizo-rmb-connect.zip from Integration Settings) and click Sync.",
+                ];
+            }
+
             return [
                 'ok' => false,
-                'message' => $result['error'] ?: 'WordPress did not confirm password rotation (ensure Techvizo/RMB Connect v1.2.2+ is installed).',
+                'message' => $err ?: 'WordPress did not confirm password rotation (ensure Techvizo/RMB Connect v1.2.2+ is installed).',
             ];
         }
 

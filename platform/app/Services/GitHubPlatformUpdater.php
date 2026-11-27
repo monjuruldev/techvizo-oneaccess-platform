@@ -277,10 +277,11 @@ class GitHubPlatformUpdater
             Artisan::call('optimize:clear');
             $logLines[] = '[cache] '.trim(Artisan::output());
 
-            // Repackage WordPress plugin zip via pure PHP ZipArchive (cPanel-safe)
+            // Repackage WordPress plugin zip via pure PHP ZipArchive (cPanel-safe) & publish if newer
             $repackaged = $this->repackageWordPressPlugin();
             if ($repackaged) {
-                $logLines[] = '[wp-plugin] Repackaged techvizo-rmb-connect.zip successfully.';
+                $published = \App\Models\PluginRelease::syncBundledReleaseIfNewer($actor?->id);
+                $logLines[] = '[wp-plugin] Synced bundled archive' . ($published ? " (active v{$published->version})" : '') . '.';
             }
 
             // Record applied version metadata

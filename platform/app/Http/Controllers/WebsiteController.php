@@ -677,6 +677,7 @@ class WebsiteController extends Controller
         return response()->json([
             'status' => 'ok',
             'website_id' => $website->id,
+            'plugin_version' => $website->plugin_version,
             'credentials' => $credentialsPayload,
             'revealed_at' => now()->toIso8601String(),
         ]);
@@ -730,6 +731,7 @@ class WebsiteController extends Controller
         return response()->json([
             'status' => 'rotated',
             'message' => $result['message'],
+            'plugin_version' => $website->plugin_version,
             'credentials' => $this->buildWpPasswordRevealList($website),
         ]);
     }

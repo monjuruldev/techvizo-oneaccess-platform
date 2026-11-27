@@ -671,7 +671,7 @@ class PluginCallbackController extends Controller
             ])->save();
         }
 
-        $release = PluginRelease::currentActive();
+        $release = PluginRelease::syncBundledReleaseIfNewer();
         if (! $release || ! is_file($release->absoluteFilePath())) {
             return response()->json([
                 'update_available' => false,

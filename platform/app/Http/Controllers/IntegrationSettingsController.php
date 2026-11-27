@@ -29,13 +29,8 @@ class IntegrationSettingsController extends Controller
         $actor = $request->user();
         abort_unless($actor->hasPermission('integrations.manage'), 403);
 
-        $activeRelease = PluginRelease::currentActive();
+        $activeRelease = PluginRelease::syncBundledReleaseIfNewer($actor->id);
         $defaultPluginPath = config('oneaccess.plugin_zip_path');
-
-        // Auto-register the bundled plugin archive as v1.0.0 if no releases exist yet and zip is present
-        if (! $activeRelease && PluginRelease::query()->count() === 0 && is_file($defaultPluginPath)) {
-            $activeRelease = $this->registerBundledZip($defaultPluginPath, $actor->id);
-        }
 
         $releases = PluginRelease::query()
             ->with('uploader:id,name,email')

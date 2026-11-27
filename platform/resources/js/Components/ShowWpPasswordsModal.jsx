@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+    AlertTriangle,
     Check,
     Clock,
     Copy,
@@ -14,6 +15,20 @@ import {
 import { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import PasswordInput from '@/Components/PasswordInput';
+
+function isPluginVersionAtLeast(current, minimum = '1.2.2') {
+    if (!current || typeof current !== 'string') return false;
+    const a = current.split('.').map((n) => parseInt(n, 10) || 0);
+    const b = minimum.split('.').map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(a.length, b.length);
+    for (let i = 0; i < len; i++) {
+        const av = a[i] || 0;
+        const bv = b[i] || 0;
+        if (av > bv) return true;
+        if (av < bv) return false;
+    }
+    return true;
+}
 
 const REASON_LABELS = {
     ephemeral_session_login: 'Ephemeral Login',
@@ -32,6 +47,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
     const [statusNote, setStatusNote] = useState('');
     const [unlocked, setUnlocked] = useState(false);
     const [credentials, setCredentials] = useState([]);
+    const [pluginVersion, setPluginVersion] = useState(website?.plugin_version || '');
     const [visibleIds, setVisibleIds] = useState({});
     const [copiedId, setCopiedId] = useState(null);
     const [search, setSearch] = useState('');
@@ -109,6 +125,9 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
             }
 
             setCredentials(Array.isArray(data.credentials) ? data.credentials : []);
+            if (data.plugin_version !== undefined) {
+                setPluginVersion(data.plugin_version || '');
+            }
             setUnlocked(true);
             setSecondsLeft(90);
             if (shouldSyncLive) {
@@ -164,6 +183,9 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
 
             if (Array.isArray(data.credentials)) {
                 setCredentials(data.credentials);
+            }
+            if (data.plugin_version !== undefined) {
+                setPluginVersion(data.plugin_version || '');
             }
             setVisibleIds((prev) => ({ ...prev, [wpUserId]: true }));
             setSecondsLeft(90);
@@ -321,6 +343,20 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                     {statusNote && (
                         <div role="status" className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs font-medium text-sky-900">
                             {statusNote}
+                        </div>
+                    )}
+
+                    {website.connection_status === 'connected' && !isPluginVersionAtLeast(pluginVersion, '1.2.2') && (
+                        <div role="status" className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                            <div>
+                                <p className="font-semibold">
+                                    WordPress Plugin Update Required (Running {pluginVersion ? `v${pluginVersion}` : 'older version'} &rarr; Requires v1.2.2+)
+                                </p>
+                                <p className="mt-0.5 text-amber-900/90">
+                                    To rotate and sync WordPress account passwords into this vault, update <strong>Techvizo/RMB Connect</strong> on WordPress to <strong>v1.2.2+</strong> (in WP Admin &rarr; Plugins click <em>Check for updates / Update</em>, or upload <code>techvizo-rmb-connect.zip</code>), then click <strong>Sync</strong>.
+                                </p>
+                            </div>
                         </div>
                     )}
 
