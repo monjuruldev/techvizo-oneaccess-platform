@@ -14,10 +14,11 @@ import {
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { BrandMark } from '@/Components/BrandLogo';
+import PlatformConnectorsPanel from '@/Components/PlatformConnectorsPanel';
 import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
 import StatusBadge from '@/Components/StatusBadge';
 
-export default function WpPluginIndex({ plugin, releases = [], connectionKeys = [], platformUrl }) {
+export default function WpPluginIndex({ plugin, releases = [], connectors = {}, connectionKeys = [], platformUrl }) {
     const [activeTab, setActiveTab] = useState('plugin');
     const [copiedId, setCopiedId] = useState(null);
 
@@ -51,8 +52,8 @@ export default function WpPluginIndex({ plugin, releases = [], connectionKeys = 
 
     return (
         <AppLayout
-            title="WordPress Connector Plugin"
-            subtitle="Download the latest ShieldPass Connect plugin, review release notes, and copy your workspace connection keys."
+            title="Platform Connectors & Plugins"
+            subtitle="Download ShieldPass connectors for WordPress, WooCommerce, Laravel, and Magento / Adobe Commerce, or configure Shopify."
             actions={
                 plugin.available ? (
                     <a
@@ -140,6 +141,12 @@ export default function WpPluginIndex({ plugin, releases = [], connectionKeys = 
                                 </div>
                             </div>
                         </section>
+
+                        {/* Multi-Platform Connectors: Laravel, Magento / Adobe Commerce, Shopify */}
+                        <PlatformConnectorsPanel
+                            connectors={connectors}
+                            sampleApiKey={connectionKeys[0]?.api_key || 'sp_api_YOUR_KEY_HERE'}
+                        />
 
                         {/* Latest Release Highlights */}
                         {plugin.changelog && (

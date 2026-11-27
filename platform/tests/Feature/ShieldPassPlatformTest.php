@@ -5017,7 +5017,7 @@ class ShieldPassPlatformTest extends TestCase
             'users' => 2,
             'employees' => 2,
             'projects' => 2,
-            'websites' => 3,
+            'websites' => 6,
             'permissions' => 2,
             'roles' => 2,
         ];
@@ -5459,5 +5459,293 @@ class ShieldPassPlatformTest extends TestCase
         $this->assertSame('ShieldPass', \Illuminate\Support\Facades\DB::table('system_settings')->where('key', 'organisation_name')->value('value'));
         $this->assertSame('Welcome to ShieldPass', \Illuminate\Support\Facades\DB::table('email_templates')->where('slug', 'legacy_rebrand_test')->value('subject'));
         $this->assertSame('Sign in via ShieldPass Connect.', \Illuminate\Support\Facades\DB::table('email_templates')->where('slug', 'legacy_rebrand_test')->value('body'));
+    }
+
+    public function test_shopify_admin_api_multipass_and_portal_workflows(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $employee = $this->createUser(User::ROLE_EMPLOYEE, ['name' => 'Maya Lin', 'email' => 'maya@shopify-agency.test']);
+        $session = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true]);
+
+        // 1. Register Shopify store with encrypted Admin API token
+        $session->post('/websites', [
+            'name' => 'Acme Shopify Flagship',
+            'url' => 'https://acme-flagship.com',
+            'platform_type' => Website::PLATFORM_SHOPIFY,
+            'environment' => 'production',
+            'shopify_shop_domain' => 'acme-flagship.myshopify.com',
+            'shopify_api_version' => '2025-01',
+            'shopify_auth_mode' => Website::SHOPIFY_AUTH_ADMIN_API,
+            'shopify_admin_api_token' => 'shpat_secret_live_token_123456',
+            'shopify_collaborator_code' => '4829',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $site = Website::query()->where('url', 'https://acme-flagship.com')->firstOrFail();
+        $this->assertSame(Website::PLATFORM_SHOPIFY, $site->platform_type);
+        $this->assertSame('/admin', $site->admin_path);
+        $this->assertTrue($site->hasShopifyApiToken());
+        $this->assertArrayNotHasKey('platform_credentials', $site->toArray());
+
+        // 2. Verify live Shopify Admin REST API (shop.json + themes.json)
+        Http::fake([
+            'https://acme-flagship.myshopify.com/admin/api/2025-01/shop.json' => Http::response([
+                'shop' => [
+                    'name' => 'Acme Flagship',
+                    'myshopify_domain' => 'acme-flagship.myshopify.com',
+                    'domain' => 'acme-flagship.com',
+                    'plan_display_name' => 'Shopify Plus',
+                    'currency' => 'USD',
+                    'shop_owner' => 'Alice Founder',
+                ],
+            ], 200),
+            'https://acme-flagship.myshopify.com/admin/api/2025-01/themes.json' => Http::response([
+                'themes' => [
+                    ['id' => 101, 'name' => 'Dawn Production', 'role' => 'main'],
+                    ['id' => 102, 'name' => 'BFCM Staging', 'role' => 'unpublished'],
+                ],
+            ], 200),
+        ]);
+
+        $session->post("/websites/{$site->id}/verify")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $site->refresh();
+        $this->assertSame(Website::STATUS_CONNECTED, $site->connection_status);
+        $this->assertSame('Shopify Plus (API 2025-01)', $site->wp_version);
+        $this->assertSame('acme-flagship', $site->shopifyStoreHandle());
+        $this->assertCount(2, $site->installed_themes ?? []);
+
+        // 3. Grant employee access and launch audited Shopify Admin Portal session
+        WebsitePermission::query()->create([
+            'user_id' => $employee->id,
+            'website_id' => $site->id,
+            'wp_role' => 'shop_manager',
+            'is_active' => true,
+            'granted_by' => $superAdmin->id,
+        ]);
+
+        $launch = $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
+            ->post("/websites/{$site->id}/login");
+        $launch->assertRedirect('https://admin.shopify.com/store/acme-flagship');
+        $this->assertSame('no-referrer', $launch->headers->get('Referrer-Policy'));
+
+        // 4. Enable Shopify Plus Multipass SSO and cryptographically validate generated AES-128-CBC + HMAC-SHA256 token
+        $multipassSecret = 'shopify_plus_multipass_secret_key_999';
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->put("/websites/{$site->id}/platform-config", [
+                'shopify_auth_mode' => Website::SHOPIFY_AUTH_MULTIPASS,
+                'shopify_multipass_secret' => $multipassSecret,
+            ])->assertRedirect()->assertSessionHas('success');
+
+        $mpResp = $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
+            ->post("/websites/{$site->id}/login");
+        $mpResp->assertStatus(302);
+        $location = (string) $mpResp->headers->get('Location');
+        $this->assertStringStartsWith('https://acme-flagship.myshopify.com/account/login/multipass/', $location);
+
+        // Cryptographically verify Multipass token against Shopify official spec
+        $encoded = substr($location, strlen('https://acme-flagship.myshopify.com/account/login/multipass/'));
+        $raw = base64_decode(strtr($encoded, '-_', '+/'), true);
+        $this->assertIsString($raw);
+        $sig = substr($raw, -32);
+        $cipherText = substr($raw, 0, -32);
+        $keyMat = hash('sha256', $multipassSecret, true);
+        $this->assertTrue(hash_equals(hash_hmac('sha256', $cipherText, substr($keyMat, 16, 16), true), $sig));
+        $iv = substr($cipherText, 0, 16);
+        $decrypted = openssl_decrypt(substr($cipherText, 16), 'AES-128-CBC', substr($keyMat, 0, 16), OPENSSL_RAW_DATA, $iv);
+        $payload = json_decode((string) $decrypted, true);
+        $this->assertSame('maya@shopify-agency.test', $payload['email'] ?? null);
+        $this->assertSame('Maya', $payload['first_name'] ?? null);
+
+        // 5. Activity logs filter by source=shopify and revocation completes cleanly
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->get('/activity-logs?source=shopify')->assertOk();
+        $task = app(WordPressConnectorService::class)->revokeEmployeeOnWebsite($employee, $site, 'offboarded', $superAdmin);
+        $this->assertSame(RevocationTask::STATUS_COMPLETED, $task->status);
+    }
+
+    public function test_laravel_connector_auto_connect_sso_health_and_revocation(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $dev = $this->createUser(User::ROLE_EMPLOYEE, ['name' => 'Dev Laravel', 'email' => 'dev@laravel-app.test']);
+        $session = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true]);
+
+        SystemSetting::setValue('site_registration_key', 'sp_reg_laravel_key_123', 'integration', true);
+        $portableKey = 'sp_api_'.rtrim(strtr(base64_encode(json_encode([
+            'url' => 'https://shieldpass.test',
+            'key' => 'sp_reg_laravel_key_123',
+        ])), '+/', '-_'), '=');
+
+        // 1. Auto-connect Laravel app via CLI payload
+        $connectResp = $this->postJson('/api/v1/plugin/auto-connect', [
+            'api_key' => $portableKey,
+            'site_name' => 'Client SaaS Laravel App',
+            'site_url' => 'https://saas.client-laravel.test',
+            'admin_path' => '/admin',
+            'platform_type' => Website::PLATFORM_LARAVEL,
+            'wp_version' => 'Laravel 12.1.0',
+            'plugin_version' => '1.0.0',
+            'php_version' => '8.4.1',
+            'is_https' => true,
+            'platform_config' => [
+                'connector_mode' => Website::CONNECTOR_MODE_SIGNED,
+                'auth_guard' => 'filament',
+                'user_model' => 'App\\Models\\User',
+                'app_env' => 'production',
+            ],
+            'installed_plugins' => [
+                ['slug' => 'laravel/framework', 'name' => 'laravel/framework', 'version' => '12.1.0', 'is_active' => true],
+            ],
+            'wp_users' => [
+                ['id' => 7, 'user_login' => 'owner@client-laravel.test', 'user_email' => 'owner@client-laravel.test', 'display_name' => 'SaaS Owner', 'wp_role' => 'administrator'],
+            ],
+        ])->assertOk()->assertJsonPath('status', 'connected');
+
+        $site = Website::query()->where('url', 'https://saas.client-laravel.test')->firstOrFail();
+        $this->assertSame(Website::PLATFORM_LARAVEL, $site->platform_type);
+        $this->assertSame('/admin', $site->admin_path);
+        $this->assertSame('filament', $site->platformConfigValue('auth_guard'));
+        $this->assertSame('/shieldpass/v1/health', $site->restEndpointPath('health'));
+        $this->assertSame('https://saas.client-laravel.test/shieldpass/sso/callback', $site->ssoCallbackUrl());
+
+        // 2. Signed health check dispatches to /shieldpass/v1/health with X-ShieldPass-* headers
+        Http::fake([
+            'https://saas.client-laravel.test/shieldpass/v1/health' => Http::response([
+                'status' => 'ok',
+                'wp_version' => 'Laravel 12.2.0',
+                'plugin_version' => '1.0.0',
+                'php_version' => '8.4.2',
+                'app_env' => 'production',
+                'is_https' => true,
+            ], 200),
+            'https://saas.client-laravel.test/shieldpass/v1/revoke' => Http::response([
+                'status' => 'revoked',
+                'sessions_destroyed' => 2,
+            ], 200),
+        ]);
+
+        $health = app(WordPressConnectorService::class)->checkHealth($site, $superAdmin);
+        $this->assertTrue($health['ok']);
+        $this->assertSame('Laravel 12.2.0', $site->fresh()->wp_version);
+        Http::assertSent(fn ($req) => str_contains($req->url(), '/shieldpass/v1/health') && $req->hasHeader('X-ShieldPass-Signature'));
+
+        // 3. One-click SSO renders signed POST handoff targeting /shieldpass/sso/callback
+        WebsitePermission::query()->create([
+            'user_id' => $dev->id,
+            'website_id' => $site->id,
+            'wp_role' => 'administrator',
+            'is_active' => true,
+            'granted_by' => $superAdmin->id,
+        ]);
+
+        $ssoResp = $this->actingAs($dev)->withSession(['shieldpass_2fa_verified' => true])
+            ->post("/websites/{$site->id}/login")
+            ->assertOk();
+        $ssoResp->assertSee('https://saas.client-laravel.test/shieldpass/sso/callback', false);
+        $ssoResp->assertSee('Continue to Laravel Admin');
+
+        // 4. Remote session revocation calls /shieldpass/v1/revoke
+        $task = app(WordPressConnectorService::class)->revokeEmployeeOnWebsite($dev, $site, 'offboarded', $superAdmin);
+        $this->assertSame(RevocationTask::STATUS_COMPLETED, $task->status);
+        Http::assertSent(fn ($req) => str_contains($req->url(), '/shieldpass/v1/revoke') && $req->hasHeader('X-ShieldPass-Signature'));
+
+        // 5. Laravel connector ZIP download works for authenticated users
+        $dl = $this->actingAs($dev)->withSession(['shieldpass_2fa_verified' => true])
+            ->get('/connectors/laravel/download')
+            ->assertOk();
+        $this->assertStringContainsString('shieldpass-laravel-connect-', (string) $dl->headers->get('Content-Disposition'));
+    }
+
+    public function test_magento_adobe_commerce_module_sso_and_rest_api_workflows(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $session = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true]);
+
+        SystemSetting::setValue('site_registration_key', 'sp_reg_magento_key_123', 'integration', true);
+
+        // 1. Auto-connect Adobe Commerce store using ShieldPass_Connect module
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => 'sp_reg_magento_key_123',
+            'site_name' => 'Enterprise Adobe Commerce',
+            'site_url' => 'https://commerce.enterprise-client.test',
+            'admin_path' => '/backend_ops',
+            'platform_type' => Website::PLATFORM_MAGENTO,
+            'wp_version' => 'Magento Adobe Commerce 2.4.7',
+            'plugin_version' => '1.0.0',
+            'php_version' => '8.3.12',
+            'is_https' => true,
+            'platform_config' => [
+                'connector_mode' => Website::CONNECTOR_MODE_SIGNED,
+                'admin_frontname' => 'backend_ops',
+                'edition' => 'Adobe Commerce',
+            ],
+        ])->assertOk()->assertJsonPath('status', 'connected');
+
+        $magSite = Website::query()->where('url', 'https://commerce.enterprise-client.test')->firstOrFail();
+        $this->assertSame('/rest/V1/shieldpass/health', $magSite->restEndpointPath('health'));
+        $this->assertSame('https://commerce.enterprise-client.test/shieldpass/sso/callback', $magSite->ssoCallbackUrl());
+
+        Http::fake([
+            'https://commerce.enterprise-client.test/rest/V1/shieldpass/health' => Http::response([
+                'status' => 'ok',
+                'wp_version' => 'Magento Adobe Commerce 2.4.7-p3',
+                'magento_edition' => 'Adobe Commerce',
+                'plugin_version' => '1.0.0',
+                'php_version' => '8.3.12',
+                'is_https' => true,
+            ], 200),
+            'https://rest-only.magento-client.test/rest/V1/store/storeViews' => Http::response([
+                ['id' => 0, 'code' => 'admin', 'name' => 'Admin'],
+                ['id' => 1, 'code' => 'default', 'name' => 'Default Store View'],
+            ], 200),
+        ]);
+
+        // Signed health check + SSO handoff for Magento Module mode
+        $health = app(WordPressConnectorService::class)->checkHealth($magSite, $superAdmin);
+        $this->assertTrue($health['ok']);
+        $this->assertSame('Magento Adobe Commerce 2.4.7-p3', $magSite->fresh()->wp_version);
+
+        $ssoResp = $session->post("/websites/{$magSite->id}/login")->assertOk();
+        $ssoResp->assertSee('https://commerce.enterprise-client.test/shieldpass/sso/callback', false);
+        $ssoResp->assertSee('Continue to Magento / Adobe Commerce Admin');
+
+        // 2. Register second Magento store in REST API Token mode (without PHP module)
+        $session->post('/websites', [
+            'name' => 'Magento REST API Store',
+            'url' => 'https://rest-only.magento-client.test',
+            'platform_type' => Website::PLATFORM_MAGENTO,
+            'environment' => 'production',
+            'connector_mode' => Website::CONNECTOR_MODE_REST_API,
+            'magento_admin_frontname' => 'secret_admin',
+            'magento_edition' => 'Adobe Commerce',
+            'magento_rest_api_token' => 'mag_integration_bearer_secret_999',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $restSite = Website::query()->where('url', 'https://rest-only.magento-client.test')->firstOrFail();
+        $this->assertTrue($restSite->isMagentoRestMode());
+        $this->assertTrue($restSite->hasMagentoRestToken());
+
+        $session->post("/websites/{$restSite->id}/verify")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $this->assertSame(Website::STATUS_CONNECTED, $restSite->fresh()->connection_status);
+        $this->assertStringContainsString('2 store views', (string) $restSite->fresh()->wp_version);
+
+        $session->post("/websites/{$restSite->id}/login")
+            ->assertRedirect('https://rest-only.magento-client.test/secret_admin');
+
+        // 3. Magento connector ZIP download + Integrations page does NOT mark Magento as outdated WP plugin
+        $dl = $session->get('/connectors/magento/download')->assertOk();
+        $this->assertStringContainsString('shieldpass-magento-connect-', (string) $dl->headers->get('Content-Disposition'));
+
+        $session->get('/integrations')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('outdatedSites', [])
+                ->where('connectors.laravel.available', true)
+                ->where('connectors.magento.available', true)
+                ->where('connectors.shopify.available', true)
+            );
     }
 }

@@ -242,7 +242,10 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
                         onChange={(val) => updateInstant({ source: val })}
                         options={[
                             { value: '', label: 'All Sources' },
-                            { value: 'wordpress', label: 'WordPress Sites' },
+                            { value: 'wordpress', label: 'WordPress / WooCommerce' },
+                            { value: 'shopify', label: 'Shopify Stores' },
+                            { value: 'laravel', label: 'Laravel Apps' },
+                            { value: 'magento', label: 'Magento / Adobe Commerce' },
                             { value: 'platform', label: 'Central Platform' },
                         ]}
                         searchPlaceholder="Search source…"
@@ -457,9 +460,24 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
                                     </th>
                                     <td data-label="Source" className="px-4 py-3 whitespace-nowrap">
                                         {log.source === 'wordpress' ? (
-                                            <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
                                                 <Globe className="h-3 w-3" aria-hidden="true" />
                                                 <span>WordPress</span>
+                                            </span>
+                                        ) : log.source === 'shopify' ? (
+                                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                                <Globe className="h-3 w-3" aria-hidden="true" />
+                                                <span>Shopify</span>
+                                            </span>
+                                        ) : log.source === 'laravel' ? (
+                                            <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
+                                                <Globe className="h-3 w-3" aria-hidden="true" />
+                                                <span>Laravel</span>
+                                            </span>
+                                        ) : log.source === 'magento' ? (
+                                            <span className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-[11px] font-semibold text-orange-900">
+                                                <Globe className="h-3 w-3" aria-hidden="true" />
+                                                <span>Magento</span>
                                             </span>
                                         ) : (
                                             <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-[11px] font-semibold text-zinc-700">

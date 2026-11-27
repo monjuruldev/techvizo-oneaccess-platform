@@ -19,6 +19,7 @@ use App\Services\WpSecurityPolicyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class PluginCallbackController extends Controller
@@ -139,8 +140,9 @@ class PluginCallbackController extends Controller
             'site_name' => ['required', 'string', 'max:150'],
             'site_url' => ['required', 'url', 'max:255'],
             'admin_path' => ['nullable', 'string', 'max:120'],
-            'platform_type' => ['nullable', 'in:wordpress,woocommerce'],
-            'wp_version' => ['nullable', 'string', 'max:32'],
+            'platform_type' => ['nullable', Rule::in(array_keys(config('shieldpass.platforms')))],
+            'platform_config' => ['nullable', 'array'],
+            'wp_version' => ['nullable', 'string', 'max:64'],
             'plugin_version' => ['nullable', 'string', 'max:32'],
             'php_version' => ['nullable', 'string', 'max:32'],
             'is_https' => ['nullable', 'boolean'],
@@ -241,13 +243,19 @@ class PluginCallbackController extends Controller
         $siteKey = $existing ? $existing->site_key : $this->signer->generateSiteKey();
         $siteSecret = $this->signer->generateSiteSecret();
 
+        $resolvedPlatform = (string) ($validated['platform_type'] ?? $existing?->platform_type ?? Website::PLATFORM_WORDPRESS);
+        $defaultAdminPath = (string) config("shieldpass.platform_meta.{$resolvedPlatform}.default_admin_path", '/wp-admin/');
+        $incomingPlatformConfig = is_array($validated['platform_config'] ?? null) ? $validated['platform_config'] : [];
+
         if ($existing) {
+            $mergedConfig = array_merge(is_array($existing->platform_config) ? $existing->platform_config : [], $incomingPlatformConfig);
             $existing->forceFill([
                 'company_id' => $matchedCompany?->id ?? $matchedBranch?->company_id ?? $existing->company_id,
                 'branch_id' => $matchedBranch?->id ?? $existing->branch_id,
                 'name' => $validated['site_name'],
-                'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
-                'platform_type' => $validated['platform_type'] ?? $existing->platform_type,
+                'admin_path' => ($validated['admin_path'] ?? null) ?: $defaultAdminPath,
+                'platform_type' => $resolvedPlatform,
+                'platform_config' => $mergedConfig !== [] ? $mergedConfig : $existing->platform_config,
                 'site_secret' => $siteSecret,
                 'pairing_token_hash' => null,
                 'pairing_token_expires_at' => null,
@@ -268,8 +276,9 @@ class PluginCallbackController extends Controller
                 'branch_id' => $matchedBranch?->id,
                 'name' => $validated['site_name'],
                 'url' => $normalizedUrl,
-                'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
-                'platform_type' => $validated['platform_type'] ?? Website::PLATFORM_WORDPRESS,
+                'admin_path' => ($validated['admin_path'] ?? null) ?: $defaultAdminPath,
+                'platform_type' => $resolvedPlatform,
+                'platform_config' => $incomingPlatformConfig !== [] ? $incomingPlatformConfig : null,
                 'environment' => 'production',
                 'site_key' => $siteKey,
                 'site_secret' => $siteSecret,

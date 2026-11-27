@@ -250,7 +250,7 @@ class ActivityLogController extends Controller
             });
         }
 
-        if ($filters['source'] !== '' && in_array($filters['source'], ['platform', 'wordpress'], true)) {
+        if ($filters['source'] !== '' && in_array($filters['source'], ['platform', 'wordpress', 'shopify', 'laravel', 'magento'], true)) {
             $query->where('source', $filters['source']);
         }
 

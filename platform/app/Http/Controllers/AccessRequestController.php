@@ -172,6 +172,7 @@ class AccessRequestController extends Controller
             'companies' => $companies,
             'branches' => $branches,
             'wpRoles' => config('shieldpass.wp_roles'),
+            'platforms' => config('shieldpass.platforms'),
             'projectTiers' => config('shieldpass.project_tiers'),
             'filters' => [
                 'status' => $statusFilter,

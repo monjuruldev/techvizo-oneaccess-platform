@@ -1,0 +1,18 @@
+{
+    "name": "shieldpass/magento2-connect",
+    "description": "Official ShieldPass connector module for Magento 2 & Adobe Commerce (2.4.x). Enables passwordless single-use HMAC-SHA256 one-click Admin SSO, live edition/version & module telemetry, admin user sync, and instant remote session & token revocation.",
+    "type": "magento2-module",
+    "version": "1.0.0",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.1|^8.2|^8.3|^8.4"
+    },
+    "autoload": {
+        "files": [
+            "registration.php"
+        ],
+        "psr-4": {
+            "ShieldPass\\Connect\\": ""
+        }
+    }
+}

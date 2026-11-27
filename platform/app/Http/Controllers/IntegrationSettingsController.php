@@ -55,10 +55,10 @@ class IntegrationSettingsController extends Controller
                 'download_url' => route('integrations.releases.download', $r),
             ]);
 
-        $activeVersion = $activeRelease?->version ?? config('shieldpass.plugin_version', '1.0.0');
-        $connectedSites = Website::query()->where('connection_status', Website::STATUS_CONNECTED)->get(['id', 'name', 'url', 'plugin_version']);
+        $activeVersion = $activeRelease?->version ?? config('shieldpass.plugin_version', '1.3.0');
+        $connectedSites = Website::query()->where('connection_status', Website::STATUS_CONNECTED)->get(['id', 'name', 'url', 'platform_type', 'plugin_version']);
         $outdatedSites = $connectedSites->filter(
-            fn (Website $w) => ! empty($w->plugin_version) && version_compare($w->plugin_version, $activeVersion, '<')
+            fn (Website $w) => $w->isWordPressFamily() && ! empty($w->plugin_version) && version_compare($w->plugin_version, $activeVersion, '<')
         )->values()->map(fn (Website $w) => [
             'id' => $w->id,
             'name' => $w->name,
@@ -103,6 +103,7 @@ class IntegrationSettingsController extends Controller
                 'update_endpoint' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/update/check',
             ],
             'releases' => $releases,
+            'connectors' => WpPluginController::platformConnectorsCatalog(),
             'outdatedSites' => $outdatedSites,
             'platformUrl' => rtrim((string) config('app.url'), '/'),
             'connectedCount' => $connectedSites->count(),

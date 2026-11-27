@@ -25,8 +25,11 @@ jobs:
           cache: 'npm'
           cache-dependency-path: platform/package-lock.json
 
-      - name: Lint WordPress Connector Plugin
-        run: find wp-plugin/shieldpass-connect -name "*.php" -print0 | xargs -0 -n1 php -l
+      - name: Lint WordPress, Laravel & Magento Connectors
+        run: |
+          find wp-plugin/shieldpass-connect -name "*.php" -print0 | xargs -0 -n1 php -l
+          find connectors/shieldpass-laravel -name "*.php" -print0 | xargs -0 -n1 php -l
+          find connectors/shieldpass-magento -name "*.php" -print0 | xargs -0 -n1 php -l
 
       - name: Install Laravel & Frontend Dependencies
         working-directory: platform
@@ -42,8 +45,8 @@ jobs:
           php artisan key:generate
           php artisan test
 
-      - name: Package WordPress Connector Plugin
-        run: bash scripts/build-wp-plugin.sh
+      - name: Package Platform Connectors
+        run: bash scripts/build-connectors.sh
 
   deploy:
     needs: verify

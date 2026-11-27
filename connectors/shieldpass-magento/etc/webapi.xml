@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<routes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Webapi:etc/webapi.xsd">
+    <route url="/V1/shieldpass/verify" method="POST">
+        <service class="ShieldPass\Connect\Api\ConnectorInterface" method="verify"/>
+        <resources>
+            <resource ref="anonymous"/>
+        </resources>
+    </route>
+    <route url="/V1/shieldpass/health" method="POST">
+        <service class="ShieldPass\Connect\Api\ConnectorInterface" method="health"/>
+        <resources>
+            <resource ref="anonymous"/>
+        </resources>
+    </route>
+    <route url="/V1/shieldpass/revoke" method="POST">
+        <service class="ShieldPass\Connect\Api\ConnectorInterface" method="revoke"/>
+        <resources>
+            <resource ref="anonymous"/>
+        </resources>
+    </route>
+    <route url="/V1/shieldpass/restore" method="POST">
+        <service class="ShieldPass\Connect\Api\ConnectorInterface" method="restore"/>
+        <resources>
+            <resource ref="anonymous"/>
+        </resources>
+    </route>
+    <route url="/V1/shieldpass/provision-user" method="POST">
+        <service class="ShieldPass\Connect\Api\ConnectorInterface" method="provisionUser"/>
+        <resources>
+            <resource ref="anonymous"/>
+        </resources>
+    </route>
+    <route url="/V1/shieldpass/rotate-secret" method="POST">
+        <service class="ShieldPass\Connect\Api\ConnectorInterface" method="rotateSecret"/>
+        <resources>
+            <resource ref="anonymous"/>
+        </resources>
+    </route>
+    <route url="/V1/shieldpass/disconnect" method="POST">
+        <service class="ShieldPass\Connect\Api\ConnectorInterface" method="disconnect"/>
+        <resources>
+            <resource ref="anonymous"/>
+        </resources>
+    </route>
+</routes>

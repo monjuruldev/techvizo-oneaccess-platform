@@ -535,6 +535,21 @@ class GitHubPlatformUpdater
                 File::copy($distPluginZip, $targetZip);
             }
 
+            foreach (['laravel', 'magento'] as $connectorKey) {
+                $connSrc = $repoExtractRoot."/connectors/shieldpass-{$connectorKey}";
+                $connDst = dirname(base_path())."/connectors/shieldpass-{$connectorKey}";
+                if (is_dir($connSrc) && is_writable(dirname(base_path()))) {
+                    File::ensureDirectoryExists(dirname($connDst));
+                    File::copyDirectory($connSrc, $connDst);
+                }
+                $connZipSrc = $repoExtractRoot."/dist/shieldpass-{$connectorKey}-connect.zip";
+                $connZipDst = resource_path("connectors/shieldpass-{$connectorKey}-connect.zip");
+                if (is_file($connZipSrc)) {
+                    File::ensureDirectoryExists(dirname($connZipDst));
+                    File::copy($connZipSrc, $connZipDst);
+                }
+            }
+
             return [
                 'ok' => true,
                 'output' => "Extracted and synced {$copied} application paths cleanly (preserved .env, storage, vendor).",

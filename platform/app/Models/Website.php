@@ -20,6 +20,25 @@ class Website extends Model
 
     public const PLATFORM_WORDPRESS = 'wordpress';
     public const PLATFORM_WOOCOMMERCE = 'woocommerce';
+    public const PLATFORM_SHOPIFY = 'shopify';
+    public const PLATFORM_LARAVEL = 'laravel';
+    public const PLATFORM_MAGENTO = 'magento';
+
+    public const PLATFORMS_ALL = [
+        self::PLATFORM_WORDPRESS,
+        self::PLATFORM_WOOCOMMERCE,
+        self::PLATFORM_SHOPIFY,
+        self::PLATFORM_LARAVEL,
+        self::PLATFORM_MAGENTO,
+    ];
+
+    public const SHOPIFY_AUTH_ADMIN_API = 'admin_api';
+    public const SHOPIFY_AUTH_MULTIPASS = 'multipass';
+    public const SHOPIFY_AUTH_PORTAL_ONLY = 'portal_only';
+
+    public const CONNECTOR_MODE_SIGNED = 'connector';
+    public const CONNECTOR_MODE_REST_API = 'rest_api';
+    public const CONNECTOR_MODE_PORTAL_ONLY = 'portal_only';
 
     public const CPANEL_AUTH_CREDENTIALS = 'credentials';
     public const CPANEL_AUTH_WHM_TOKEN = 'whm_token';
@@ -60,6 +79,8 @@ class Website extends Model
         'cpanel_whm_api_token',
         'cpanel_allow_employees',
         'platform_type',
+        'platform_config',
+        'platform_credentials',
         'environment',
         'tier_priority',
         'site_key',
@@ -100,6 +121,7 @@ class Website extends Model
         'pairing_token_hash',
         'cpanel_password',
         'cpanel_whm_api_token',
+        'platform_credentials',
     ];
 
     protected function casts(): array
@@ -107,6 +129,8 @@ class Website extends Model
         return [
             'site_secret' => 'encrypted',
             'previous_site_secret' => 'encrypted',
+            'platform_config' => 'array',
+            'platform_credentials' => 'encrypted:array',
             'cpanel_enabled' => 'boolean',
             'cpanel_password' => 'encrypted',
             'cpanel_whm_api_token' => 'encrypted',
@@ -202,14 +226,244 @@ class Website extends Model
         return $this->hasMany(WebsiteWpCredential::class);
     }
 
+    public function isWordPressFamily(): bool
+    {
+        return in_array($this->platform_type, [self::PLATFORM_WORDPRESS, self::PLATFORM_WOOCOMMERCE], true);
+    }
+
+    public function isShopify(): bool
+    {
+        return $this->platform_type === self::PLATFORM_SHOPIFY;
+    }
+
+    public function isLaravel(): bool
+    {
+        return $this->platform_type === self::PLATFORM_LARAVEL;
+    }
+
+    public function isMagento(): bool
+    {
+        return $this->platform_type === self::PLATFORM_MAGENTO;
+    }
+
+    public function platformLabel(): string
+    {
+        return (string) config("shieldpass.platforms.{$this->platform_type}", ucfirst((string) $this->platform_type));
+    }
+
+    public function adminLabel(): string
+    {
+        return (string) config("shieldpass.platform_meta.{$this->platform_type}.admin_label", 'Admin Panel');
+    }
+
+    public function logSource(): string
+    {
+        return match ($this->platform_type) {
+            self::PLATFORM_SHOPIFY => 'shopify',
+            self::PLATFORM_LARAVEL => 'laravel',
+            self::PLATFORM_MAGENTO => 'magento',
+            default => 'wordpress',
+        };
+    }
+
+    public function defaultAdminPath(): string
+    {
+        return (string) config("shieldpass.platform_meta.{$this->platform_type}.default_admin_path", '/wp-admin/');
+    }
+
+    public function platformConfigValue(string $key, mixed $default = null): mixed
+    {
+        $cfg = is_array($this->platform_config) ? $this->platform_config : [];
+
+        return $cfg[$key] ?? $default;
+    }
+
+    public function platformCredentialValue(string $key, mixed $default = null): mixed
+    {
+        try {
+            $creds = is_array($this->platform_credentials) ? $this->platform_credentials : [];
+        } catch (\Throwable) {
+            return $default;
+        }
+
+        return $creds[$key] ?? $default;
+    }
+
+    public function connectorMode(): string
+    {
+        if ($this->isShopify()) {
+            return (string) $this->platformConfigValue('auth_mode', self::SHOPIFY_AUTH_ADMIN_API);
+        }
+
+        if ($this->isLaravel() || $this->isMagento()) {
+            return (string) $this->platformConfigValue('connector_mode', self::CONNECTOR_MODE_SIGNED);
+        }
+
+        return self::CONNECTOR_MODE_SIGNED;
+    }
+
+    public function usesSignedConnector(): bool
+    {
+        if ($this->isWordPressFamily()) {
+            return true;
+        }
+
+        if ($this->isLaravel() || $this->isMagento()) {
+            return $this->connectorMode() === self::CONNECTOR_MODE_SIGNED;
+        }
+
+        return false;
+    }
+
+    public function isMagentoRestMode(): bool
+    {
+        return $this->isMagento() && $this->connectorMode() === self::CONNECTOR_MODE_REST_API;
+    }
+
+    public function isPortalOnlyMode(): bool
+    {
+        if ($this->isShopify()) {
+            return $this->connectorMode() === self::SHOPIFY_AUTH_PORTAL_ONLY;
+        }
+
+        if ($this->isLaravel() || $this->isMagento()) {
+            return $this->connectorMode() === self::CONNECTOR_MODE_PORTAL_ONLY;
+        }
+
+        return false;
+    }
+
+    public function hasShopifyApiToken(): bool
+    {
+        return trim((string) $this->platformCredentialValue('admin_api_token', '')) !== '';
+    }
+
+    public function hasShopifyMultipassSecret(): bool
+    {
+        return trim((string) $this->platformCredentialValue('multipass_secret', '')) !== '';
+    }
+
+    public function hasMagentoRestToken(): bool
+    {
+        return trim((string) $this->platformCredentialValue('rest_api_token', '')) !== '';
+    }
+
+    public function shopifyStoreDomain(): string
+    {
+        $configured = trim((string) $this->platformConfigValue('shop_domain', ''));
+        if ($configured !== '') {
+            $host = parse_url(str_contains($configured, '://') ? $configured : 'https://'.$configured, PHP_URL_HOST);
+
+            return strtolower((string) ($host ?: $configured));
+        }
+
+        $host = parse_url((string) $this->url, PHP_URL_HOST);
+
+        return strtolower((string) ($host ?: ''));
+    }
+
+    public function shopifyStoreHandle(): string
+    {
+        $explicit = trim((string) $this->platformConfigValue('store_handle', ''));
+        if ($explicit !== '') {
+            return strtolower(preg_replace('/[^a-z0-9-]/i', '', $explicit) ?: '');
+        }
+
+        $domain = $this->shopifyStoreDomain();
+        if (str_ends_with($domain, '.myshopify.com')) {
+            return substr($domain, 0, -strlen('.myshopify.com'));
+        }
+
+        $firstLabel = explode('.', $domain)[0] ?? '';
+
+        return strtolower(preg_replace('/[^a-z0-9-]/i', '', $firstLabel) ?: '');
+    }
+
+    public function resolvedAdminUrl(): string
+    {
+        if ($this->isShopify()) {
+            $handle = $this->shopifyStoreHandle();
+            if ($handle !== '') {
+                return "https://admin.shopify.com/store/{$handle}";
+            }
+            $domain = $this->shopifyStoreDomain();
+            if ($domain !== '') {
+                return "https://{$domain}/admin";
+            }
+        }
+
+        $adminPath = trim((string) ($this->admin_path ?: $this->defaultAdminPath()));
+        if ($this->isMagento()) {
+            $frontname = trim((string) $this->platformConfigValue('admin_frontname', ''), '/');
+            if ($frontname !== '') {
+                $adminPath = '/'.$frontname;
+            }
+        }
+
+        if (str_starts_with(strtolower($adminPath), 'https://') || str_starts_with(strtolower($adminPath), 'http://')) {
+            return $adminPath;
+        }
+
+        return rtrim($this->url, '/').'/'.ltrim($adminPath, '/');
+    }
+
+    public function restEndpointPath(string $slug): string
+    {
+        $clean = ltrim($slug, '/');
+
+        return match ($this->platform_type) {
+            self::PLATFORM_LARAVEL => '/shieldpass/v1/'.$clean,
+            self::PLATFORM_MAGENTO => '/rest/V1/shieldpass/'.$clean,
+            default => '/wp-json/shieldpass/v1/'.$clean,
+        };
+    }
+
     public function restEndpoint(string $path): string
     {
-        return rtrim($this->url, '/').'/wp-json/shieldpass/v1/'.ltrim($path, '/');
+        return rtrim($this->url, '/').$this->restEndpointPath($path);
     }
 
     public function ssoCallbackUrl(): string
     {
-        return rtrim($this->url, '/').'/?shieldpass_sso=callback';
+        return match ($this->platform_type) {
+            self::PLATFORM_LARAVEL, self::PLATFORM_MAGENTO => rtrim($this->url, '/').'/shieldpass/sso/callback',
+            self::PLATFORM_SHOPIFY => $this->resolvedAdminUrl(),
+            default => rtrim($this->url, '/').'/?shieldpass_sso=callback',
+        };
+    }
+
+    /**
+     * Safe public summary of platform configuration (never exposes raw secrets).
+     *
+     * @return array<string, mixed>
+     */
+    public function safePlatformSummary(): array
+    {
+        $cfg = is_array($this->platform_config) ? $this->platform_config : [];
+
+        return [
+            'platform_type' => $this->platform_type,
+            'platform_label' => $this->platformLabel(),
+            'admin_label' => $this->adminLabel(),
+            'connector_mode' => $this->connectorMode(),
+            'uses_signed_connector' => $this->usesSignedConnector(),
+            'resolved_admin_url' => $this->resolvedAdminUrl(),
+            'shop_domain' => $this->isShopify() ? $this->shopifyStoreDomain() : null,
+            'store_handle' => $this->isShopify() ? $this->shopifyStoreHandle() : null,
+            'api_version' => (string) ($cfg['api_version'] ?? '2025-01'),
+            'plan_name' => $cfg['plan_name'] ?? null,
+            'currency' => $cfg['currency'] ?? null,
+            'collaborator_code' => $cfg['collaborator_code'] ?? null,
+            'auth_mode' => $cfg['auth_mode'] ?? ($this->isShopify() ? self::SHOPIFY_AUTH_ADMIN_API : null),
+            'has_shopify_api_token' => $this->hasShopifyApiToken(),
+            'has_shopify_multipass' => $this->hasShopifyMultipassSecret(),
+            'auth_guard' => (string) ($cfg['auth_guard'] ?? 'web'),
+            'user_model' => (string) ($cfg['user_model'] ?? 'App\\Models\\User'),
+            'app_env' => $cfg['app_env'] ?? null,
+            'admin_frontname' => (string) ($cfg['admin_frontname'] ?? 'admin'),
+            'edition' => $cfg['edition'] ?? null,
+            'has_magento_rest_token' => $this->hasMagentoRestToken(),
+        ];
     }
 
     public function hasConfiguredCpanelLogin(): bool

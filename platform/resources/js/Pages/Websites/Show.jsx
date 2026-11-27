@@ -6,6 +6,7 @@ import {
     ArrowLeft,
     CheckCircle2,
     ChevronRight,
+    Download,
     Eye,
     KeyRound,
     Package,
@@ -28,6 +29,8 @@ import CpanelConfigFields from '@/Components/CpanelConfigFields';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
+import PlatformBadge, { getPlatformMeta } from '@/Components/PlatformBadge';
+import PlatformConfigFields from '@/Components/PlatformConfigFields';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import RotateSecretModal from '@/Components/RotateSecretModal';
 import SearchableSelect from '@/Components/SearchableSelect';
@@ -36,9 +39,25 @@ import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 
-export default function WebsitesShow({ website, permissions, employees, projects, companies = [], branches = [], wpRoles, platforms, projectTiers = {} }) {
+export default function WebsitesShow({
+    website,
+    permissions,
+    employees,
+    projects,
+    companies = [],
+    branches = [],
+    wpRoles,
+    platformRoles = {},
+    platforms,
+    projectTiers = {},
+    connectorDownloads = {},
+}) {
     const { auth } = usePage().props;
     const user = auth?.user;
+    const isWpFamily = ['wordpress', 'woocommerce'].includes(website.platform_type);
+    const pSummary = website.platform_summary || {};
+    const platformMeta = getPlatformMeta(website.platform_type);
+    const activeRolesMap = platformRoles[website.platform_type] || wpRoles;
 
     // Popup Modal states (Plugins, Themes, Assigned Employees; Activity Logs opens dedicated full page)
     const [showPluginsModal, setShowPluginsModal] = useState(false);
@@ -47,6 +66,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
     const [showGrant, setShowGrant] = useState(false);
     const [showDefaultUserModal, setShowDefaultUserModal] = useState(false);
     const [showCpanelModal, setShowCpanelModal] = useState(false);
+    const [showPlatformModal, setShowPlatformModal] = useState(false);
     const [showEdit, setShowEdit] = useState(false);
     const [showRotateSecret, setShowRotateSecret] = useState(false);
     const [showWpPasswords, setShowWpPasswords] = useState(false);
@@ -84,7 +104,62 @@ export default function WebsitesShow({ website, permissions, employees, projects
         cpanel_whm_api_token: '',
         clear_cpanel_whm_api_token: false,
         cpanel_allow_employees: Boolean(website.cpanel_allow_employees ?? true),
+        shopify_shop_domain: pSummary.shop_domain || '',
+        shopify_store_handle: pSummary.store_handle || '',
+        shopify_api_version: pSummary.api_version || '2025-01',
+        shopify_auth_mode: pSummary.auth_mode || 'admin_api',
+        shopify_admin_api_token: '',
+        clear_shopify_admin_api_token: false,
+        shopify_multipass_secret: '',
+        clear_shopify_multipass_secret: false,
+        shopify_collaborator_code: pSummary.collaborator_code || '',
+        connector_mode: pSummary.connector_mode || 'connector',
+        laravel_auth_guard: pSummary.auth_guard || 'web',
+        laravel_user_model: pSummary.user_model || 'App\\Models\\User',
+        magento_admin_frontname: pSummary.admin_frontname || 'admin',
+        magento_edition: pSummary.edition || 'Magento Open Source',
+        magento_rest_api_token: '',
+        clear_magento_rest_api_token: false,
     });
+
+    const platformForm = useForm({
+        admin_path: website.admin_path || platformMeta.defaultAdminPath,
+        shopify_shop_domain: pSummary.shop_domain || '',
+        shopify_store_handle: pSummary.store_handle || '',
+        shopify_api_version: pSummary.api_version || '2025-01',
+        shopify_auth_mode: pSummary.auth_mode || 'admin_api',
+        shopify_admin_api_token: '',
+        clear_shopify_admin_api_token: false,
+        shopify_multipass_secret: '',
+        clear_shopify_multipass_secret: false,
+        shopify_collaborator_code: pSummary.collaborator_code || '',
+        connector_mode: pSummary.connector_mode || 'connector',
+        laravel_auth_guard: pSummary.auth_guard || 'web',
+        laravel_user_model: pSummary.user_model || 'App\\Models\\User',
+        magento_admin_frontname: pSummary.admin_frontname || 'admin',
+        magento_edition: pSummary.edition || 'Magento Open Source',
+        magento_rest_api_token: '',
+        clear_magento_rest_api_token: false,
+    });
+
+    const submitPlatformConfig = (e) => {
+        e.preventDefault();
+        platformForm.put(`/websites/${website.id}/platform-config`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                platformForm.setData((prev) => ({
+                    ...prev,
+                    shopify_admin_api_token: '',
+                    clear_shopify_admin_api_token: false,
+                    shopify_multipass_secret: '',
+                    clear_shopify_multipass_secret: false,
+                    magento_rest_api_token: '',
+                    clear_magento_rest_api_token: false,
+                }));
+                setShowPlatformModal(false);
+            },
+        });
+    };
 
     const cpanelForm = useForm({
         cpanel_enabled: Boolean(website.cpanel_enabled),
@@ -423,14 +498,19 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         </div>
                         <div>
                             <dt className="text-xs font-medium text-zinc-500">Platform &amp; Transport</dt>
-                            <dd className="mt-0.5 capitalize text-zinc-800">
-                                {website.platform_type} • {website.environment} • {website.is_https ? 'HTTPS' : 'HTTP'}
+                            <dd className="mt-1 flex flex-wrap items-center gap-2 text-zinc-800">
+                                <PlatformBadge platformType={website.platform_type} compact />
+                                <span className="text-xs capitalize text-zinc-600">
+                                    {website.environment} • {website.is_https ? 'HTTPS' : 'HTTP'}
+                                </span>
                             </dd>
                         </div>
                         <div>
-                            <dt className="text-xs font-medium text-zinc-500">Server Versions</dt>
+                            <dt className="text-xs font-medium text-zinc-500">Platform Runtime &amp; Versions</dt>
                             <dd className="mt-0.5 font-mono text-xs text-zinc-800">
-                                WP {website.wp_version || '—'} • PHP {website.php_version || '—'} • Connect v{website.plugin_version || '—'}
+                                {isWpFamily
+                                    ? `WP ${website.wp_version || '—'} • PHP ${website.php_version || '—'} • Connect v${website.plugin_version || '—'}`
+                                    : `${website.wp_version || platformMeta.label}${website.php_version ? ` • ${website.php_version}` : ''}${website.plugin_version ? ` • ${website.plugin_version}` : ''}`}
                             </dd>
                         </div>
                         <div>
@@ -444,9 +524,68 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                 {website.last_health_latency_ms ? ` (${website.last_health_latency_ms}ms)` : ''}
                             </dd>
                         </div>
+                        {!isWpFamily && (
+                            <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-3">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                    <dt className="flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-800">
+                                        <span>{platformMeta.label} Integration</span>
+                                        <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10.5px] font-semibold text-zinc-700 ring-1 ring-zinc-200">
+                                            {pSummary.connector_mode || 'connector'}
+                                        </span>
+                                    </dt>
+                                    <dd className="flex flex-wrap items-center gap-2 text-xs text-zinc-600">
+                                        {website.platform_type === 'shopify' && (
+                                            <>
+                                                {pSummary.shop_domain && <code className="rounded bg-white px-2 py-0.5 font-mono text-[11px] ring-1 ring-zinc-200">{pSummary.shop_domain}</code>}
+                                                {pSummary.plan_name && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">{pSummary.plan_name}</span>}
+                                                {pSummary.currency && <span>Currency: <strong>{pSummary.currency}</strong></span>}
+                                                {pSummary.has_shopify_api_token && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200">Admin API Token Saved</span>}
+                                                {pSummary.has_shopify_multipass && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-700 ring-1 ring-sky-200">Multipass Enabled</span>}
+                                                {pSummary.collaborator_code && <span>Collaborator Code: <code className="font-mono font-semibold text-zinc-900">{pSummary.collaborator_code}</code></span>}
+                                            </>
+                                        )}
+                                        {website.platform_type === 'laravel' && (
+                                            <>
+                                                <span>Guard: <code className="font-mono font-semibold text-zinc-900">{pSummary.auth_guard || 'web'}</code></span>
+                                                <span>• Model: <code className="font-mono text-[11px] text-zinc-800">{pSummary.user_model || 'App\\Models\\User'}</code></span>
+                                                {pSummary.app_env && <span>• Env: <strong className="uppercase">{pSummary.app_env}</strong></span>}
+                                            </>
+                                        )}
+                                        {website.platform_type === 'magento' && (
+                                            <>
+                                                <span>Admin Path: <code className="font-mono font-semibold text-zinc-900">/{pSummary.admin_frontname || 'admin'}</code></span>
+                                                {pSummary.edition && <span>• Edition: <strong>{pSummary.edition}</strong></span>}
+                                                {pSummary.has_magento_rest_token && <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[10.5px] font-semibold text-orange-900">REST Token Saved</span>}
+                                            </>
+                                        )}
+                                    </dd>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {(website.platform_type === 'laravel' || website.platform_type === 'magento') && connectorDownloads[website.platform_type] && (
+                                        <a
+                                            href={connectorDownloads[website.platform_type]}
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
+                                        >
+                                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                            <span>Download Connector</span>
+                                        </a>
+                                    )}
+                                    {user?.can_manage_websites && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowPlatformModal(true)}
+                                            className="rounded-lg border border-zinc-900 bg-zinc-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800"
+                                        >
+                                            Configure {platformMeta.shortLabel}
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                        {website.platform_type !== 'shopify' && (
                         <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5">
                             <div>
-                                <dt className="text-xs font-medium text-zinc-500">Default WordPress SSO User ({(website.wp_users || []).length} synced)</dt>
+                                <dt className="text-xs font-medium text-zinc-500">Default {platformMeta.shortLabel} SSO User ({(website.wp_users || []).length} synced)</dt>
                                 <dd className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-900">
                                     {website.default_wp_user_login ? (
                                         <>
@@ -454,14 +593,14 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                                 @{website.default_wp_user_login}
                                             </code>
                                             <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
-                                                {wpRoles[website.default_wp_role] || website.default_wp_role || 'administrator'}
+                                                {activeRolesMap[website.default_wp_role] || website.default_wp_role || 'administrator'}
                                             </span>
                                             {website.default_wp_user_email && (
                                                 <span className="text-zinc-500">{website.default_wp_user_email}</span>
                                             )}
                                         </>
                                     ) : (
-                                        <span className="text-zinc-500">Run Verify Connection or Health Check to sync WordPress users.</span>
+                                        <span className="text-zinc-500">Run Verify Connection or Health Check to sync {platformMeta.shortLabel} users.</span>
                                     )}
                                 </dd>
                             </div>
@@ -478,6 +617,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                 </button>
                             )}
                         </div>
+                        )}
                         <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-200/70 bg-orange-50/40 px-3.5 py-2.5">
                             <div>
                                 <dt className="flex items-center gap-1.5 text-xs font-medium text-zinc-600">
@@ -546,7 +686,9 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         <div>
                             <h2 className="text-base font-semibold text-zinc-950">Connector Controls</h2>
                             <p className="mt-1 text-xs text-zinc-500">
-                                Verify connectivity, rotate encrypted credentials, or disconnect to unlock plugin removal in WordPress.
+                                {isWpFamily
+                                    ? 'Verify connectivity, rotate encrypted credentials, or disconnect to unlock plugin removal in WordPress.'
+                                    : `Verify ${platformMeta.label} connectivity, manage encrypted integration tokens, or disconnect access.`}
                             </p>
                         </div>
 
@@ -560,16 +702,29 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                 <span>Verify Connection</span>
                             </button>
 
-                            <button
-                                type="button"
-                                onClick={() => setShowRotateSecret(true)}
-                                className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-3 text-xs font-semibold text-sky-900 hover:bg-sky-100"
-                            >
-                                <KeyRound className="h-4 w-4" aria-hidden="true" />
-                                <span>Rotate Site Secret</span>
-                            </button>
+                            {!isWpFamily && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPlatformModal(true)}
+                                    className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-zinc-50 px-3 text-xs font-semibold text-zinc-900 hover:bg-zinc-100"
+                                >
+                                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                                    <span>Configure {platformMeta.shortLabel} Integration</span>
+                                </button>
+                            )}
 
-                            {website.can_reveal_wp_passwords && (
+                            {pSummary.uses_signed_connector !== false && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowRotateSecret(true)}
+                                    className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-3 text-xs font-semibold text-sky-900 hover:bg-sky-100"
+                                >
+                                    <KeyRound className="h-4 w-4" aria-hidden="true" />
+                                    <span>Rotate Site Secret</span>
+                                </button>
+                            )}
+
+                            {isWpFamily && website.can_reveal_wp_passwords && (
                                 <button
                                     type="button"
                                     onClick={() => setShowWpPasswords(true)}
@@ -599,9 +754,11 @@ export default function WebsitesShow({ website, permissions, employees, projects
                             >
                                 <Unplug className="h-4 w-4" aria-hidden="true" />
                                 <span>
-                                    {website.connection_status === 'disconnected'
-                                        ? 'Retry Remote WP Unlock'
-                                        : 'Disconnect & Unlock WP Plugin'}
+                                    {isWpFamily
+                                        ? website.connection_status === 'disconnected'
+                                            ? 'Retry Remote WP Unlock'
+                                            : 'Disconnect & Unlock WP Plugin'
+                                        : `Disconnect ${platformMeta.shortLabel}`}
                                 </span>
                             </button>
 
@@ -1142,6 +1299,16 @@ export default function WebsitesShow({ website, permissions, employees, projects
                             <input id="edit-admin" type="text" value={editForm.data.admin_path} onChange={(e) => editForm.setData('admin_path', e.target.value)} className="min-h-[44px] w-full border px-3.5" />
                         </div>
                     </div>
+                    <PlatformConfigFields
+                        platformType={editForm.data.platform_type}
+                        data={editForm.data}
+                        setData={editForm.setData}
+                        errors={editForm.errors}
+                        isEdit
+                        hasSavedShopifyToken={Boolean(pSummary.has_shopify_api_token)}
+                        hasSavedShopifyMultipass={Boolean(pSummary.has_shopify_multipass)}
+                        hasSavedMagentoToken={Boolean(pSummary.has_magento_rest_token)}
+                    />
                     <label className="flex items-center gap-2.5 text-sm text-zinc-700">
                         <input type="checkbox" checked={editForm.data.is_active} onChange={(e) => editForm.setData('is_active', e.target.checked)} />
                         <span>Website is active and enabled for one-click login</span>
@@ -1264,8 +1431,64 @@ export default function WebsitesShow({ website, permissions, employees, projects
                 </div>
             </ModalDialog>
 
+            {/* Dedicated Platform Integration Modal (Shopify / Laravel / Magento) */}
+            {!isWpFamily && (
+                <ModalDialog
+                    open={showPlatformModal}
+                    onClose={() => setShowPlatformModal(false)}
+                    title={`Configure ${platformMeta.label} — ${website.name}`}
+                    description={`Update encrypted API tokens, SSO settings, and admin routing for this ${platformMeta.label} site.`}
+                    maxWidth="max-w-2xl"
+                >
+                    <form onSubmit={submitPlatformConfig} method="POST" action={`/websites/${website.id}/platform-config`} className="space-y-4">
+                        <PlatformConfigFields
+                            platformType={website.platform_type}
+                            data={platformForm.data}
+                            setData={platformForm.setData}
+                            errors={platformForm.errors}
+                            isEdit
+                            hasSavedShopifyToken={Boolean(pSummary.has_shopify_api_token)}
+                            hasSavedShopifyMultipass={Boolean(pSummary.has_shopify_multipass)}
+                            hasSavedMagentoToken={Boolean(pSummary.has_magento_rest_token)}
+                        />
+                        <div className="space-y-1.5">
+                            <label htmlFor="plat-admin-path" className="block text-xs font-semibold text-zinc-800">
+                                Admin Path
+                            </label>
+                            <input
+                                id="plat-admin-path"
+                                name="admin_path"
+                                type="text"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                value={platformForm.data.admin_path}
+                                onChange={(e) => platformForm.setData('admin_path', e.target.value)}
+                                className="min-h-[42px] w-full rounded-xl border border-zinc-300 px-3 font-mono text-xs"
+                            />
+                        </div>
+                        <div className="flex justify-end gap-3 border-t border-zinc-100 pt-3">
+                            <button
+                                type="button"
+                                onClick={() => setShowPlatformModal(false)}
+                                className="min-h-[42px] rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-700"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={platformForm.processing}
+                                className="min-h-[42px] rounded-xl bg-zinc-950 px-5 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                            >
+                                {platformForm.processing ? 'Saving…' : 'Save Platform Settings'}
+                            </button>
+                        </div>
+                    </form>
+                </ModalDialog>
+            )}
+
             {/* Encrypted WordPress Password Vault (Server Super Admin, Server Admin, Owning Company Admin only) */}
-            {website.can_reveal_wp_passwords && (
+            {isWpFamily && website.can_reveal_wp_passwords && (
                 <ShowWpPasswordsModal
                     open={showWpPasswords}
                     onClose={() => setShowWpPasswords(false)}

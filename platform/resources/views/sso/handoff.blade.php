@@ -72,13 +72,13 @@
         </div>
         <div class="spinner" aria-hidden="true"></div>
         <h1>Authenticating with {{ $websiteName }}</h1>
-        <p>Establishing a single-use, signed WordPress session as <strong>{{ ! empty($wpUserLogin) ? $wpUserLogin . ' (' . $wpRole . ')' : $wpRole }}</strong>. Token expires in {{ $ttl }}s.</p>
+        <p>Establishing a single-use, signed {{ $platformLabel ?? 'WordPress' }} session as <strong>{{ ! empty($wpUserLogin) ? $wpUserLogin . ' (' . $wpRole . ')' : $wpRole }}</strong>. Token expires in {{ $ttl }}s.</p>
         <div class="meta">{{ $websiteUrl }}</div>
 
         <form id="shieldpass-sso-form" method="POST" action="{{ $callbackUrl }}">
             <input type="hidden" name="shieldpass_token" value="{{ $token }}">
             <input type="hidden" name="shieldpass_site_key" value="{{ $siteKey }}">
-            <button type="submit">Continue to WordPress Admin</button>
+            <button type="submit">Continue to {{ $adminLabel ?? 'WordPress Admin' }}</button>
         </form>
     </main>
     <script>

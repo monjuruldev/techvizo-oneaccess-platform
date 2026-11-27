@@ -121,6 +121,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::put('/websites/{website}', [WebsiteController::class, 'update'])->middleware('permission:websites.manage')->name('websites.update');
     Route::put('/websites/{website}/default-wp-user', [WebsiteController::class, 'updateDefaultWpUser'])->middleware('permission:websites.manage')->name('websites.default-wp-user');
     Route::put('/websites/{website}/cpanel', [WebsiteController::class, 'updateCpanel'])->middleware('permission:websites.manage')->name('websites.cpanel.update');
+    Route::put('/websites/{website}/platform-config', [WebsiteController::class, 'updatePlatformConfig'])->middleware('permission:websites.manage')->name('websites.platform-config.update');
     Route::delete('/websites/{website}', [WebsiteController::class, 'destroy'])->middleware('permission:websites.manage')->name('websites.destroy');
     Route::post('/websites/{website}/verify', [WebsiteController::class, 'verify'])->middleware('permission:websites.manage')->name('websites.verify');
     Route::post('/websites/{website}/health-check', [WebsiteController::class, 'healthCheck'])->middleware('permission:websites.health_check,websites.manage')->name('websites.health');
@@ -218,10 +219,13 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::post('/integrations/registration-key/rotate', [IntegrationSettingsController::class, 'rotateRegistrationKey'])->name('integrations.registration-key.rotate');
     });
 
-    // 8b. WordPress Plugin Downloads & Release Notes (Accessible to ALL Authenticated Users)
+    // 8b. Platform Connectors & Plugin Downloads (WordPress, Laravel, Magento, Shopify — Accessible to ALL Authenticated Users)
     Route::get('/wp-plugin', [WpPluginController::class, 'index'])->name('wp-plugin.index');
     Route::get('/wp-plugin/download', [WpPluginController::class, 'downloadLatest'])->name('wp-plugin.download');
     Route::get('/wp-plugin/releases/{release}/download', [WpPluginController::class, 'downloadRelease'])->name('wp-plugin.releases.download');
+    Route::get('/connectors/{platform}/download', [WpPluginController::class, 'downloadConnector'])
+        ->whereIn('platform', ['wordpress', 'woocommerce', 'laravel', 'magento'])
+        ->name('connectors.download');
 
     // 8c. Support & Feedback (Accessible to ALL Authenticated Users)
     Route::get('/support', [SupportController::class, 'index'])->name('support.index');

@@ -398,6 +398,9 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                                     { value: '', label: 'All Platforms' },
                                     { value: 'wordpress', label: 'WordPress' },
                                     { value: 'woocommerce', label: 'WooCommerce' },
+                                    { value: 'shopify', label: 'Shopify' },
+                                    { value: 'laravel', label: 'Laravel' },
+                                    { value: 'magento', label: 'Magento / Adobe Commerce' },
                                 ]}
                                 searchPlaceholder="Search platform…"
                             />

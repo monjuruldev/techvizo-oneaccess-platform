@@ -135,6 +135,7 @@ class WebsiteController extends Controller
                     'url' => $site->url,
                     'admin_path' => $site->admin_path,
                     'platform_type' => $site->platform_type,
+                    'platform_summary' => $site->safePlatformSummary(),
                     'environment' => $site->environment,
                     'tier_priority' => $site->tier_priority ?: ($site->project?->tier_priority ?: Website::TIER_3),
                     'site_key' => $site->site_key,
@@ -262,6 +263,19 @@ class WebsiteController extends Controller
             'cpanel_whm_username' => ['nullable', 'string', 'max:120'],
             'cpanel_whm_api_token' => ['nullable', 'string', 'max:500'],
             'cpanel_allow_employees' => ['sometimes', 'boolean'],
+            'shopify_shop_domain' => ['nullable', 'string', 'max:255'],
+            'shopify_store_handle' => ['nullable', 'string', 'max:120'],
+            'shopify_api_version' => ['nullable', 'string', 'max:32'],
+            'shopify_auth_mode' => ['nullable', Rule::in([Website::SHOPIFY_AUTH_ADMIN_API, Website::SHOPIFY_AUTH_MULTIPASS, Website::SHOPIFY_AUTH_PORTAL_ONLY])],
+            'shopify_admin_api_token' => ['nullable', 'string', 'max:500'],
+            'shopify_multipass_secret' => ['nullable', 'string', 'max:500'],
+            'shopify_collaborator_code' => ['nullable', 'string', 'max:32'],
+            'connector_mode' => ['nullable', Rule::in([Website::CONNECTOR_MODE_SIGNED, Website::CONNECTOR_MODE_REST_API, Website::CONNECTOR_MODE_PORTAL_ONLY])],
+            'laravel_auth_guard' => ['nullable', 'string', 'max:64'],
+            'laravel_user_model' => ['nullable', 'string', 'max:190'],
+            'magento_admin_frontname' => ['nullable', 'string', 'max:120'],
+            'magento_edition' => ['nullable', 'string', 'max:64'],
+            'magento_rest_api_token' => ['nullable', 'string', 'max:500'],
         ]);
 
         if (! empty($validated['cpanel_enabled'])) {
@@ -304,13 +318,17 @@ class WebsiteController extends Controller
         $pairingToken = $this->signer->generatePairingToken();
         $pairingTtl = (int) config('shieldpass.security.pairing_ttl_minutes', 30);
 
+        $platformType = (string) $validated['platform_type'];
+        $defaultAdminPath = (string) config("shieldpass.platform_meta.{$platformType}.default_admin_path", '/wp-admin/');
+        $platformAttrs = $this->buildPlatformIntegrationAttributes($platformType, $validated, null);
+
         $website = Website::query()->create([
             'project_id' => ($validated['project_id'] ?? null) ?: null,
             'company_id' => $companyId,
             'branch_id' => $branchId,
             'name' => $validated['name'],
             'url' => $validated['url'],
-            'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
+            'admin_path' => ($validated['admin_path'] ?? null) ?: $defaultAdminPath,
             'cpanel_enabled' => (bool) ($validated['cpanel_enabled'] ?? false),
             'cpanel_auth_type' => ($validated['cpanel_auth_type'] ?? null) ?: Website::CPANEL_AUTH_CREDENTIALS,
             'cpanel_url' => ! empty($validated['cpanel_url']) ? rtrim(trim((string) $validated['cpanel_url']), '/') : null,
@@ -320,7 +338,9 @@ class WebsiteController extends Controller
             'cpanel_whm_username' => ! empty($validated['cpanel_whm_username']) ? trim((string) $validated['cpanel_whm_username']) : null,
             'cpanel_whm_api_token' => ! empty($validated['cpanel_whm_api_token']) ? trim((string) $validated['cpanel_whm_api_token']) : null,
             'cpanel_allow_employees' => array_key_exists('cpanel_allow_employees', $validated) ? (bool) $validated['cpanel_allow_employees'] : true,
-            'platform_type' => $validated['platform_type'],
+            'platform_type' => $platformType,
+            'platform_config' => $platformAttrs['platform_config'],
+            'platform_credentials' => $platformAttrs['platform_credentials'],
             'environment' => $validated['environment'],
             'tier_priority' => ! empty($validated['tier_priority'])
                 ? $validated['tier_priority']
@@ -336,14 +356,21 @@ class WebsiteController extends Controller
             'created_by' => $actor->id,
         ]);
 
-        $this->audit->log('website', 'website.created', "Registered client website {$website->name} ({$website->url}).", [
+        $this->audit->log('website', 'website.created', "Registered {$website->platformLabel()} website {$website->name} ({$website->url}).", [
             'actor_id' => $actor->id,
             'website_id' => $website->id,
             'project_id' => $website->project_id,
         ], 'info', 'success', $request);
 
+        $setupHint = match ($platformType) {
+            Website::PLATFORM_SHOPIFY => "Shopify store '{$website->name}' registered. Click Verify Connection to sync live Shopify Admin telemetry and activate access.",
+            Website::PLATFORM_LARAVEL => "Laravel application '{$website->name}' registered. Install shieldpass/laravel-connect and run php artisan shieldpass:connect, or click Verify Connection.",
+            Website::PLATFORM_MAGENTO => "Magento / Adobe Commerce store '{$website->name}' registered. Install ShieldPass_Connect and run bin/magento shieldpass:connect, or verify via REST API.",
+            default => "Client website '{$website->name}' registered. Install ShieldPass Connect on WordPress and apply the credentials below.",
+        };
+
         return redirect()->route('websites.show', $website)
-            ->with('success', "Client website '{$website->name}' registered. Install ShieldPass Connect on WordPress and apply the credentials below.")
+            ->with('success', $setupHint)
             ->with('credentials', [
                 'website_id' => $website->id,
                 'website_name' => $website->name,
@@ -448,6 +475,7 @@ class WebsiteController extends Controller
                 'cpanel_whm_username' => $user->canManageWebsite($website) ? $website->cpanel_whm_username : null,
                 'cpanel_has_whm_token' => $user->canManageWebsite($website) && ! empty($website->cpanel_whm_api_token),
                 'platform_type' => $website->platform_type,
+                'platform_summary' => $website->safePlatformSummary(),
                 'environment' => $website->environment,
                 'tier_priority' => $website->tier_priority ?: ($website->project?->tier_priority ?: Website::TIER_3),
                 'site_key' => $website->site_key,
@@ -491,8 +519,16 @@ class WebsiteController extends Controller
             'companies' => $companies,
             'branches' => $branches,
             'wpRoles' => config('shieldpass.wp_roles'),
+            'platformRoles' => config('shieldpass.platform_roles'),
             'platforms' => config('shieldpass.platforms'),
+            'platformMeta' => config('shieldpass.platform_meta'),
             'projectTiers' => config('shieldpass.project_tiers'),
+            'connectorDownloads' => [
+                'wordpress' => route('connectors.download', 'wordpress'),
+                'woocommerce' => route('connectors.download', 'wordpress'),
+                'laravel' => route('connectors.download', 'laravel'),
+                'magento' => route('connectors.download', 'magento'),
+            ],
         ]);
     }
 
@@ -545,6 +581,22 @@ class WebsiteController extends Controller
             'cpanel_whm_api_token' => ['nullable', 'string', 'max:500'],
             'clear_cpanel_whm_api_token' => ['sometimes', 'boolean'],
             'cpanel_allow_employees' => ['sometimes', 'boolean'],
+            'shopify_shop_domain' => ['nullable', 'string', 'max:255'],
+            'shopify_store_handle' => ['nullable', 'string', 'max:120'],
+            'shopify_api_version' => ['nullable', 'string', 'max:32'],
+            'shopify_auth_mode' => ['nullable', Rule::in([Website::SHOPIFY_AUTH_ADMIN_API, Website::SHOPIFY_AUTH_MULTIPASS, Website::SHOPIFY_AUTH_PORTAL_ONLY])],
+            'shopify_admin_api_token' => ['nullable', 'string', 'max:500'],
+            'clear_shopify_admin_api_token' => ['sometimes', 'boolean'],
+            'shopify_multipass_secret' => ['nullable', 'string', 'max:500'],
+            'clear_shopify_multipass_secret' => ['sometimes', 'boolean'],
+            'shopify_collaborator_code' => ['nullable', 'string', 'max:32'],
+            'connector_mode' => ['nullable', Rule::in([Website::CONNECTOR_MODE_SIGNED, Website::CONNECTOR_MODE_REST_API, Website::CONNECTOR_MODE_PORTAL_ONLY])],
+            'laravel_auth_guard' => ['nullable', 'string', 'max:64'],
+            'laravel_user_model' => ['nullable', 'string', 'max:190'],
+            'magento_admin_frontname' => ['nullable', 'string', 'max:120'],
+            'magento_edition' => ['nullable', 'string', 'max:64'],
+            'magento_rest_api_token' => ['nullable', 'string', 'max:500'],
+            'clear_magento_rest_api_token' => ['sometimes', 'boolean'],
         ]);
 
         if (! empty($validated['cpanel_enabled'])) {
@@ -579,22 +631,36 @@ class WebsiteController extends Controller
                 : $website->company_id))
             : $website->company_id;
 
+        $platformType = (string) $validated['platform_type'];
+        $defaultAdminPath = (string) config("shieldpass.platform_meta.{$platformType}.default_admin_path", '/wp-admin/');
+
         $updateData = [
             'name' => $validated['name'],
             'url' => $validated['url'],
             'project_id' => ($validated['project_id'] ?? null) ?: null,
             'company_id' => $companyId,
             'branch_id' => $branchId,
-            'platform_type' => $validated['platform_type'],
+            'platform_type' => $platformType,
             'environment' => $validated['environment'],
             'tier_priority' => ! empty($validated['tier_priority'])
                 ? $validated['tier_priority']
                 : ($website->tier_priority ?: ($project?->tier_priority ?: Website::TIER_3)),
-            'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
+            'admin_path' => ($validated['admin_path'] ?? null) ?: $defaultAdminPath,
             'is_active' => (bool) ($validated['is_active'] ?? $website->is_active),
             'is_https' => str_starts_with(strtolower(trim($validated['url'])), 'https://'),
             'notes' => $validated['notes'] ?? null,
         ];
+
+        $platformKeys = [
+            'shopify_shop_domain', 'shopify_store_handle', 'shopify_api_version', 'shopify_auth_mode',
+            'shopify_admin_api_token', 'clear_shopify_admin_api_token', 'shopify_multipass_secret',
+            'clear_shopify_multipass_secret', 'shopify_collaborator_code', 'connector_mode',
+            'laravel_auth_guard', 'laravel_user_model', 'magento_admin_frontname', 'magento_edition',
+            'magento_rest_api_token', 'clear_magento_rest_api_token',
+        ];
+        if (collect($platformKeys)->contains(fn (string $k) => array_key_exists($k, $validated))) {
+            $updateData = array_merge($updateData, $this->buildPlatformIntegrationAttributes($platformType, $validated, $website));
+        }
 
         $cpanelKeys = [
             'cpanel_enabled',
@@ -1103,5 +1169,142 @@ class WebsiteController extends Controller
         }
 
         return $rows;
+    }
+
+    /**
+     * Dedicated endpoint to update Shopify / Laravel / Magento platform configuration & encrypted API tokens.
+     */
+    public function updatePlatformConfig(Request $request, Website $website): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless(
+            $actor->hasPermission('websites.manage')
+            && $actor->canAccessCompany($website->company_id)
+            && $actor->canAccessBranch($website->branch_id, $website->company_id),
+            403
+        );
+
+        $validated = $request->validate([
+            'admin_path' => ['nullable', 'string', 'max:120'],
+            'shopify_shop_domain' => ['nullable', 'string', 'max:255'],
+            'shopify_store_handle' => ['nullable', 'string', 'max:120'],
+            'shopify_api_version' => ['nullable', 'string', 'max:32'],
+            'shopify_auth_mode' => ['nullable', Rule::in([Website::SHOPIFY_AUTH_ADMIN_API, Website::SHOPIFY_AUTH_MULTIPASS, Website::SHOPIFY_AUTH_PORTAL_ONLY])],
+            'shopify_admin_api_token' => ['nullable', 'string', 'max:500'],
+            'clear_shopify_admin_api_token' => ['sometimes', 'boolean'],
+            'shopify_multipass_secret' => ['nullable', 'string', 'max:500'],
+            'clear_shopify_multipass_secret' => ['sometimes', 'boolean'],
+            'shopify_collaborator_code' => ['nullable', 'string', 'max:32'],
+            'connector_mode' => ['nullable', Rule::in([Website::CONNECTOR_MODE_SIGNED, Website::CONNECTOR_MODE_REST_API, Website::CONNECTOR_MODE_PORTAL_ONLY])],
+            'laravel_auth_guard' => ['nullable', 'string', 'max:64'],
+            'laravel_user_model' => ['nullable', 'string', 'max:190'],
+            'magento_admin_frontname' => ['nullable', 'string', 'max:120'],
+            'magento_edition' => ['nullable', 'string', 'max:64'],
+            'magento_rest_api_token' => ['nullable', 'string', 'max:500'],
+            'clear_magento_rest_api_token' => ['sometimes', 'boolean'],
+        ]);
+
+        $attrs = $this->buildPlatformIntegrationAttributes($website->platform_type, $validated, $website);
+        if (! empty($validated['admin_path'])) {
+            $attrs['admin_path'] = trim((string) $validated['admin_path']);
+        }
+        $website->update($attrs);
+
+        $this->audit->log('website', 'website.platform_config_updated', "Updated {$website->platformLabel()} integration configuration for {$website->name}.", [
+            'actor_id' => $actor->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'source' => $website->logSource(),
+        ], 'info', 'success', $request);
+
+        return back()->with('success', "{$website->platformLabel()} integration configuration saved.");
+    }
+
+    /**
+     * Build non-secret platform_config and encrypted platform_credentials arrays cleanly,
+     * preserving existing secrets unless explicitly replaced or cleared.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array{platform_config: array<string, mixed>|null, platform_credentials: array<string, mixed>|null}
+     */
+    private function buildPlatformIntegrationAttributes(string $platformType, array $validated, ?Website $existing): array
+    {
+        $cfg = is_array($existing?->platform_config) ? $existing->platform_config : [];
+        try {
+            $creds = is_array($existing?->platform_credentials) ? $existing->platform_credentials : [];
+        } catch (\Throwable) {
+            $creds = [];
+        }
+
+        if ($platformType === Website::PLATFORM_SHOPIFY) {
+            if (array_key_exists('shopify_shop_domain', $validated)) {
+                $raw = trim((string) ($validated['shopify_shop_domain'] ?? ''));
+                $host = $raw !== '' ? (parse_url(str_contains($raw, '://') ? $raw : 'https://'.$raw, PHP_URL_HOST) ?: $raw) : '';
+                $cfg['shop_domain'] = strtolower((string) $host);
+            }
+            if (array_key_exists('shopify_store_handle', $validated)) {
+                $cfg['store_handle'] = strtolower(preg_replace('/[^a-z0-9-]/i', '', trim((string) ($validated['shopify_store_handle'] ?? ''))) ?: '');
+            }
+            if (array_key_exists('shopify_api_version', $validated)) {
+                $cfg['api_version'] = trim((string) ($validated['shopify_api_version'] ?? '')) ?: '2025-01';
+            } elseif (empty($cfg['api_version'])) {
+                $cfg['api_version'] = '2025-01';
+            }
+            if (array_key_exists('shopify_auth_mode', $validated) && ! empty($validated['shopify_auth_mode'])) {
+                $cfg['auth_mode'] = (string) $validated['shopify_auth_mode'];
+            } elseif (empty($cfg['auth_mode'])) {
+                $cfg['auth_mode'] = Website::SHOPIFY_AUTH_ADMIN_API;
+            }
+            if (array_key_exists('shopify_collaborator_code', $validated)) {
+                $cfg['collaborator_code'] = trim((string) ($validated['shopify_collaborator_code'] ?? ''));
+            }
+
+            if (! empty($validated['clear_shopify_admin_api_token'])) {
+                unset($creds['admin_api_token']);
+            } elseif (! empty($validated['shopify_admin_api_token'])) {
+                $creds['admin_api_token'] = trim((string) $validated['shopify_admin_api_token']);
+            }
+
+            if (! empty($validated['clear_shopify_multipass_secret'])) {
+                unset($creds['multipass_secret']);
+            } elseif (! empty($validated['shopify_multipass_secret'])) {
+                $creds['multipass_secret'] = trim((string) $validated['shopify_multipass_secret']);
+            }
+        } elseif ($platformType === Website::PLATFORM_LARAVEL) {
+            if (array_key_exists('connector_mode', $validated) && ! empty($validated['connector_mode'])) {
+                $cfg['connector_mode'] = (string) $validated['connector_mode'];
+            } elseif (empty($cfg['connector_mode'])) {
+                $cfg['connector_mode'] = Website::CONNECTOR_MODE_SIGNED;
+            }
+            if (array_key_exists('laravel_auth_guard', $validated)) {
+                $cfg['auth_guard'] = trim((string) ($validated['laravel_auth_guard'] ?? '')) ?: 'web';
+            }
+            if (array_key_exists('laravel_user_model', $validated)) {
+                $cfg['user_model'] = trim((string) ($validated['laravel_user_model'] ?? '')) ?: 'App\\Models\\User';
+            }
+        } elseif ($platformType === Website::PLATFORM_MAGENTO) {
+            if (array_key_exists('connector_mode', $validated) && ! empty($validated['connector_mode'])) {
+                $cfg['connector_mode'] = (string) $validated['connector_mode'];
+            } elseif (empty($cfg['connector_mode'])) {
+                $cfg['connector_mode'] = Website::CONNECTOR_MODE_SIGNED;
+            }
+            if (array_key_exists('magento_admin_frontname', $validated)) {
+                $cfg['admin_frontname'] = trim((string) ($validated['magento_admin_frontname'] ?? ''), '/') ?: 'admin';
+            }
+            if (array_key_exists('magento_edition', $validated)) {
+                $cfg['edition'] = trim((string) ($validated['magento_edition'] ?? '')) ?: 'Magento Open Source';
+            }
+            if (! empty($validated['clear_magento_rest_api_token'])) {
+                unset($creds['rest_api_token']);
+            } elseif (! empty($validated['magento_rest_api_token'])) {
+                $creds['rest_api_token'] = trim((string) $validated['magento_rest_api_token']);
+            }
+        }
+
+        return [
+            'platform_config' => $cfg !== [] ? $cfg : null,
+            'platform_credentials' => $creds !== [] ? $creds : null,
+        ];
     }
 }

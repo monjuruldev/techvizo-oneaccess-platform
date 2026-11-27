@@ -11,6 +11,8 @@ import FilterDrawer, { FilterToggleButton } from '@/Components/FilterDrawer';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
+import PlatformBadge, { getPlatformMeta } from '@/Components/PlatformBadge';
+import PlatformConfigFields from '@/Components/PlatformConfigFields';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
@@ -89,6 +91,19 @@ export default function WebsitesIndex({
         cpanel_whm_username: '',
         cpanel_whm_api_token: '',
         cpanel_allow_employees: true,
+        shopify_shop_domain: '',
+        shopify_store_handle: '',
+        shopify_api_version: '2025-01',
+        shopify_auth_mode: 'admin_api',
+        shopify_admin_api_token: '',
+        shopify_multipass_secret: '',
+        shopify_collaborator_code: '',
+        connector_mode: 'connector',
+        laravel_auth_guard: 'web',
+        laravel_user_model: 'App\\Models\\User',
+        magento_admin_frontname: 'admin',
+        magento_edition: 'Magento Open Source',
+        magento_rest_api_token: '',
     });
 
     const modalBranches = useMemo(() => {
@@ -407,9 +422,7 @@ export default function WebsitesIndex({
                         </td>
                         <td data-label="Platform" className="px-4 py-3.5 text-xs">
                             <div className="flex flex-wrap items-center gap-1">
-                                <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 capitalize">
-                                    {site.platform_type}
-                                </span>
+                                <PlatformBadge platformType={site.platform_type} compact />
                                 {site.cpanel_enabled && (
                                     <span className="inline-block rounded-md bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold text-[#c2410c] ring-1 ring-orange-200/80">
                                         cPanel
@@ -430,7 +443,9 @@ export default function WebsitesIndex({
                             <StatusBadge status={site.connection_status} />
                             {site.wp_version && (
                                 <div className="mt-1 text-[11px] text-slate-500">
-                                    WP {site.wp_version} • Plugin {site.plugin_version || '—'}
+                                    {['wordpress', 'woocommerce'].includes(site.platform_type)
+                                        ? `WP ${site.wp_version} • Plugin ${site.plugin_version || '—'}`
+                                        : `${site.wp_version}${site.plugin_version ? ` • ${site.plugin_version}` : ''}`}
                                     {site.last_health_latency_ms ? ` • ${site.last_health_latency_ms}ms` : ''}
                                 </div>
                             )}
@@ -529,7 +544,7 @@ export default function WebsitesIndex({
 
                     <div className="space-y-1.5">
                         <label htmlFor="site-url" className="block text-sm font-semibold text-slate-800">
-                            WordPress Site URL <span className="text-rose-600">*</span>
+                            {getPlatformMeta(form.data.platform_type).label} Site URL <span className="text-rose-600">*</span>
                         </label>
                         <input
                             id="site-url"
@@ -541,7 +556,11 @@ export default function WebsitesIndex({
                             spellCheck={false}
                             value={form.data.url}
                             onChange={(e) => form.setData('url', e.target.value)}
-                            placeholder="https://client-website.com"
+                            placeholder={
+                                form.data.platform_type === 'shopify'
+                                    ? 'https://your-store.myshopify.com'
+                                    : 'https://client-website.com'
+                            }
                             className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5"
                         />
                         {form.errors.url && <p role="alert" className="text-xs text-rose-600">{form.errors.url}</p>}
@@ -556,7 +575,15 @@ export default function WebsitesIndex({
                                 id="site-platform"
                                 name="platform_type"
                                 value={form.data.platform_type}
-                                onChange={(e) => form.setData('platform_type', e.target.value)}
+                                onChange={(e) => {
+                                    const nextPlatform = e.target.value;
+                                    const defaultPath = getPlatformMeta(nextPlatform).defaultAdminPath;
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        platform_type: nextPlatform,
+                                        admin_path: defaultPath,
+                                    }));
+                                }}
                                 className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
                             >
                                 {Object.entries(platforms).map(([val, label]) => (
@@ -599,6 +626,13 @@ export default function WebsitesIndex({
                             </select>
                         </div>
                     </div>
+
+                    <PlatformConfigFields
+                        platformType={form.data.platform_type}
+                        data={form.data}
+                        setData={form.setData}
+                        errors={form.errors}
+                    />
 
                     {user?.has_global_company_scope && (
                         <div className="space-y-1.5">

@@ -133,7 +133,10 @@ class CsvImportService
             'websites' => [
                 'headers' => ['name', 'url', 'company_code', 'branch_code', 'project_code', 'platform_type', 'environment', 'tier_priority', 'admin_path', 'is_active', 'cpanel_enabled', 'cpanel_url', 'cpanel_auth_type', 'cpanel_username', 'cpanel_password', 'cpanel_allow_employees', 'notes'],
                 'rows' => [
-                    ['Acme Flagship Shop', 'https://shop.acme-digital.example.com', 'ACME', 'ACME-LON', 'ACME-SHOP', 'woocommerce', 'production', 'tier_1', '/wp-admin/', '1', '1', 'https://cpanel.acme-digital.example.com:2083', 'url_only', '', '', '0', 'Primary production eCommerce store'],
+                    ['Acme Flagship Shop', 'https://shop.acme-digital.example.com', 'ACME', 'ACME-LON', 'ACME-SHOP', 'woocommerce', 'production', 'tier_1', '/wp-admin/', '1', '1', 'https://cpanel.acme-digital.example.com:2083', 'url_only', '', '', '0', 'Primary production WooCommerce store'],
+                    ['Acme Shopify Storefront', 'https://acme-brand.myshopify.com', 'ACME', 'ACME-LON', 'ACME-SHOP', 'shopify', 'production', 'tier_1', '/admin', '1', '0', '', '', '', '', '0', 'Shopify Plus flagship store'],
+                    ['Acme SaaS Portal', 'https://portal.acme-digital.example.com', 'ACME', 'ACME-LON', 'NSTAR-WEB', 'laravel', 'production', 'tier_2', '/admin', '1', '0', '', '', '', '', '1', 'Laravel 12 client dashboard'],
+                    ['Acme Enterprise B2B', 'https://b2b.acme-digital.example.com', 'ACME', 'ACME-LON', 'ACME-SHOP', 'magento', 'production', 'tier_1', '/admin', '1', '0', '', '', '', '', '0', 'Adobe Commerce / Magento 2.4 B2B storefront'],
                     ['Acme Editorial Staging', 'https://staging.acme-digital.example.com', 'ACME', 'ACME-LON', 'NSTAR-WEB', 'wordpress', 'staging', 'tier_3', '/wp-admin/', '1', '0', '', '', '', '', '1', 'Staging editorial site for QA'],
                     ['Acme Dev Sandbox', 'https://dev.acme-digital.example.com', 'ACME', 'ACME-LON', 'NSTAR-WEB', 'wordpress', 'development', 'tier_4', '/wp-admin/', '1', '0', '', '', '', '', '1', 'Active development build'],
                 ],
@@ -1226,9 +1229,24 @@ class CsvImportService
             throw new \InvalidArgumentException("HTTPS-only policy requires https:// URL ({$rawUrl}).");
         }
 
-        $platformType = strtolower(trim((string) ($row['platform_type'] ?? Website::PLATFORM_WORDPRESS))) ?: Website::PLATFORM_WORDPRESS;
+        $rawPlatform = strtolower(trim((string) ($row['platform_type'] ?? Website::PLATFORM_WORDPRESS)));
+        $platformAliases = [
+            '' => Website::PLATFORM_WORDPRESS,
+            'wp' => Website::PLATFORM_WORDPRESS,
+            'woo' => Website::PLATFORM_WOOCOMMERCE,
+            'shopify plus' => Website::PLATFORM_SHOPIFY,
+            'shopify_plus' => Website::PLATFORM_SHOPIFY,
+            'laravel app' => Website::PLATFORM_LARAVEL,
+            'magento 2' => Website::PLATFORM_MAGENTO,
+            'magento2' => Website::PLATFORM_MAGENTO,
+            'adobe commerce' => Website::PLATFORM_MAGENTO,
+            'adobe_commerce' => Website::PLATFORM_MAGENTO,
+            'magento / adobe commerce' => Website::PLATFORM_MAGENTO,
+        ];
+        $platformType = $platformAliases[$rawPlatform] ?? $rawPlatform;
         if (! array_key_exists($platformType, config('shieldpass.platforms', []))) {
-            throw new \InvalidArgumentException("Invalid platform_type '{$platformType}' (use wordpress or woocommerce).");
+            $validList = implode(', ', array_keys(config('shieldpass.platforms', [])));
+            throw new \InvalidArgumentException("Invalid platform_type '{$platformType}' (use {$validList}).");
         }
 
         $environment = $this->normalizeEnvironment((string) ($row['environment'] ?? 'production'));
@@ -1265,7 +1283,8 @@ class CsvImportService
             : $actor->effectiveCompanyId();
 
         $isActive = $this->parseBoolean($row['is_active'] ?? '1', true);
-        $adminPath = ($row['admin_path'] ?? '') !== '' ? mb_substr($row['admin_path'], 0, 120) : '/wp-admin/';
+        $defaultAdminPath = (string) config("shieldpass.platform_meta.{$platformType}.default_admin_path", '/wp-admin/');
+        $adminPath = ($row['admin_path'] ?? '') !== '' ? mb_substr($row['admin_path'], 0, 120) : $defaultAdminPath;
 
         // Optional cPanel hosting login metadata
         $hasCpanelColumn = array_key_exists('cpanel_enabled', $row)

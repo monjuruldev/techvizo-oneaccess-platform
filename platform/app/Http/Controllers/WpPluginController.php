@@ -87,8 +87,93 @@ class WpPluginController extends Controller
                 'download_url' => route('wp-plugin.download'),
             ],
             'releases' => $releases,
+            'connectors' => self::platformConnectorsCatalog(),
             'connectionKeys' => $this->resolveScopedConnectionKeys($user),
             'platformUrl' => rtrim((string) config('app.url'), '/'),
+        ]);
+    }
+
+    /**
+     * Catalog of all ShieldPass platform connectors (Laravel, Magento / Adobe Commerce, Shopify)
+     * with live archive availability, sizes, checksums, and download URLs.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public static function platformConnectorsCatalog(): array
+    {
+        $catalog = [];
+
+        foreach (['laravel', 'magento'] as $platform) {
+            $meta = (array) config("shieldpass.connectors.{$platform}", []);
+            $zipPath = (string) ($meta['zip_path'] ?? '');
+            if (! is_file($zipPath) && ! empty($meta['dist_zip_path']) && is_file((string) $meta['dist_zip_path'])) {
+                $zipPath = (string) $meta['dist_zip_path'];
+            }
+            $available = $zipPath !== '' && is_file($zipPath);
+
+            $catalog[$platform] = [
+                'platform' => $platform,
+                'name' => (string) ($meta['name'] ?? ucfirst($platform).' Connect'),
+                'slug' => (string) ($meta['slug'] ?? "shieldpass-{$platform}-connect"),
+                'package' => (string) ($meta['package'] ?? ''),
+                'module' => $meta['module'] ?? null,
+                'version' => (string) ($meta['version'] ?? '1.0.0'),
+                'requires_php' => (string) ($meta['requires_php'] ?? '8.1'),
+                'supports' => (string) ($meta['supports'] ?? ''),
+                'install_command' => (string) ($meta['install_command'] ?? ''),
+                'available' => $available,
+                'size_kb' => $available ? round((filesize($zipPath) ?: 0) / 1024, 1) : 0,
+                'sha256' => $available ? hash_file('sha256', $zipPath) : null,
+                'download_url' => route('connectors.download', $platform),
+            ];
+        }
+
+        $catalog['shopify'] = [
+            'platform' => 'shopify',
+            'name' => 'Shopify Cloud Integration',
+            'slug' => 'shopify-admin-api',
+            'version' => 'API 2025-01',
+            'supports' => 'Shopify Basic, Shopify, Advanced, and Shopify Plus (Multipass SSO)',
+            'available' => true,
+            'cloud_native' => true,
+        ];
+
+        return $catalog;
+    }
+
+    public function downloadConnector(Request $request, string $platform): BinaryFileResponse|RedirectResponse
+    {
+        $normalized = strtolower(trim($platform));
+        if (in_array($normalized, ['wordpress', 'woocommerce'], true)) {
+            return $this->downloadLatest($request);
+        }
+
+        $meta = (array) config("shieldpass.connectors.{$normalized}", []);
+        if ($meta === []) {
+            abort(404, 'Unknown platform connector.');
+        }
+
+        $path = (string) ($meta['zip_path'] ?? '');
+        if (! is_file($path) && ! empty($meta['dist_zip_path']) && is_file((string) $meta['dist_zip_path'])) {
+            $path = (string) $meta['dist_zip_path'];
+        }
+
+        if ($path === '' || ! is_file($path)) {
+            return back()->with('error', "Connector archive for {$normalized} is not currently available on this server.");
+        }
+
+        /** @var User $user */
+        $user = $request->user();
+        $version = (string) ($meta['version'] ?? '1.0.0');
+        $slug = (string) ($meta['slug'] ?? "shieldpass-{$normalized}-connect");
+
+        $this->audit->log('website', 'connector.downloaded', "{$user->email} downloaded {$meta['name']} v{$version}.", [
+            'actor_id' => $user->id,
+            'metadata' => ['platform' => $normalized, 'version' => $version],
+        ], 'info', 'success', $request);
+
+        return response()->download($path, "{$slug}-{$version}.zip", [
+            'Content-Type' => 'application/zip',
         ]);
     }
 

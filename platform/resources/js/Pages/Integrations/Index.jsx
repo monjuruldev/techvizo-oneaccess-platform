@@ -22,6 +22,7 @@ import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { BrandMark } from '@/Components/BrandLogo';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
+import PlatformConnectorsPanel from '@/Components/PlatformConnectorsPanel';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import RotateSecretModal from '@/Components/RotateSecretModal';
 import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
@@ -33,6 +34,7 @@ export default function IntegrationsIndex({
     registrationKey,
     plugin,
     releases,
+    connectors = {},
     outdatedSites = [],
     platformUrl,
     connectedCount,
@@ -260,6 +262,15 @@ export default function IntegrationsIndex({
                             </ol>
                         </div>
                     </section>
+                )}
+
+                {activeTab === 'connector' && (
+                    <div className="mt-5">
+                        <PlatformConnectorsPanel
+                            connectors={connectors}
+                            sampleApiKey={registrationKey || 'sp_api_YOUR_KEY_HERE'}
+                        />
+                    </div>
                 )}
 
                 {/* TAB 2: ONE-CLICK CONNECTION API KEY */}

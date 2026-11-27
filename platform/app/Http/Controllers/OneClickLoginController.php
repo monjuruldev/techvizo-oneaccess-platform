@@ -34,10 +34,20 @@ class OneClickLoginController extends Controller
             return redirect()->back()->with('error', $e->getMessage());
         }
 
+        if (($handoff['mode'] ?? 'post_handoff') === 'redirect' && ! empty($handoff['redirect_url'])) {
+            return redirect()
+                ->away((string) $handoff['redirect_url'])
+                ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+                ->header('Pragma', 'no-cache')
+                ->header('Referrer-Policy', 'no-referrer');
+        }
+
         return response()
             ->view('sso.handoff', [
                 'websiteName' => $website->name,
                 'websiteUrl' => $website->url,
+                'platformLabel' => $handoff['platform_label'] ?? $website->platformLabel(),
+                'adminLabel' => $handoff['admin_label'] ?? $website->adminLabel(),
                 'callbackUrl' => $handoff['callback_url'],
                 'token' => $handoff['token'],
                 'siteKey' => $website->site_key,

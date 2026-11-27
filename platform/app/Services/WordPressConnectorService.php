@@ -19,15 +19,24 @@ class WordPressConnectorService
         private readonly SigningService $signer,
         private readonly AuditLogger $audit,
         private readonly WpSecurityPolicyService $wpSecurity,
+        private readonly ShopifyConnectorService $shopify,
+        private readonly MagentoRestConnectorService $magentoRest,
     ) {}
 
     /**
-     * Issue a short-lived, single-use signed login token for an authorized employee.
+     * Issue a short-lived, single-use signed login token (or audited redirect for Shopify/Portal modes).
      *
-     * @return array{token: string, jti: string, callback_url: string, expires_at: string, ttl: int, wp_role: string}
+     * @return array<string, mixed>
      */
     public function issueLoginToken(User $user, Website $website, ?Request $request = null): array
     {
+        if ($website->isShopify()) {
+            return $this->shopify->launchSession($user, $website, $request);
+        }
+
+        if ($website->isMagentoRestMode() || $website->isPortalOnlyMode()) {
+            return $this->magentoRest->launchPortalSession($user, $website, $request);
+        }
         if (! $user->is_active) {
             $this->audit->log('security', 'sso.login.blocked', 'Deactivated employee attempted one-click website login.', [
                 'actor_id' => $user->id,
@@ -90,8 +99,8 @@ class WordPressConnectorService
             'wp_user_id' => $wpUserId,
             'wp_user_login' => $wpUserLogin,
             'auto_create_wp_user' => $autoCreateWpUser,
-            'redirect_to' => $website->admin_path ?: '/wp-admin/',
-            'wp_security_policy' => $wpSecurityPolicy,
+            'redirect_to' => $website->admin_path ?: $website->defaultAdminPath(),
+            'wp_security_policy' => $website->isWordPressFamily() ? $wpSecurityPolicy : null,
         ];
 
         $signedToken = $this->signer->signLoginPayload($payload, $website->site_secret);
@@ -123,6 +132,7 @@ class WordPressConnectorService
         ], 'info', 'success', $request);
 
         return [
+            'mode' => 'post_handoff',
             'token' => $signedToken,
             'jti' => $jti,
             'callback_url' => $website->ssoCallbackUrl(),
@@ -130,29 +140,40 @@ class WordPressConnectorService
             'ttl' => $ttl,
             'wp_role' => $wpRole,
             'wp_user_login' => $wpUserLogin,
+            'platform_label' => $website->platformLabel(),
+            'admin_label' => $website->adminLabel(),
         ];
     }
 
     /**
-     * Verify connection with the WordPress connector plugin.
+     * Verify connection with the website's connector plugin, package, module, or cloud API.
      *
      * @return array{ok: bool, message: string, data?: array<string, mixed>}
      */
     public function verifyConnection(Website $website, ?User $actor = null): array
     {
-        $path = '/wp-json/shieldpass/v1/verify';
+        if ($website->isShopify()) {
+            return $this->shopify->verifyConnection($website, $actor, isHealthCheck: false);
+        }
+
+        if ($website->isMagentoRestMode() || $website->isPortalOnlyMode()) {
+            return $this->magentoRest->verifyOrCheckHealth($website, $actor, isHealthCheck: false);
+        }
+
+        $path = $website->restEndpointPath('verify');
         $payload = [
             'platform_url' => rtrim((string) config('app.url'), '/'),
             'platform_name' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name')),
             'site_key' => $website->site_key,
             'callback_confirm_url' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
-            'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
+            'wp_security_policy' => $website->isWordPressFamily() ? $this->wpSecurity->toPluginPayload($website) : null,
         ];
 
         $result = $this->sendSignedPost($website, $path, $payload);
 
         if ($result['ok']) {
             $data = $result['data'];
+            $platformCfg = $this->mergeConnectorPlatformConfig($website, $data);
             $website->forceFill([
                 'connection_status' => Website::STATUS_CONNECTED,
                 'last_connected_at' => now(),
@@ -163,6 +184,7 @@ class WordPressConnectorService
                 'plugin_version' => $data['plugin_version'] ?? $website->plugin_version,
                 'php_version' => $data['php_version'] ?? $website->php_version,
                 'is_https' => (bool) ($data['is_https'] ?? str_starts_with(strtolower($website->url), 'https://')),
+                'platform_config' => $platformCfg,
                 'pairing_token_hash' => null,
                 'pairing_token_expires_at' => null,
             ]);
@@ -172,11 +194,13 @@ class WordPressConnectorService
             $this->ingestWordPressLogs($website, $data['recent_logs'] ?? []);
             $this->ingestEncryptedWpCredentials($website, $data['wp_rotated_credentials'] ?? []);
 
-            $this->audit->log('website', 'website.verified', "Verified connection with {$website->name}.", [
+            $this->audit->log('website', 'website.verified', "Verified connection with {$website->name} ({$website->platformLabel()}).", [
                 'actor_id' => $actor?->id,
                 'website_id' => $website->id,
                 'project_id' => $website->project_id,
+                'source' => $website->logSource(),
                 'metadata' => [
+                    'platform_type' => $website->platform_type,
                     'wp_version' => $website->wp_version,
                     'plugin_version' => $website->plugin_version,
                     'latency_ms' => $result['latency_ms'],
@@ -201,6 +225,7 @@ class WordPressConnectorService
             'actor_id' => $actor?->id,
             'website_id' => $website->id,
             'project_id' => $website->project_id,
+            'source' => $website->logSource(),
         ], 'warning', 'failure');
 
         return [
@@ -210,22 +235,31 @@ class WordPressConnectorService
     }
 
     /**
-     * Run a health check against a connected website.
+     * Run a health check against a connected website across any supported platform.
      *
      * @return array{ok: bool, message: string, latency_ms: int, data?: array<string, mixed>}
      */
     public function checkHealth(Website $website, ?User $actor = null, bool $forceRefreshUpdates = false): array
     {
-        $path = '/wp-json/shieldpass/v1/health';
+        if ($website->isShopify()) {
+            return $this->shopify->verifyConnection($website, $actor, isHealthCheck: true);
+        }
+
+        if ($website->isMagentoRestMode() || $website->isPortalOnlyMode()) {
+            return $this->magentoRest->verifyOrCheckHealth($website, $actor, isHealthCheck: true);
+        }
+
+        $path = $website->restEndpointPath('health');
         $result = $this->sendSignedPost($website, $path, [
             'site_key' => $website->site_key,
             'checked_at' => now()->toIso8601String(),
             'force_refresh' => $forceRefreshUpdates,
-            'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
+            'wp_security_policy' => $website->isWordPressFamily() ? $this->wpSecurity->toPluginPayload($website) : null,
         ]);
 
         if ($result['ok']) {
             $data = $result['data'];
+            $platformCfg = $this->mergeConnectorPlatformConfig($website, $data);
             $website->forceFill([
                 'connection_status' => Website::STATUS_CONNECTED,
                 'last_connected_at' => now(),
@@ -236,6 +270,7 @@ class WordPressConnectorService
                 'plugin_version' => $data['plugin_version'] ?? $website->plugin_version,
                 'php_version' => $data['php_version'] ?? $website->php_version,
                 'is_https' => (bool) ($data['is_https'] ?? str_starts_with(strtolower($website->url), 'https://')),
+                'platform_config' => $platformCfg,
             ]);
             $website->applyInventoryPayload($data);
             $website->applyWpUsersPayload($data);
@@ -289,12 +324,20 @@ class WordPressConnectorService
      */
     public function rotateSiteSecret(Website $website, ?User $actor = null, ?User $authorizer = null): array
     {
+        if (! $website->usesSignedConnector()) {
+            return [
+                'ok' => false,
+                'remote_synced' => false,
+                'message' => "Site secret rotation applies only to signed connectors (WordPress, Laravel Connector, Magento Connector). Update API credentials under Platform Settings for {$website->platformLabel()}.",
+            ];
+        }
+
         $newSecret = $this->signer->generateSiteSecret();
         $wasConnected = $website->connection_status === Website::STATUS_CONNECTED;
 
         if ($wasConnected) {
             try {
-                $remoteResult = $this->sendSignedPost($website, '/wp-json/shieldpass/v1/rotate-secret', [
+                $remoteResult = $this->sendSignedPost($website, $website->restEndpointPath('rotate-secret'), [
                     'site_key' => $website->site_key,
                     'new_secret' => $newSecret,
                 ], allowHttpFallback: true);
@@ -395,8 +438,36 @@ class WordPressConnectorService
      */
     public function disconnect(Website $website, ?User $actor = null): array
     {
+        if (! $website->usesSignedConnector()) {
+            LoginToken::query()
+                ->where('website_id', $website->id)
+                ->where('status', LoginToken::STATUS_ISSUED)
+                ->update([
+                    'status' => LoginToken::STATUS_REVOKED,
+                    'revoked_at' => now(),
+                ]);
+
+            $website->forceFill([
+                'connection_status' => Website::STATUS_DISCONNECTED,
+                'last_error' => null,
+            ])->save();
+
+            $this->audit->log('website', 'website.disconnected', "Disconnected {$website->platformLabel()} website {$website->name}.", [
+                'actor_id' => $actor?->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+                'source' => $website->logSource(),
+            ], 'warning', 'success');
+
+            return [
+                'ok' => true,
+                'remote_acknowledged' => true,
+                'message' => "{$website->platformLabel()} website disconnected in ShieldPass.",
+            ];
+        }
+
         try {
-            $remoteResult = $this->sendSignedPost($website, '/wp-json/shieldpass/v1/disconnect', [
+            $remoteResult = $this->sendSignedPost($website, $website->restEndpointPath('disconnect'), [
                 'site_key' => $website->site_key,
                 'reason' => 'disconnected_by_admin',
             ], allowHttpFallback: true);
@@ -461,7 +532,29 @@ class WordPressConnectorService
             'max_attempts' => 10,
         ]);
 
-        $result = $this->sendSignedPost($website, '/wp-json/shieldpass/v1/revoke', [
+        if (! $website->usesSignedConnector()) {
+            $task->forceFill([
+                'status' => RevocationTask::STATUS_COMPLETED,
+                'attempts' => $task->attempts + 1,
+                'last_attempt_at' => now(),
+                'completed_at' => now(),
+                'next_retry_at' => null,
+                'last_error' => null,
+            ])->save();
+
+            $this->audit->log('revocation', 'revocation.completed', "Revoked central ShieldPass access for {$employee->email} on {$website->name} ({$website->platformLabel()}). Remove remote staff/collaborator access in {$website->adminLabel()} if required.", [
+                'actor_id' => $actor?->id,
+                'target_user_id' => $employee->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+                'source' => $website->logSource(),
+                'metadata' => ['reason' => $reason, 'platform_type' => $website->platform_type],
+            ]);
+
+            return $task;
+        }
+
+        $result = $this->sendSignedPost($website, $website->restEndpointPath('revoke'), [
             'site_key' => $website->site_key,
             'employee_id' => $employee->id,
             'employee_email' => $employee->email,
@@ -522,11 +615,15 @@ class WordPressConnectorService
      */
     public function restoreEmployeeOnWebsite(User $employee, Website $website, string $wpRole, ?User $actor = null): array
     {
+        if (! $website->usesSignedConnector()) {
+            return ['ok' => true, 'message' => "Access restored in ShieldPass for {$website->platformLabel()}."];
+        }
+
         if ($website->connection_status !== Website::STATUS_CONNECTED) {
             return ['ok' => false, 'message' => 'Website not connected.'];
         }
 
-        $result = $this->sendSignedPost($website, '/wp-json/shieldpass/v1/restore', [
+        $result = $this->sendSignedPost($website, $website->restEndpointPath('restore'), [
             'site_key' => $website->site_key,
             'employee_id' => $employee->id,
             'employee_email' => $employee->email,
@@ -534,34 +631,38 @@ class WordPressConnectorService
         ]);
 
         if ($result['ok']) {
-            $this->audit->log('permission', 'website.user_restored', "Restored managed WP account for {$employee->email} on {$website->name}.", [
+            $this->audit->log('permission', 'website.user_restored', "Restored managed account for {$employee->email} on {$website->name} ({$website->platformLabel()}).", [
                 'actor_id' => $actor?->id,
                 'target_user_id' => $employee->id,
                 'website_id' => $website->id,
                 'project_id' => $website->project_id,
+                'source' => $website->logSource(),
             ]);
         }
 
         return [
             'ok' => $result['ok'],
-            'message' => $result['ok'] ? 'Restored on WordPress.' : $result['error'],
+            'message' => $result['ok'] ? "Restored on {$website->platformLabel()}." : $result['error'],
         ];
     }
 
     /**
-     * Remotely provision (or update role for) a ShieldPass-managed WordPress user account on a connected website
-     * when the desired WordPress role (e.g. editor, author, contributor) does not yet exist on the site.
+     * Remotely provision (or update role for) a ShieldPass-managed user account on a connected website.
      *
      * @return array{ok: bool, created?: bool, wp_user_id?: int|null, wp_user_login?: string|null, wp_user_email?: string|null, message: string}
      */
     public function provisionWpUserOnWebsite(User $employee, Website $website, string $wpRole, ?User $actor = null): array
     {
+        if (! $website->usesSignedConnector()) {
+            return ['ok' => false, 'message' => "Remote user provisioning is not applicable in {$website->platformLabel()} API/Portal mode."];
+        }
+
         if ($website->connection_status !== Website::STATUS_CONNECTED) {
             return ['ok' => false, 'message' => 'Website not connected — account will be created automatically on first SSO login.'];
         }
 
         try {
-            $result = $this->sendSignedPost($website, '/wp-json/shieldpass/v1/provision-user', [
+            $result = $this->sendSignedPost($website, $website->restEndpointPath('provision-user'), [
                 'site_key' => $website->site_key,
                 'employee_id' => $employee->id,
                 'employee_email' => $employee->email,
@@ -1012,5 +1113,32 @@ class WordPressConnectorService
             'message' => "Rotated WordPress password for @{$cred->wp_user_login}.",
             'credential' => $cred,
         ];
+    }
+
+    /**
+     * Merge non-secret telemetry reported by Laravel / Magento connectors into platform_config.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function mergeConnectorPlatformConfig(Website $website, array $data): array
+    {
+        $cfg = is_array($website->platform_config) ? $website->platform_config : [];
+
+        foreach ([
+            'app_env' => 'app_env',
+            'auth_guard' => 'auth_guard',
+            'user_model' => 'user_model',
+            'laravel_version' => 'laravel_version',
+            'magento_edition' => 'edition',
+            'magento_version' => 'magento_version',
+            'admin_frontname' => 'admin_frontname',
+        ] as $sourceKey => $targetKey) {
+            if (! empty($data[$sourceKey]) && is_scalar($data[$sourceKey])) {
+                $cfg[$targetKey] = (string) $data[$sourceKey];
+            }
+        }
+
+        return $cfg;
     }
 }

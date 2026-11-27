@@ -3,14 +3,7 @@ import { Link, usePage } from '@inertiajs/react';
 import { ArrowUpRight, Globe, KeyRound, LogIn, Server, Settings2, ShieldCheck } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import ModalDialog from '@/Components/ModalDialog';
-
-function WordPressMark({ className = 'h-5 w-5' }) {
-    return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-            <path d="M12 2C6.486 2 2 6.486 2 12s4.486 10 10 10 10-4.486 10-10S17.514 2 12 2zm-8.46 10c0-1.225.268-2.388.742-3.438l4.088 11.2A8.465 8.465 0 0 1 3.54 12zm8.46 8.46c-.83 0-1.632-.122-2.39-.346l2.538-7.374 2.6 7.125c.017.042.038.081.061.118a8.42 8.42 0 0 1-2.809.477zm1.163-12.422c.509-.027.968-.08.968-.08.456-.054.402-.724-.054-.697 0 0-1.368.107-2.253.107-.83 0-2.226-.107-2.226-.107-.456-.027-.51.67-.054.697 0 0 .432.053.888.08l1.318 3.612-1.852 5.554-3.081-9.166c.51-.027.968-.08.968-.08.456-.054.402-.724-.054-.697 0 0-1.368.107-2.253.107-.158 0-.345-.004-.541-.01A8.456 8.456 0 0 1 12 3.54c2.203 0 4.209.842 5.714 2.222-.036-.002-.072-.007-.11-.007-.83 0-1.42.724-1.42 1.501 0 .697.402 1.287.83 1.984.322.563.697 1.287.697 2.333 0 .724-.278 1.564-.643 2.735l-.844 2.819-3.061-9.089zm4.962 10.674 2.573-7.441c.481-1.201.643-2.161.643-3.018 0-.31-.02-.597-.056-.865A8.43 8.43 0 0 1 20.46 12a8.454 8.454 0 0 1-2.335 6.712z" />
-        </svg>
-    );
-}
+import { getPlatformMeta } from '@/Components/PlatformBadge';
 
 function CpanelMark({ className = 'h-5 w-5' }) {
     return (
@@ -86,16 +79,19 @@ export default function OneClickLoginButton({
         }
     };
 
+    const platformMeta = getPlatformMeta(platformType);
+    const PlatformMark = platformMeta.Mark;
+
     const tooltipLabel = !hasAnyLogin
-        ? 'No active login method available (connect WordPress or configure cPanel)'
+        ? `No active login method available (connect ${platformMeta.shortLabel} or configure cPanel)`
         : wpAvailable && cpanelAvailable
-          ? `Login Options (WordPress & cPanel) — ${websiteName}`
+          ? `Login Options (${platformMeta.shortLabel} & cPanel) — ${websiteName}`
           : cpanelAvailable
             ? `Login Options (cPanel) — ${websiteName}`
-            : `Login Options (WordPress) — ${websiteName}`;
+            : `Login Options (${platformMeta.shortLabel}) — ${websiteName}`;
 
     const cpanelModeLabel = CPANEL_MODE_LABELS[cpanelAuthType] || 'Auto-Login';
-    const wpLabel = platformType === 'woocommerce' ? 'WordPress / WooCommerce Admin' : 'WordPress Admin';
+    const wpLabel = platformMeta.adminLabel;
 
     return (
         <>
@@ -162,7 +158,7 @@ export default function OneClickLoginButton({
                                 </span>
                             </div>
                         )}
-                        {/* 1. WordPress Admin SSO Login Button */}
+                        {/* 1. Primary Platform Admin / SSO Login Button */}
                         {wpAvailable ? (
                             <form
                                 method="POST"
@@ -174,26 +170,26 @@ export default function OneClickLoginButton({
                                 <button
                                     type="submit"
                                     autoFocus
-                                    className="group flex w-full items-center gap-3.5 rounded-2xl border border-sky-200 bg-sky-50/60 p-3.5 text-left transition hover:border-sky-400 hover:bg-sky-50 hover:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+                                    className={`group flex w-full items-center gap-3.5 rounded-2xl border p-3.5 text-left transition hover:shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 ${platformMeta.cardBorderClass} ${platformMeta.focusClass}`}
                                 >
-                                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white shadow-xs transition group-hover:bg-sky-700">
-                                        <WordPressMark className="h-6 w-6" />
+                                    <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl shadow-xs transition ${platformMeta.iconBgClass}`}>
+                                        <PlatformMark className="h-6 w-6" />
                                     </span>
                                     <span className="min-w-0 flex-1">
                                         <span className="flex flex-wrap items-center gap-1.5">
                                             <span className="text-sm font-semibold text-zinc-950">{wpLabel}</span>
                                             {wpRole && (
-                                                <span className="rounded-full bg-sky-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-800">
+                                                <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${platformMeta.roleBadgeClass}`}>
                                                     {wpRole}
                                                 </span>
                                             )}
                                         </span>
                                         <span className="mt-0.5 block text-xs text-zinc-600">
-                                            One-click signed SSO session — passwordless &amp; audited
+                                            {platformMeta.ssoSubtitle}
                                         </span>
                                     </span>
                                     <ArrowUpRight
-                                        className="h-4.5 w-4.5 shrink-0 text-sky-600 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                                        className={`h-4.5 w-4.5 shrink-0 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${platformMeta.arrowClass}`}
                                         aria-hidden="true"
                                     />
                                 </button>
@@ -201,12 +197,12 @@ export default function OneClickLoginButton({
                         ) : (
                             <div className="flex items-center gap-3.5 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3.5 opacity-75">
                                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-zinc-200 text-zinc-500">
-                                    <WordPressMark className="h-6 w-6" />
+                                    <PlatformMark className="h-6 w-6" />
                                 </span>
                                 <div className="min-w-0 flex-1">
                                     <p className="text-sm font-semibold text-zinc-700">{wpLabel}</p>
                                     <p className="mt-0.5 text-xs text-zinc-500">
-                                        Unavailable — WordPress plugin is not connected or WP role access is not assigned.
+                                        Unavailable — {platformMeta.shortLabel} connection is not active or access role is not assigned.
                                     </p>
                                 </div>
                             </div>
