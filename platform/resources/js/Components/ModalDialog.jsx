@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 /**
  * Accessible native <dialog> modal following modern-web-guidance (dialog):
+ * - Portaled to document.body so parent table cells (e.g. td.whitespace-nowrap / text-right) never leak styles
  * - Uses native showModal() (no redundant role="dialog" / aria-modal / manual focus trap)
- * - Uses level-1 heading referenced by aria-labelledby
+ * - Uses level-1 heading referenced by aria-labelledby with safe wrapping for long titles/URLs
  * - Resets dialog.returnValue on close
  * - Supports closedby="any" with pointer-coordinate fallback when native closedBy is unavailable
  */
@@ -73,21 +75,21 @@ export default function ModalDialog({
         };
     }, [lightDismiss, onClose]);
 
-    return (
+    const dialogNode = (
         <dialog
             ref={dialogRef}
             aria-labelledby={titleId}
             aria-describedby={description ? descId : undefined}
             {...(lightDismiss ? { closedby: 'any' } : { closedby: 'closerequest' })}
-            className={`m-auto w-[calc(100%-2rem)] ${maxWidth} rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl`}
+            className={`m-auto w-[calc(100%-2rem)] ${maxWidth} overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-left whitespace-normal shadow-2xl`}
         >
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4">
-                <div>
-                    <h1 id={titleId} className="text-lg font-semibold text-slate-900">
+            <div className="flex min-w-0 items-start justify-between gap-4 border-b border-slate-200 px-6 py-4">
+                <div className="min-w-0 flex-1">
+                    <h1 id={titleId} className="break-words text-lg leading-snug font-semibold text-slate-900">
                         {title}
                     </h1>
                     {description && (
-                        <p id={descId} className="mt-0.5 text-sm text-slate-500">
+                        <p id={descId} className="mt-1 break-words text-sm leading-relaxed text-slate-500">
                             {description}
                         </p>
                     )}
@@ -96,12 +98,18 @@ export default function ModalDialog({
                     type="button"
                     onClick={() => dialogRef.current?.close()}
                     aria-label="Close dialog"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
                 >
                     <X className="h-5 w-5" aria-hidden="true" />
                 </button>
             </div>
-            <div className="max-h-[78vh] overflow-y-auto px-6 py-5">{children}</div>
+            <div className="max-h-[78vh] min-w-0 overflow-x-hidden overflow-y-auto px-6 py-5">{children}</div>
         </dialog>
     );
+
+    if (typeof document !== 'undefined' && document.body) {
+        return createPortal(dialogNode, document.body);
+    }
+
+    return dialogNode;
 }

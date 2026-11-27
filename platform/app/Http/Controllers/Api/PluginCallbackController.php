@@ -751,13 +751,13 @@ class PluginCallbackController extends Controller
 
         $release->increment('download_count');
 
-        $this->audit->log('website', 'plugin.update_downloaded', "WordPress site {$website->name} downloaded Techvizo/RMB Connect v{$release->version}.", [
+        $this->audit->log('website', 'plugin.update_downloaded', "WordPress site {$website->name} downloaded ShieldPass Connect v{$release->version}.", [
             'website_id' => $website->id,
             'project_id' => $website->project_id,
             'metadata' => ['version' => $release->version],
         ], 'info', 'success', $request);
 
-        return response()->download($path, "techvizo-rmb-connect-{$release->version}.zip", [
+        return response()->download($path, "shieldpass-connect-{$release->version}.zip", [
             'Content-Type' => 'application/zip',
         ]);
     }

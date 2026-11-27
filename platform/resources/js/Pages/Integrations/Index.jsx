@@ -248,7 +248,7 @@ export default function IntegrationsIndex({
                             <ol className="grid gap-3 text-xs text-zinc-700 md:grid-cols-2">
                                 {[
                                     ['1. Register or Use API Key', 'Copy the One-Click Connection API Key from the Connection API Key tab, or add a site manually under Client Websites.'],
-                                    ['2. Install Plugin', 'In WordPress Admin → Plugins → Add New → Upload Plugin, upload techvizo-rmb-connect.zip and activate.'],
+                                    ['2. Install Plugin', 'In WordPress Admin → Plugins → Add New → Upload Plugin, upload shieldpass-connect.zip and activate.'],
                                     ['3. Pair & Verify', `Open Settings → OneAccess Connect, enter ${platformUrl} with your credentials or API Key, and click Connect.`],
                                     ['4. Auto-Updates', 'Whenever you publish a new release under Plugin Releases, connected WordPress sites receive native one-click update notices automatically.'],
                                 ].map(([title, body]) => (
@@ -305,7 +305,7 @@ export default function IntegrationsIndex({
                             <div>
                                 <h2 className="text-sm font-semibold text-zinc-950">Plugin Update Releases ({releases?.total ?? releaseRows.length})</h2>
                                 <p className="text-xs text-zinc-500">
-                                    Upload new versions of <code>techvizo-rmb-connect.zip</code> to roll out updates across all connected WordPress sites, or roll back by activating a previous release.
+                                    Upload new versions of <code>shieldpass-connect.zip</code> to roll out updates across all connected WordPress sites, or roll back by activating a previous release.
                                 </p>
                             </div>
                             <button
@@ -562,7 +562,7 @@ export default function IntegrationsIndex({
                 open={showPublish}
                 onClose={() => setShowPublish(false)}
                 title="Publish WordPress Plugin Update Release"
-                description="Upload a validated techvizo-rmb-connect.zip release. WordPress client sites will receive signed update notifications automatically."
+                description="Upload a validated shieldpass-connect.zip release. WordPress client sites will receive signed update notifications automatically."
             >
                 <form onSubmit={handlePublishRelease} method="POST" action="/integrations/releases" encType="multipart/form-data" className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">

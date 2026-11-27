@@ -354,7 +354,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                                     WordPress Plugin Update Required (Running {pluginVersion ? `v${pluginVersion}` : 'older version'} &rarr; Requires v1.2.2+)
                                 </p>
                                 <p className="mt-0.5 text-amber-900/90">
-                                    To rotate and sync WordPress account passwords into this vault, update <strong>ShieldPass Connect</strong> on WordPress to <strong>v1.2.2+</strong> (in WP Admin &rarr; Plugins click <em>Check for updates / Update</em>, or upload <code>techvizo-rmb-connect.zip</code>), then click <strong>Sync</strong>.
+                                    To rotate and sync WordPress account passwords into this vault, update <strong>ShieldPass Connect</strong> on WordPress to <strong>v1.2.2+</strong> (in WP Admin &rarr; Plugins click <em>Check for updates / Update</em>, or upload <code>shieldpass-connect.zip</code>), then click <strong>Sync</strong>.
                                 </p>
                             </div>
                         </div>

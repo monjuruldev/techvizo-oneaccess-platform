@@ -202,12 +202,12 @@ class WpPluginController extends Controller
         if ($active && is_file($active->absoluteFilePath())) {
             $active->increment('download_count');
 
-            $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded Techvizo/RMB Connect v{$active->version}.", [
+            $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded ShieldPass Connect v{$active->version}.", [
                 'actor_id' => $user->id,
                 'metadata' => ['version' => $active->version, 'source' => 'wp_plugin_page'],
             ], 'info', 'success', $request);
 
-            return response()->download($active->absoluteFilePath(), "techvizo-rmb-connect-{$active->version}.zip", [
+            return response()->download($active->absoluteFilePath(), "shieldpass-connect-{$active->version}.zip", [
                 'Content-Type' => 'application/zip',
             ]);
         }
@@ -219,14 +219,14 @@ class WpPluginController extends Controller
             return back()->with('error', 'WordPress plugin archive is not currently available on this server.');
         }
 
-        $version = (string) config('oneaccess.plugin_version', '1.2.5');
+        $version = (string) config('oneaccess.plugin_version', '1.2.6');
 
-        $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded bundled Techvizo/RMB Connect v{$version}.", [
+        $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded bundled ShieldPass Connect v{$version}.", [
             'actor_id' => $user->id,
             'metadata' => ['version' => $version, 'source' => 'wp_plugin_page'],
         ], 'info', 'success', $request);
 
-        return response()->download($fallbackPath, "techvizo-rmb-connect-{$version}.zip", [
+        return response()->download($fallbackPath, "shieldpass-connect-{$version}.zip", [
             'Content-Type' => 'application/zip',
         ]);
     }
@@ -243,12 +243,12 @@ class WpPluginController extends Controller
 
         $release->increment('download_count');
 
-        $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded Techvizo/RMB Connect v{$release->version}.", [
+        $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded ShieldPass Connect v{$release->version}.", [
             'actor_id' => $user->id,
             'metadata' => ['version' => $release->version, 'release_id' => $release->id, 'source' => 'wp_plugin_page'],
         ], 'info', 'success', $request);
 
-        return response()->download($path, "techvizo-rmb-connect-{$release->version}.zip", [
+        return response()->download($path, "shieldpass-connect-{$release->version}.zip", [
             'Content-Type' => 'application/zip',
         ]);
     }

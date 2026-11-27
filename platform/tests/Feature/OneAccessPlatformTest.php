@@ -5425,5 +5425,14 @@ class OneAccessPlatformTest extends TestCase
         $session->post('/security-audit/sessions/fake-session-456?_method=DELETE', ['_method' => 'DELETE'], ['X-HTTP-Method-Override' => 'DELETE'])
             ->assertRedirect()
             ->assertSessionHas('warning');
+
+        // 7. WP plugin download routes serve branded shieldpass-connect-{version}.zip filename
+        $intDownload = $session->get('/integrations/plugin/download')->assertOk();
+        $this->assertStringContainsString('shieldpass-connect-', (string) $intDownload->headers->get('Content-Disposition'));
+
+        $wpDownload = $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/wp-plugin/download')
+            ->assertOk();
+        $this->assertStringContainsString('shieldpass-connect-', (string) $wpDownload->headers->get('Content-Disposition'));
     }
 }

@@ -289,7 +289,7 @@ class IntegrationSettingsController extends Controller
 
         $release->increment('download_count');
 
-        return response()->download($path, "techvizo-rmb-connect-{$release->version}.zip", [
+        return response()->download($path, "shieldpass-connect-{$release->version}.zip", [
             'Content-Type' => 'application/zip',
         ]);
     }
@@ -314,12 +314,16 @@ class IntegrationSettingsController extends Controller
             $active->increment('download_count');
         }
 
-        $this->audit->log('system', 'integration.plugin_downloaded', 'Downloaded Techvizo/RMB Connect WordPress plugin archive.', [
+        $version = $active?->version ?? (string) config('oneaccess.plugin_version', '1.2.6');
+
+        $this->audit->log('system', 'integration.plugin_downloaded', 'Downloaded ShieldPass Connect WordPress plugin archive.', [
             'actor_id' => $actor->id,
-            'metadata' => ['version' => $active?->version ?? config('oneaccess.plugin_version')],
+            'metadata' => ['version' => $version],
         ], 'info', 'success', $request);
 
-        return response()->download($pluginPath, 'techvizo-rmb-connect.zip', [
+        $downloadName = $version !== '' ? "shieldpass-connect-{$version}.zip" : 'shieldpass-connect.zip';
+
+        return response()->download($pluginPath, $downloadName, [
             'Content-Type' => 'application/zip',
         ]);
     }
