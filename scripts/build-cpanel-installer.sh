@@ -7,7 +7,7 @@ DIST_DIR="$ROOT_DIR/dist"
 STAGE_DIR="$ROOT_DIR/dist/.stage-shieldpass"
 ARCHIVE_PATH="$DIST_DIR/shieldpass-laravel-cpanel-installable.zip"
 
-echo "==> 1/4 Building Platform Connectors (WordPress, Laravel, Magento .zip)..."
+echo "==> 1/4 Building Platform Connectors (WordPress, Shopify, Laravel, Magento .zip)..."
 bash "$ROOT_DIR/scripts/build-connectors.sh"
 
 echo "==> 2/4 Building production React + Tailwind frontend assets..."

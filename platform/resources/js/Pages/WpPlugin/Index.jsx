@@ -14,11 +14,12 @@ import {
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { BrandMark } from '@/Components/BrandLogo';
+import { IntegrationDocButton } from '@/Components/IntegrationDocsModal';
 import PlatformConnectorsPanel from '@/Components/PlatformConnectorsPanel';
 import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
 import StatusBadge from '@/Components/StatusBadge';
 
-export default function WpPluginIndex({ plugin, releases = [], connectors = {}, connectionKeys = [], platformUrl }) {
+export default function WpPluginIndex({ plugin, releases = [], connectors = {}, shopifyApp = {}, connectionKeys = [], platformUrl }) {
     const [activeTab, setActiveTab] = useState('plugin');
     const [copiedId, setCopiedId] = useState(null);
 
@@ -97,14 +98,22 @@ export default function WpPluginIndex({ plugin, releases = [], connectors = {}, 
                                     </span>
                                 </div>
 
-                                <div className="flex items-start gap-3.5">
-                                    <BrandMark className="h-11 w-11 shrink-0 shadow-xs" />
-                                    <div className="min-w-0">
-                                        <h2 className="text-lg font-bold tracking-tight text-zinc-950">{plugin.name}</h2>
-                                        <p className="mt-1 text-xs leading-relaxed text-zinc-600">
-                                            Official WordPress &amp; WooCommerce connector plugin bundled directly with this ShieldPass server. Install on client websites for single-use HMAC one-click login, direct <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11px]">wp-login.php</code> shield, WP user lock, automatic role provisioning, and instant session revocation.
-                                        </p>
+                                <div className="flex flex-wrap items-start justify-between gap-3.5">
+                                    <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                                        <BrandMark className="h-11 w-11 shrink-0 shadow-xs" />
+                                        <div className="min-w-0">
+                                            <h2 className="text-lg font-bold tracking-tight text-zinc-950">{plugin.name}</h2>
+                                            <p className="mt-1 text-xs leading-relaxed text-zinc-600">
+                                                Official WordPress &amp; WooCommerce connector plugin bundled directly with this ShieldPass server. Install on client websites for single-use HMAC one-click login, direct <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11px]">wp-login.php</code> shield, WP user lock, automatic role provisioning, and instant session revocation.
+                                            </p>
+                                        </div>
                                     </div>
+                                    <IntegrationDocButton
+                                        platform="wordpress"
+                                        label="WordPress Setup Docs"
+                                        platformUrl={platformUrl}
+                                        apiKey={connectionKeys[0]?.api_key || 'sp_api_YOUR_KEY_HERE'}
+                                    />
                                 </div>
                             </div>
 
@@ -142,9 +151,11 @@ export default function WpPluginIndex({ plugin, releases = [], connectors = {}, 
                             </div>
                         </section>
 
-                        {/* Multi-Platform Connectors: Laravel, Magento / Adobe Commerce, Shopify */}
+                        {/* Multi-Platform Connectors: Shopify (Installable App), Laravel, Magento / Adobe Commerce */}
                         <PlatformConnectorsPanel
                             connectors={connectors}
+                            shopifyApp={shopifyApp}
+                            platformUrl={platformUrl}
                             sampleApiKey={connectionKeys[0]?.api_key || 'sp_api_YOUR_KEY_HERE'}
                         />
 

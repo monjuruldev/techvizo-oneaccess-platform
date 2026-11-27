@@ -33,6 +33,24 @@ return [
             'dist_zip_path' => base_path('../dist/shieldpass-magento-connect.zip'),
             'install_command' => 'bin/magento shieldpass:connect',
         ],
+        'shopify' => [
+            'name' => 'ShieldPass Shopify App Manifest',
+            'slug' => 'shieldpass-shopify-app',
+            'package' => 'shieldpass/shopify-app',
+            'version' => '1.0.0',
+            'requires_php' => 'Cloud',
+            'supports' => 'Shopify Basic, Shopify, Advanced & Shopify Plus (OAuth 2.0 + Webhooks + Multipass)',
+            'zip_path' => resource_path('connectors/shieldpass-shopify-app.zip'),
+            'dist_zip_path' => base_path('../dist/shieldpass-shopify-app.zip'),
+            'install_command' => 'shopify app deploy',
+        ],
+    ],
+
+    'shopify_app' => [
+        'client_id' => env('SHOPIFY_APP_CLIENT_ID', ''),
+        'client_secret' => env('SHOPIFY_APP_CLIENT_SECRET', ''),
+        'scopes' => env('SHOPIFY_APP_SCOPES', 'read_themes,read_content'),
+        'api_version' => env('SHOPIFY_APP_API_VERSION', '2025-01'),
     ],
 
     'security' => [

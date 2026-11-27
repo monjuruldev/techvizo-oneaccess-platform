@@ -1,19 +1,27 @@
 import { useState } from 'react';
-import { Check, CheckCircle2, Copy, Download, ShieldCheck, Terminal } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Download, ExternalLink, ShieldCheck, Terminal } from 'lucide-react';
+import { IntegrationDocButton } from '@/Components/IntegrationDocsModal';
 import { PlatformIcon } from '@/Components/PlatformBadge';
 
 const CONNECTOR_TABS = [
+    { id: 'shopify', label: 'Shopify App', badge: 'OAuth 2.0' },
     { id: 'laravel', label: 'Laravel', badge: 'Composer' },
     { id: 'magento', label: 'Magento / Adobe Commerce', badge: 'Module' },
-    { id: 'shopify', label: 'Shopify', badge: 'Cloud API' },
 ];
 
 /**
- * Multi-platform connector downloads & CLI setup hub for Laravel, Magento / Adobe Commerce, and Shopify.
+ * Multi-platform connector downloads, 1-click Shopify App installer & CLI setup hub.
  * Uses a single-row horizontally scrollable tablist with aria-selected + border underline indicator.
  */
-export default function PlatformConnectorsPanel({ connectors = {}, sampleApiKey = 'sp_api_YOUR_KEY_HERE' }) {
-    const [activePlatform, setActivePlatform] = useState('laravel');
+export default function PlatformConnectorsPanel({
+    connectors = {},
+    shopifyApp = {},
+    platformUrl = '',
+    sampleApiKey = 'sp_api_YOUR_KEY_HERE',
+    onConfigureShopifyApp = null,
+}) {
+    const [activePlatform, setActivePlatform] = useState('shopify');
+    const [shopifyStoreInput, setShopifyStoreInput] = useState('');
     const [copiedId, setCopiedId] = useState(null);
 
     const copyText = async (id, value) => {
@@ -34,21 +42,30 @@ export default function PlatformConnectorsPanel({ connectors = {}, sampleApiKey 
     const laravelCmd = `php artisan shieldpass:connect "${sampleApiKey}" --admin-path=/admin`;
     const magentoCmd = `bin/magento shieldpass:connect "${sampleApiKey}"`;
 
+    const normalizedShop = (() => {
+        const raw = shopifyStoreInput.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
+        if (!raw) return '';
+        return raw.includes('.') ? raw : `${raw}.myshopify.com`;
+    })();
+
+    const installBase = shopifyApp.install_url || `${platformUrl.replace(/\/+$/, '')}/shopify/install`;
+    const merchantInstallLink = `${installBase}?shop=${encodeURIComponent(normalizedShop || 'client-store.myshopify.com')}&key=${encodeURIComponent(sampleApiKey)}`;
+
     return (
         <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-2xs">
             <div className="border-b border-zinc-100 px-6 pt-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
                     <div>
                         <h2 className="text-base font-bold tracking-tight text-zinc-950">
-                            Laravel, Magento &amp; Shopify Connectors
+                            Shopify App, Laravel &amp; Magento Connectors
                         </h2>
                         <p className="mt-0.5 text-xs text-zinc-500">
-                            Production packages and cloud integration specs using the same zero-trust ShieldPass security model.
+                            Installable packages, OAuth 2.0 Shopify App, and step-by-step setup documentation.
                         </p>
                     </div>
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200/80">
                         <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>SHA-256 Verified</span>
+                        <span>Production Ready</span>
                     </span>
                 </div>
 
@@ -85,6 +102,117 @@ export default function PlatformConnectorsPanel({ connectors = {}, sampleApiKey 
                 </div>
             </div>
 
+            {/* SHOPIFY INSTALLABLE APP PANEL */}
+            <div
+                role="tabpanel"
+                aria-labelledby="connector-tab-shopify"
+                hidden={activePlatform !== 'shopify'}
+            >
+                <div className="space-y-4 p-6">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${
+                                        shopifyApp.configured
+                                            ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                                            : 'bg-amber-50 text-amber-900 ring-amber-200'
+                                    }`}
+                                >
+                                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>
+                                        {shopifyApp.configured
+                                            ? `OAuth App Ready • API ${shopifyApp.api_version || '2025-01'}`
+                                            : 'OAuth App Ready to Configure'}
+                                    </span>
+                                </span>
+                                <span className="text-xs text-zinc-500">1-Click OAuth • Webhooks • Embedded Admin • Plus Multipass</span>
+                            </div>
+                            <h3 className="text-sm font-bold text-zinc-950">ShieldPass Installable Shopify App</h3>
+                            <p className="text-xs leading-relaxed text-zinc-600">
+                                Install directly onto any Shopify or Shopify Plus store with 1-click OAuth 2.0 (auto-provisions encrypted <code className="font-mono">shpat_...</code> Admin API token, syncs store plan &amp; themes, embeds status inside <strong>Shopify Admin → Apps</strong>, and streams real-time webhooks).
+                            </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                            <IntegrationDocButton
+                                platform="shopify"
+                                label="Shopify Setup Docs"
+                                platformUrl={platformUrl}
+                                apiKey={sampleApiKey}
+                            />
+                            {shopify.available && (
+                                <a
+                                    href={shopify.download_url}
+                                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700"
+                                >
+                                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Download App Manifest ({shopify.size_kb} KB)</span>
+                                </a>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* 1-Click Shopify Store Installer Bar */}
+                    <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-emerald-950">1-Click Install on a Shopify Store</p>
+                            {!shopifyApp.configured && onConfigureShopifyApp && (
+                                <button
+                                    type="button"
+                                    onClick={onConfigureShopifyApp}
+                                    className="text-xs font-semibold text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+                                >
+                                    Configure Shopify Partners Client ID &amp; Secret →
+                                </button>
+                            )}
+                        </div>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                            <label htmlFor="sp-shopify-install-domain" className="sr-only">
+                                Shopify Store Domain
+                            </label>
+                            <input
+                                id="sp-shopify-install-domain"
+                                type="text"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                placeholder="client-store.myshopify.com"
+                                value={shopifyStoreInput}
+                                onChange={(e) => setShopifyStoreInput(e.target.value)}
+                                className="min-h-[40px] flex-1 rounded-xl border border-emerald-300 bg-white px-3 font-mono text-xs text-zinc-900"
+                            />
+                            <a
+                                href={normalizedShop ? merchantInstallLink : '#'}
+                                onClick={(e) => {
+                                    if (!normalizedShop) e.preventDefault();
+                                }}
+                                aria-disabled={!normalizedShop}
+                                className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition ${
+                                    normalizedShop
+                                        ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                                        : 'cursor-not-allowed bg-zinc-200 text-zinc-500'
+                                }`}
+                            >
+                                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Launch 1-Click Install</span>
+                            </a>
+                            <button
+                                type="button"
+                                onClick={() => copyText('shopify-install-url', merchantInstallLink)}
+                                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-50"
+                            >
+                                {copiedId === 'shopify-install-url' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                                <span>{copiedId === 'shopify-install-url' ? 'Copied Link' : 'Copy Merchant Link'}</span>
+                            </button>
+                        </div>
+                        <p className="text-[11px] text-emerald-900/80">
+                            Send the copied link to any store owner so they can authorize ShieldPass Connect directly into this workspace without sharing passwords or copying API tokens.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
             {/* LARAVEL PANEL */}
             <div
                 role="tabpanel"
@@ -93,7 +221,7 @@ export default function PlatformConnectorsPanel({ connectors = {}, sampleApiKey 
             >
                 <div className="space-y-4 p-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
-                        <div className="space-y-1.5">
+                        <div className="min-w-0 flex-1 space-y-1.5">
                             <div className="flex flex-wrap items-center gap-2">
                                 <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-800 ring-1 ring-rose-200">
                                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -110,15 +238,23 @@ export default function PlatformConnectorsPanel({ connectors = {}, sampleApiKey 
                             </p>
                         </div>
 
-                        {laravel.available && (
-                            <a
-                                href={laravel.download_url}
-                                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-700"
-                            >
-                                <Download className="h-4 w-4" aria-hidden="true" />
-                                <span>Download Laravel ZIP ({laravel.size_kb} KB)</span>
-                            </a>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                            <IntegrationDocButton
+                                platform="laravel"
+                                label="Laravel Setup Docs"
+                                platformUrl={platformUrl}
+                                apiKey={sampleApiKey}
+                            />
+                            {laravel.available && (
+                                <a
+                                    href={laravel.download_url}
+                                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-700"
+                                >
+                                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Download Laravel ZIP ({laravel.size_kb} KB)</span>
+                                </a>
+                            )}
+                        </div>
                     </div>
 
                     <div className="rounded-xl border border-zinc-200/80 bg-zinc-950 p-4 text-xs text-zinc-100">
@@ -160,7 +296,7 @@ ${laravelCmd}`}
             >
                 <div className="space-y-4 p-6">
                     <div className="flex flex-wrap items-start justify-between gap-4">
-                        <div className="space-y-1.5">
+                        <div className="min-w-0 flex-1 space-y-1.5">
                             <div className="flex flex-wrap items-center gap-2">
                                 <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-orange-900 ring-1 ring-orange-200">
                                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -173,19 +309,27 @@ ${laravelCmd}`}
                             </div>
                             <h3 className="text-sm font-bold text-zinc-950">{magento.name || 'ShieldPass Magento 2 / Adobe Commerce Connect'}</h3>
                             <p className="text-xs leading-relaxed text-zinc-600">
-                                {magento.supports || 'Magento Open Source & Adobe Commerce 2.4.x'}. Provides passwordless Admin SSO (<code className="font-mono">/shieldpass/sso/callback</code>), encrypted <code className="font-mono">core_config_data</code> secret storage, edition/module/admin-user sync via <code className="font-mono">/rest/V1/shieldpass/*</code>, and instant <code className="font-mono">admin_user_session</code> &amp; OAuth revocation. Also supports REST Integration Bearer Token mode without installing the module.
+                                {magento.supports || 'Magento Open Source & Adobe Commerce 2.4.x'}. Provides passwordless Admin SSO (<code className="font-mono">/shieldpass/sso/callback</code>), encrypted <code className="font-mono">core_config_data</code> secret storage, edition/module/admin-user sync via <code className="font-mono">/rest/V1/shieldpass/*</code>, and instant <code className="font-mono">admin_user_session</code> &amp; OAuth revocation.
                             </p>
                         </div>
 
-                        {magento.available && (
-                            <a
-                                href={magento.download_url}
-                                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-orange-600 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-orange-700"
-                            >
-                                <Download className="h-4 w-4" aria-hidden="true" />
-                                <span>Download Magento ZIP ({magento.size_kb} KB)</span>
-                            </a>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                            <IntegrationDocButton
+                                platform="magento"
+                                label="Magento Setup Docs"
+                                platformUrl={platformUrl}
+                                apiKey={sampleApiKey}
+                            />
+                            {magento.available && (
+                                <a
+                                    href={magento.download_url}
+                                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl bg-orange-600 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-orange-700"
+                                >
+                                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Download Magento ZIP ({magento.size_kb} KB)</span>
+                                </a>
+                            )}
+                        </div>
                     </div>
 
                     <div className="rounded-xl border border-zinc-200/80 bg-zinc-950 p-4 text-xs text-zinc-100">
@@ -216,51 +360,6 @@ ${magentoCmd}`}
                             SHA-256: {magento.sha256}
                         </p>
                     )}
-                </div>
-            </div>
-
-            {/* SHOPIFY PANEL */}
-            <div
-                role="tabpanel"
-                aria-labelledby="connector-tab-shopify"
-                hidden={activePlatform !== 'shopify'}
-            >
-                <div className="space-y-4 p-6">
-                    <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
-                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Cloud-Native • {shopify.version || 'API 2025-01'}</span>
-                            </span>
-                            <span className="text-xs text-zinc-500">Zero plugin upload required</span>
-                        </div>
-                        <h3 className="text-sm font-bold text-zinc-950">{shopify.name || 'Shopify Cloud Integration'}</h3>
-                        <p className="text-xs leading-relaxed text-zinc-600">
-                            {shopify.supports || 'Shopify Basic, Shopify, Advanced, and Shopify Plus (Multipass SSO)'}. Add your Shopify store directly in <strong>Client Websites → Add Website → Platform: Shopify</strong>.
-                        </p>
-                    </div>
-
-                    <div className="grid gap-3 md:grid-cols-3">
-                        {[
-                            [
-                                '1. Admin API Telemetry',
-                                'Create a Shopify Custom App (read_themes, read_content) and paste the shpat_... Admin API Access Token. ShieldPass encrypts it at rest and syncs live store plan, currency, domain, themes, and latency.',
-                            ],
-                            [
-                                '2. Shopify Plus Multipass SSO',
-                                'On Shopify Plus stores, enable Multipass and enter your encrypted Multipass Secret to issue real AES-128-CBC + HMAC-SHA256 single-use SSO links.',
-                            ],
-                            [
-                                '3. Audited Admin & Collaborator Access',
-                                'Store your 4-digit Collaborator Request Code and launch directly to admin.shopify.com/store/<handle> with complete ShieldPass RBAC and audit trails.',
-                            ],
-                        ].map(([title, body]) => (
-                            <div key={title} className="rounded-xl border border-emerald-200/70 bg-emerald-50/40 p-3.5 text-xs">
-                                <p className="font-semibold text-zinc-950">{title}</p>
-                                <p className="mt-1 leading-relaxed text-zinc-600">{body}</p>
-                            </div>
-                        ))}
-                    </div>
                 </div>
             </div>
         </section>

@@ -24,8 +24,10 @@ import {
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import FilterDrawer, { FilterToggleButton } from '@/Components/FilterDrawer';
+import { IntegrationDocButton } from '@/Components/IntegrationDocsModal';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
+import { PlatformIcon } from '@/Components/PlatformBadge';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import SearchableSelect from '@/Components/SearchableSelect';
 import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
@@ -165,15 +167,53 @@ export default function SupportIndex({
                       icon: LifeBuoy,
                       badge: queueStats.open > 0 ? `${queueStats.open} open` : queueStats.total,
                   },
+                  {
+                      id: 'docs',
+                      label: 'Integration Docs',
+                      description: 'All 4 platform guides',
+                      icon: BookOpen,
+                      badge: '4',
+                  },
               ]
             : [
                   {
                       id: 'help',
-                      label: 'Help & FAQ',
-                      description: 'Guides & support contact',
+                      label: 'Docs & FAQ',
+                      description: 'Integration guides & support',
                       icon: BookOpen,
                   },
               ]),
+    ];
+
+    const integrationGuides = [
+        {
+            id: 'wordpress',
+            name: 'WordPress & WooCommerce',
+            badge: 'Plugin ZIP',
+            summary: '1-click HMAC SSO, Direct wp-login.php Shield, user lock, password vault, and live inventory.',
+            downloadUrl: '/connectors/wordpress/download',
+        },
+        {
+            id: 'shopify',
+            name: 'Shopify',
+            badge: 'Installable OAuth App',
+            summary: '1-click Partners OAuth app, real-time webhooks, GDPR compliance, and Shopify Plus Multipass.',
+            downloadUrl: '/connectors/shopify/download',
+        },
+        {
+            id: 'laravel',
+            name: 'Laravel',
+            badge: 'Composer Package',
+            summary: 'Artisan pairing, multi-guard passwordless SSO (Filament/Nova/Breeze), and Sanctum revocation.',
+            downloadUrl: '/connectors/laravel/download',
+        },
+        {
+            id: 'magento',
+            name: 'Magento / Adobe Commerce',
+            badge: 'Magento Module',
+            summary: 'Signed Admin SSO, REST API fallback, module/admin sync, and instant session kill.',
+            downloadUrl: '/connectors/magento/download',
+        },
     ];
 
     const faqs = [
@@ -602,74 +642,135 @@ export default function SupportIndex({
                     </section>
                 )}
 
-                {/* TAB 4: HELP CENTER & FAQ (Hidden for Server Super Admin / Server Admin) */}
-                {activeTab === 'help' && !canManageTickets && (
+                {/* TAB 4: INTEGRATION DOCS (All 4 Platforms — available to admins via 'docs' tab and non-admins via 'help' tab) */}
+                {(activeTab === 'docs' || (activeTab === 'help' && !canManageTickets)) && (
                     <div className="space-y-5">
-                        <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-2xs">
-                            <div className="flex flex-wrap items-center justify-between gap-4">
-                                <div className="flex items-center gap-3">
-                                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-950 text-white">
-                                        <Mail className="h-5 w-5" aria-hidden="true" />
+                        <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-2xs space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3">
+                                <div className="flex items-center gap-2.5">
+                                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-950 text-white">
+                                        <BookOpen className="h-4.5 w-4.5" aria-hidden="true" />
                                     </span>
                                     <div>
-                                        <h2 className="text-sm font-semibold text-zinc-950">Direct Support Contact</h2>
+                                        <h2 className="text-sm font-semibold text-zinc-950">Platform Integration Documentation</h2>
                                         <p className="text-xs text-zinc-500">
-                                            {supportEmail
-                                                ? `Reach our security & platform team directly at ${supportEmail}.`
-                                                : 'Submit a ticket under New Request / Feedback for tracked platform support.'}
+                                            Open any interactive step-by-step popup guide below with ready-to-copy commands, webhook URLs, and connector downloads.
                                         </p>
                                     </div>
                                 </div>
-                                {supportEmail && (
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={copySupportEmail}
-                                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
-                                        >
-                                            {copiedEmail ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                                            <span>{copiedEmail ? 'Copied' : 'Copy Email'}</span>
-                                        </button>
-                                        <a
-                                            href={`mailto:${supportEmail}`}
-                                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800"
-                                        >
-                                            <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                                            <span>Email Support</span>
-                                        </a>
-                                    </div>
-                                )}
+                                <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                                    4 Platforms Supported
+                                </span>
                             </div>
-                        </section>
 
-                        <section
-                            aria-labelledby="support-faq-heading"
-                            className="oa-accordion rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-2xs space-y-4"
-                        >
-                            <div className="border-b border-zinc-100 pb-3">
-                                <h2 id="support-faq-heading" className="text-sm font-semibold text-zinc-950">
-                                    Frequently Asked Questions
-                                </h2>
-                                <p className="text-xs text-zinc-500">
-                                    Click any question below to expand step-by-step guidance for common WordPress connection, role access, and login questions.
-                                </p>
-                            </div>
-                            <div className="space-y-2.5">
-                                {faqs.map((item) => (
-                                    <details
-                                        key={item.q}
-                                        className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 transition open:border-zinc-300 open:bg-white"
+                            <div className="grid gap-3.5 sm:grid-cols-2">
+                                {integrationGuides.map((guide) => (
+                                    <div
+                                        key={guide.id}
+                                        className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-4 transition hover:border-zinc-300 hover:bg-white"
                                     >
-                                        <summary className="px-4 py-3.5 text-xs font-semibold text-zinc-950 select-none hover:text-zinc-700">
-                                            <span>{item.q}</span>
-                                        </summary>
-                                        <div className="border-t border-zinc-100 px-4 pt-3 pb-4 text-xs leading-relaxed text-zinc-600">
-                                            {item.a}
+                                        <div className="space-y-2">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white">
+                                                        <PlatformIcon platformType={guide.id} className="h-4 w-4" />
+                                                    </span>
+                                                    <h3 className="text-xs font-bold text-zinc-950">{guide.name}</h3>
+                                                </div>
+                                                <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-600 ring-1 ring-zinc-200">
+                                                    {guide.badge}
+                                                </span>
+                                            </div>
+                                            <p className="text-xs leading-relaxed text-zinc-600">{guide.summary}</p>
                                         </div>
-                                    </details>
+                                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                                            <IntegrationDocButton
+                                                platform={guide.id}
+                                                label="View Documentation"
+                                                className="min-h-[32px] px-3 text-[11px]"
+                                            />
+                                            <a
+                                                href={guide.downloadUrl}
+                                                className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-100"
+                                            >
+                                                <Download className="h-3 w-3" aria-hidden="true" />
+                                                <span>Download ZIP</span>
+                                            </a>
+                                        </div>
+                                    </div>
                                 ))}
                             </div>
                         </section>
+
+                        {activeTab === 'help' && !canManageTickets && (
+                            <>
+                                <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-2xs">
+                                    <div className="flex flex-wrap items-center justify-between gap-4">
+                                        <div className="flex items-center gap-3">
+                                            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-950 text-white">
+                                                <Mail className="h-5 w-5" aria-hidden="true" />
+                                            </span>
+                                            <div>
+                                                <h2 className="text-sm font-semibold text-zinc-950">Direct Support Contact</h2>
+                                                <p className="text-xs text-zinc-500">
+                                                    {supportEmail
+                                                        ? `Reach our security & platform team directly at ${supportEmail}.`
+                                                        : 'Submit a ticket under New Request / Feedback for tracked platform support.'}
+                                                </p>
+                                            </div>
+                                        </div>
+                                        {supportEmail && (
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={copySupportEmail}
+                                                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                                                >
+                                                    {copiedEmail ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                                                    <span>{copiedEmail ? 'Copied' : 'Copy Email'}</span>
+                                                </button>
+                                                <a
+                                                    href={`mailto:${supportEmail}`}
+                                                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800"
+                                                >
+                                                    <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                                                    <span>Email Support</span>
+                                                </a>
+                                            </div>
+                                        )}
+                                    </div>
+                                </section>
+
+                                <section
+                                    aria-labelledby="support-faq-heading"
+                                    className="oa-accordion rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-2xs space-y-4"
+                                >
+                                    <div className="border-b border-zinc-100 pb-3">
+                                        <h2 id="support-faq-heading" className="text-sm font-semibold text-zinc-950">
+                                            Frequently Asked Questions
+                                        </h2>
+                                        <p className="text-xs text-zinc-500">
+                                            Click any question below to expand step-by-step guidance for common platform connection, role access, and login questions.
+                                        </p>
+                                    </div>
+                                    <div className="space-y-2.5">
+                                        {faqs.map((item) => (
+                                            <details
+                                                key={item.q}
+                                                className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 transition open:border-zinc-300 open:bg-white"
+                                            >
+                                                <summary className="px-4 py-3.5 text-xs font-semibold text-zinc-950 select-none hover:text-zinc-700">
+                                                    <span>{item.q}</span>
+                                                </summary>
+                                                <div className="border-t border-zinc-100 px-4 pt-3 pb-4 text-xs leading-relaxed text-zinc-600">
+                                                    {item.a}
+                                                </div>
+                                            </details>
+                                        ))}
+                                    </div>
+                                </section>
+                            </>
+                        )}
                     </div>
                 )}
             </SettingsTabsLayout>

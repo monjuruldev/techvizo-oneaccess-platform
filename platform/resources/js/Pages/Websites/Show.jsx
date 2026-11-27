@@ -7,6 +7,7 @@ import {
     CheckCircle2,
     ChevronRight,
     Download,
+    ExternalLink,
     Eye,
     KeyRound,
     Package,
@@ -27,6 +28,7 @@ import BranchBadge from '@/Components/BranchBadge';
 import CompanyBadge from '@/Components/CompanyBadge';
 import CpanelConfigFields from '@/Components/CpanelConfigFields';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
+import { IntegrationDocButton } from '@/Components/IntegrationDocsModal';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import PlatformBadge, { getPlatformMeta } from '@/Components/PlatformBadge';
@@ -51,6 +53,7 @@ export default function WebsitesShow({
     platforms,
     projectTiers = {},
     connectorDownloads = {},
+    shopifyApp = {},
 }) {
     const { auth } = usePage().props;
     const user = auth?.user;
@@ -477,6 +480,11 @@ export default function WebsitesShow({
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3.5">
                         <h2 className="text-base font-semibold text-zinc-950">Connection &amp; Telemetry Overview</h2>
                         <div className="flex flex-wrap items-center gap-2">
+                            <IntegrationDocButton
+                                platform={website.platform_type}
+                                label={`${platformMeta.shortLabel} Docs`}
+                                className="min-h-[28px] rounded-lg px-2.5 text-[11px]"
+                            />
                             {(website.company || user?.has_global_company_scope) && <CompanyBadge company={website.company} />}
                             {(website.branch || user?.has_global_branch_scope) && <BranchBadge branch={website.branch} />}
                             <TierBadge tier={website.tier_priority} compact />
@@ -561,15 +569,29 @@ export default function WebsitesShow({
                                     </dd>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                    {(website.platform_type === 'laravel' || website.platform_type === 'magento') && connectorDownloads[website.platform_type] && (
+                                    {website.platform_type === 'shopify' && shopifyApp.configured && pSummary.shop_domain && (
+                                        <a
+                                            href={`${shopifyApp.install_url}?shop=${encodeURIComponent(pSummary.shop_domain)}`}
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+                                        >
+                                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                                            <span>{pSummary.has_shopify_api_token ? 'Reconnect Shopify App' : '1-Click Install App'}</span>
+                                        </a>
+                                    )}
+                                    {(website.platform_type === 'laravel' || website.platform_type === 'magento' || website.platform_type === 'shopify') && connectorDownloads[website.platform_type] && (
                                         <a
                                             href={connectorDownloads[website.platform_type]}
                                             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
                                         >
                                             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                                            <span>Download Connector</span>
+                                            <span>{website.platform_type === 'shopify' ? 'Download App Package' : 'Download Connector'}</span>
                                         </a>
                                     )}
+                                    <IntegrationDocButton
+                                        platform={website.platform_type}
+                                        label={`${platformMeta.shortLabel} Guide`}
+                                        className="min-h-[30px] rounded-lg px-2.5 text-xs"
+                                    />
                                     {user?.can_manage_websites && (
                                         <button
                                             type="button"
@@ -737,6 +759,12 @@ export default function WebsitesShow({
                                     </span>
                                 </button>
                             )}
+
+                            <IntegrationDocButton
+                                platform={website.platform_type}
+                                label={`${platformMeta.shortLabel} Integration Docs`}
+                                className="min-h-[38px] w-full justify-center"
+                            />
 
                             <button
                                 type="button"

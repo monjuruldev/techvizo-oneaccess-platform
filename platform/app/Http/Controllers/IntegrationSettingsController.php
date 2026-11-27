@@ -7,6 +7,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\AuditLogger;
+use App\Services\ShopifyConnectorService;
 use App\Services\SuperAdminAuthorizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,7 @@ class IntegrationSettingsController extends Controller
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly SuperAdminAuthorizer $superAdminAuth,
+        private readonly ShopifyConnectorService $shopify,
     ) {}
 
     public function index(Request $request): Response
@@ -104,6 +106,7 @@ class IntegrationSettingsController extends Controller
             ],
             'releases' => $releases,
             'connectors' => WpPluginController::platformConnectorsCatalog(),
+            'shopifyApp' => $this->shopify->safeAppMetadata(),
             'outdatedSites' => $outdatedSites,
             'platformUrl' => rtrim((string) config('app.url'), '/'),
             'connectedCount' => $connectedSites->count(),
@@ -141,6 +144,45 @@ class IntegrationSettingsController extends Controller
         ], 'warning', 'success', $request);
 
         return back()->with('success', 'Integration security settings saved.');
+    }
+
+    /**
+     * Save ShieldPass Shopify Partners App OAuth credentials (client_secret encrypted at rest).
+     */
+    public function updateShopifyApp(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->hasPermission('integrations.manage'), 403);
+
+        $validated = $request->validate([
+            'shopify_app_client_id' => ['nullable', 'string', 'max:190'],
+            'shopify_app_client_secret' => ['nullable', 'string', 'max:255'],
+            'clear_shopify_app_client_secret' => ['sometimes', 'boolean'],
+            'shopify_app_scopes' => ['nullable', 'string', 'max:500'],
+            'shopify_app_api_version' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        SystemSetting::setValue('shopify_app_client_id', trim((string) ($validated['shopify_app_client_id'] ?? '')), 'shopify', false, $actor->id);
+
+        if (! empty($validated['clear_shopify_app_client_secret'])) {
+            SystemSetting::setValue('shopify_app_client_secret', '', 'shopify', true, $actor->id);
+        } elseif (! empty($validated['shopify_app_client_secret'])) {
+            SystemSetting::setValue('shopify_app_client_secret', trim((string) $validated['shopify_app_client_secret']), 'shopify', true, $actor->id);
+        }
+
+        $scopes = trim((string) ($validated['shopify_app_scopes'] ?? '')) ?: 'read_themes,read_content';
+        $apiVersion = trim((string) ($validated['shopify_app_api_version'] ?? '')) ?: '2025-01';
+        SystemSetting::setValue('shopify_app_scopes', $scopes, 'shopify', false, $actor->id);
+        SystemSetting::setValue('shopify_app_api_version', $apiVersion, 'shopify', false, $actor->id);
+
+        $this->audit->log('system', 'integrations.shopify_app_updated', 'Updated ShieldPass Shopify Partners App OAuth configuration.', [
+            'actor_id' => $actor->id,
+            'source' => 'shopify',
+            'metadata' => ['scopes' => $scopes, 'api_version' => $apiVersion],
+        ], 'warning', 'success', $request);
+
+        return back()->with('success', 'Shopify App credentials saved. Merchants can now install ShieldPass Connect with 1-click OAuth.');
     }
 
     /**

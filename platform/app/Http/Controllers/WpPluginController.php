@@ -8,6 +8,7 @@ use App\Models\PluginRelease;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\ShopifyConnectorService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -88,6 +89,7 @@ class WpPluginController extends Controller
             ],
             'releases' => $releases,
             'connectors' => self::platformConnectorsCatalog(),
+            'shopifyApp' => app(ShopifyConnectorService::class)->safeAppMetadata(),
             'connectionKeys' => $this->resolveScopedConnectionKeys($user),
             'platformUrl' => rtrim((string) config('app.url'), '/'),
         ]);
@@ -103,7 +105,7 @@ class WpPluginController extends Controller
     {
         $catalog = [];
 
-        foreach (['laravel', 'magento'] as $platform) {
+        foreach (['laravel', 'magento', 'shopify'] as $platform) {
             $meta = (array) config("shieldpass.connectors.{$platform}", []);
             $zipPath = (string) ($meta['zip_path'] ?? '');
             if (! is_file($zipPath) && ! empty($meta['dist_zip_path']) && is_file((string) $meta['dist_zip_path'])) {
@@ -125,18 +127,9 @@ class WpPluginController extends Controller
                 'size_kb' => $available ? round((filesize($zipPath) ?: 0) / 1024, 1) : 0,
                 'sha256' => $available ? hash_file('sha256', $zipPath) : null,
                 'download_url' => route('connectors.download', $platform),
+                'cloud_native' => $platform === 'shopify',
             ];
         }
-
-        $catalog['shopify'] = [
-            'platform' => 'shopify',
-            'name' => 'Shopify Cloud Integration',
-            'slug' => 'shopify-admin-api',
-            'version' => 'API 2025-01',
-            'supports' => 'Shopify Basic, Shopify, Advanced, and Shopify Plus (Multipass SSO)',
-            'available' => true,
-            'cloud_native' => true,
-        ];
 
         return $catalog;
     }

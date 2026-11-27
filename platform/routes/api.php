@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\GitHubWebhookController;
 use App\Http\Controllers\Api\PluginCallbackController;
+use App\Http\Controllers\Api\ShopifyWebhookController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1/plugin')->middleware('throttle:plugin-api')->group(function (): void {
@@ -20,3 +21,9 @@ Route::prefix('v1/plugin')->middleware('throttle:plugin-api')->group(function ()
 Route::post('/v1/system/github-webhook', [GitHubWebhookController::class, 'handle'])
     ->middleware('throttle:plugin-api')
     ->name('api.system.github-webhook');
+
+// Shopify App Real-Time & Mandatory GDPR Compliance Webhooks (verified via X-Shopify-Hmac-Sha256)
+Route::prefix('v1/shopify')->middleware('throttle:plugin-api')->group(function (): void {
+    Route::post('/webhooks', [ShopifyWebhookController::class, 'handle'])->name('api.shopify.webhooks');
+    Route::post('/gdpr', [ShopifyWebhookController::class, 'gdpr'])->name('api.shopify.gdpr');
+});

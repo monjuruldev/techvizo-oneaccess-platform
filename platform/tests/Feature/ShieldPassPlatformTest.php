@@ -5748,4 +5748,200 @@ class ShieldPassPlatformTest extends TestCase
                 ->where('connectors.shopify.available', true)
             );
     }
+
+    public function test_installable_shopify_app_oauth_webhooks_gdpr_embedded_and_package_download(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $session = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true]);
+
+        $company = Company::query()->create([
+            'name' => 'Shopify Agency Co',
+            'code' => 'SHPCO',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'sp_company_shopify_oauth_key_123',
+        ]);
+
+        // 1. Configure Shopify Partners App credentials via Integration Settings
+        $clientSecret = 'shpss_test_partner_secret_987654321';
+        $session->put('/integrations/shopify-app', [
+            'shopify_app_client_id' => 'shp_client_demo_12345',
+            'shopify_app_client_secret' => $clientSecret,
+            'shopify_app_scopes' => 'read_themes,read_products,read_orders',
+            'shopify_app_api_version' => '2025-01',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $session->get('/integrations')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('shopifyApp.configured', true)
+                ->where('shopifyApp.client_id', 'shp_client_demo_12345')
+                ->where('shopifyApp.has_client_secret', true)
+                ->where('shopifyApp.api_version', '2025-01')
+                ->where('connectors.shopify.available', true)
+            );
+
+        // 2. Unauthenticated merchant-initiated 1-click OAuth install URL carrying company sp_api_... key
+        auth()->logout();
+        $installResp = $this->get('/shopify/install?shop=acme-oauth.myshopify.com&key='.urlencode($company->encodedApiKey()));
+        $installResp->assertRedirect();
+        $location = (string) $installResp->headers->get('Location');
+        $this->assertStringStartsWith('https://acme-oauth.myshopify.com/admin/oauth/authorize?', $location);
+
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $authQuery);
+        $this->assertSame('shp_client_demo_12345', $authQuery['client_id'] ?? null);
+        $this->assertSame('read_themes,read_products,read_orders', $authQuery['scope'] ?? null);
+        $state = (string) ($authQuery['state'] ?? '');
+        $this->assertNotEmpty($state);
+
+        // 3. Invalid HMAC on OAuth callback is rejected with 403
+        $this->get('/shopify/callback?'.http_build_query([
+            'shop' => 'acme-oauth.myshopify.com',
+            'code' => 'auth_code_123',
+            'state' => $state,
+            'timestamp' => (string) time(),
+            'hmac' => str_repeat('a', 64),
+        ]))->assertForbidden();
+
+        // 4. Valid HMAC OAuth callback exchanges code, creates Website under Company, syncs telemetry & registers webhooks
+        Http::fake([
+            'https://acme-oauth.myshopify.com/admin/oauth/access_token' => Http::response([
+                'access_token' => 'shpat_oauth_perm_token_777',
+                'scope' => 'read_themes,read_products,read_orders',
+            ], 200),
+            'https://acme-oauth.myshopify.com/admin/api/2025-01/shop.json' => Http::response([
+                'shop' => [
+                    'name' => 'Acme OAuth Flagship',
+                    'domain' => 'shop.acme-oauth.example',
+                    'myshopify_domain' => 'acme-oauth.myshopify.com',
+                    'plan_display_name' => 'Shopify Plus',
+                    'currency' => 'USD',
+                    'country_code' => 'US',
+                ],
+            ], 200),
+            'https://acme-oauth.myshopify.com/admin/api/2025-01/themes.json' => Http::response([
+                'themes' => [
+                    ['id' => 101, 'name' => 'Dawn Live', 'role' => 'main', 'updated_at' => '2026-01-01T00:00:00Z'],
+                    ['id' => 102, 'name' => 'Staging Theme', 'role' => 'unpublished', 'updated_at' => '2026-01-01T00:00:00Z'],
+                ],
+            ], 200),
+            'https://acme-oauth.myshopify.com/admin/api/2025-01/webhooks.json' => Http::response([
+                'webhook' => ['id' => 5001],
+            ], 201),
+        ]);
+
+        $cbParams = [
+            'code' => 'valid_shopify_auth_code_999',
+            'shop' => 'acme-oauth.myshopify.com',
+            'state' => $state,
+            'timestamp' => (string) time(),
+        ];
+        ksort($cbParams);
+        $hmacMessage = implode('&', array_map(fn ($k, $v) => "{$k}={$v}", array_keys($cbParams), array_values($cbParams)));
+        $cbParams['hmac'] = hash_hmac('sha256', $hmacMessage, $clientSecret);
+
+        $cbResp = $this->get('/shopify/callback?'.http_build_query($cbParams));
+        $cbResp->assertRedirect();
+        $this->assertStringContainsString('/shopify/app?', (string) $cbResp->headers->get('Location'));
+
+        $store = Website::query()->where('url', 'https://acme-oauth.myshopify.com')->firstOrFail();
+        $this->assertSame($company->id, $store->company_id);
+        $this->assertSame(Website::PLATFORM_SHOPIFY, $store->platform_type);
+        $this->assertSame(Website::STATUS_CONNECTED, $store->connection_status);
+        $this->assertTrue($store->hasShopifyApiToken());
+        $this->assertSame('shpat_oauth_perm_token_777', $store->platformCredentialValue('admin_api_token'));
+        $this->assertSame('Shopify Plus', $store->platformConfigValue('plan_name'));
+        $this->assertTrue((bool) $store->platformConfigValue('installed_via_oauth'));
+        $this->assertContains('app/uninstalled', (array) $store->platformConfigValue('webhooks', []));
+
+        // 5. Embedded Shopify Admin App page renders with strict frame-ancestors CSP header
+        $embeddedResp = $this->get('/shopify/app?shop=acme-oauth.myshopify.com&installed=1')->assertOk();
+        $embeddedResp->assertHeader(
+            'Content-Security-Policy',
+            'frame-ancestors https://acme-oauth.myshopify.com https://admin.shopify.com;'
+        );
+        $embeddedResp->assertSee('ShieldPass');
+        $embeddedResp->assertSee('acme-oauth.myshopify.com');
+
+        // 6. Shopify Admin Webhooks: reject invalid HMAC, accept valid shop/update, themes/publish, and app/uninstalled
+        $this->postJson('/api/v1/shopify/webhooks', ['id' => 1], [
+            'X-Shopify-Topic' => 'shop/update',
+            'X-Shopify-Shop-Domain' => 'acme-oauth.myshopify.com',
+            'X-Shopify-Hmac-Sha256' => 'invalid-hmac',
+        ])->assertStatus(401);
+
+        $updateBody = json_encode([
+            'plan_display_name' => 'Shopify Enterprise',
+            'currency' => 'CAD',
+            'domain' => 'ca.acme-oauth.example',
+        ], JSON_THROW_ON_ERROR);
+        $updateHmac = base64_encode(hash_hmac('sha256', $updateBody, $clientSecret, true));
+
+        $this->call('POST', '/api/v1/shopify/webhooks', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_SHOPIFY_TOPIC' => 'shop/update',
+            'HTTP_X_SHOPIFY_SHOP_DOMAIN' => 'acme-oauth.myshopify.com',
+            'HTTP_X_SHOPIFY_HMAC_SHA256' => $updateHmac,
+        ], $updateBody)->assertOk()->assertJsonPath('status', 'ok');
+
+        $store->refresh();
+        $this->assertSame('Shopify Enterprise', $store->platformConfigValue('plan_name'));
+        $this->assertSame('CAD', $store->platformConfigValue('currency'));
+
+        $uninstallBody = json_encode(['id' => 999, 'domain' => 'acme-oauth.myshopify.com'], JSON_THROW_ON_ERROR);
+        $uninstallHmac = base64_encode(hash_hmac('sha256', $uninstallBody, $clientSecret, true));
+
+        $this->call('POST', '/api/v1/shopify/webhooks', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_SHOPIFY_TOPIC' => 'app/uninstalled',
+            'HTTP_X_SHOPIFY_SHOP_DOMAIN' => 'acme-oauth.myshopify.com',
+            'HTTP_X_SHOPIFY_HMAC_SHA256' => $uninstallHmac,
+        ], $uninstallBody)->assertOk();
+
+        $store->refresh();
+        $this->assertSame(Website::STATUS_DISCONNECTED, $store->connection_status);
+        $this->assertFalse($store->hasShopifyApiToken());
+
+        // 7. Mandatory GDPR webhooks reject bad HMAC and acknowledge valid HMAC
+        $this->postJson('/api/v1/shopify/gdpr', ['shop_domain' => 'acme-oauth.myshopify.com'], [
+            'X-Shopify-Topic' => 'shop/redact',
+            'X-Shopify-Shop-Domain' => 'acme-oauth.myshopify.com',
+            'X-Shopify-Hmac-Sha256' => 'bad',
+        ])->assertStatus(401);
+
+        $gdprBody = json_encode(['shop_domain' => 'acme-oauth.myshopify.com'], JSON_THROW_ON_ERROR);
+        $gdprHmac = base64_encode(hash_hmac('sha256', $gdprBody, $clientSecret, true));
+
+        $this->call('POST', '/api/v1/shopify/gdpr', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_SHOPIFY_TOPIC' => 'shop/redact',
+            'HTTP_X_SHOPIFY_SHOP_DOMAIN' => 'acme-oauth.myshopify.com',
+            'HTTP_X_SHOPIFY_HMAC_SHA256' => $gdprHmac,
+        ], $gdprBody)->assertOk()->assertJsonPath('status', 'acknowledged');
+
+        // 8. Shopify App CLI package download + Websites/Show & WpPlugin receive shopifyApp metadata
+        $adminSession = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true]);
+        $dl = $adminSession->get('/connectors/shopify/download')->assertOk();
+        $this->assertStringContainsString('shieldpass-shopify-app-', (string) $dl->headers->get('Content-Disposition'));
+
+        $adminSession->get("/websites/{$store->id}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('shopifyApp.configured', true)
+                ->where('connectorDownloads.shopify', route('connectors.download', 'shopify'))
+            );
+
+        $companyAdmin = $this->createUser(User::ROLE_MASTER_ADMIN, [
+            'company_id' => $company->id,
+            'two_factor_email_enabled' => true,
+        ]);
+
+        $this->actingAs($companyAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->get('/wp-plugin')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('shopifyApp.configured', true)
+                ->where('connectors.shopify.available', true)
+                ->missing('shopifyApp.client_secret')
+            );
+    }
 }

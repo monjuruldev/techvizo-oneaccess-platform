@@ -20,8 +20,11 @@ import {
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { BrandMark } from '@/Components/BrandLogo';
+import { IntegrationDocButton } from '@/Components/IntegrationDocsModal';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
+import PasswordInput from '@/Components/PasswordInput';
+import { PlatformIcon } from '@/Components/PlatformBadge';
 import PlatformConnectorsPanel from '@/Components/PlatformConnectorsPanel';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import RotateSecretModal from '@/Components/RotateSecretModal';
@@ -35,6 +38,7 @@ export default function IntegrationsIndex({
     plugin,
     releases,
     connectors = {},
+    shopifyApp = {},
     outdatedSites = [],
     platformUrl,
     connectedCount,
@@ -78,6 +82,28 @@ export default function IntegrationsIndex({
         activate_now: true,
     });
 
+    const shopifyAppForm = useForm({
+        shopify_app_client_id: shopifyApp.client_id || '',
+        shopify_app_client_secret: '',
+        clear_shopify_app_client_secret: false,
+        shopify_app_scopes: shopifyApp.scopes || 'read_themes,read_content',
+        shopify_app_api_version: shopifyApp.api_version || '2025-01',
+    });
+
+    const handleSaveShopifyApp = (e) => {
+        e.preventDefault();
+        shopifyAppForm.put('/integrations/shopify-app', {
+            preserveScroll: true,
+            onSuccess: () => {
+                shopifyAppForm.setData((prev) => ({
+                    ...prev,
+                    shopify_app_client_secret: '',
+                    clear_shopify_app_client_secret: false,
+                }));
+            },
+        });
+    };
+
     const handleSave = (e) => {
         e.preventDefault();
         form.put('/integrations', { preserveScroll: true });
@@ -97,15 +123,22 @@ export default function IntegrationsIndex({
     const tabs = [
         {
             id: 'connector',
-            label: 'WP Connector',
-            description: `Active v${plugin.version}`,
+            label: 'Platform Connectors',
+            description: `WP v${plugin.version} + 3 more`,
             icon: Plug,
             badge: outdatedSites.length > 0 ? `${outdatedSites.length} old` : null,
         },
         {
+            id: 'shopify_app',
+            label: 'Shopify App (OAuth)',
+            description: shopifyApp.configured ? 'OAuth configured' : 'Partners credentials',
+            icon: Rocket,
+            badge: shopifyApp.configured ? 'Live' : null,
+        },
+        {
             id: 'api_key',
             label: 'Connection API Key',
-            description: 'One-click WP pairing key',
+            description: 'One-click pairing key',
             icon: KeyRound,
         },
         {
@@ -123,9 +156,10 @@ export default function IntegrationsIndex({
         },
         {
             id: 'roadmap',
-            label: 'CMS Connectors',
-            description: 'Platform support matrix',
-            icon: Rocket,
+            label: 'All 4 Integrations & Docs',
+            description: 'Guides & packages',
+            icon: FileText,
+            badge: '4 Active',
         },
     ];
 
@@ -168,7 +202,13 @@ export default function IntegrationsIndex({
                                 </div>
                             </div>
 
-                            <div className="shrink-0">
+                            <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                <IntegrationDocButton
+                                    platform="wordpress"
+                                    label="WordPress Docs"
+                                    platformUrl={platformUrl}
+                                    apiKey={registrationKey}
+                                />
                                 {plugin.available ? (
                                     <a
                                         href={plugin.download_url}
@@ -268,9 +308,175 @@ export default function IntegrationsIndex({
                     <div className="mt-5">
                         <PlatformConnectorsPanel
                             connectors={connectors}
+                            shopifyApp={shopifyApp}
+                            platformUrl={platformUrl}
                             sampleApiKey={registrationKey || 'sp_api_YOUR_KEY_HERE'}
+                            onConfigureShopifyApp={() => setActiveTab('shopify_app')}
                         />
                     </div>
+                )}
+
+                {/* TAB 1B: INSTALLABLE SHOPIFY PARTNERS APP (OAUTH 2.0) */}
+                {activeTab === 'shopify_app' && (
+                    <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-2xs">
+                        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-100 p-6">
+                            <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+                                    <PlatformIcon platformType="shopify" className="h-6 w-6" />
+                                </span>
+                                <div className="min-w-0 space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h2 className="text-base font-bold text-zinc-950">Installable Shopify App (OAuth 2.0 &amp; Webhooks)</h2>
+                                        <StatusBadge
+                                            status={shopifyApp.configured ? 'connected' : 'pending'}
+                                            label={shopifyApp.configured ? 'Configured & Live' : 'Setup Required'}
+                                        />
+                                    </div>
+                                    <p className="text-xs leading-relaxed text-zinc-600">
+                                        Register one Shopify App in <strong>Shopify Partners</strong> (Custom or Public distribution) and save its Client ID &amp; Secret below. Merchants can then install <strong>ShieldPass Connect</strong> on any store with 1 click.
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <IntegrationDocButton
+                                    platform="shopify"
+                                    label="Shopify App Setup Guide"
+                                    platformUrl={platformUrl}
+                                    apiKey={registrationKey}
+                                />
+                                {connectors.shopify?.available && (
+                                    <a
+                                        href={connectors.shopify.download_url}
+                                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                                    >
+                                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>shopify.app.toml ZIP</span>
+                                    </a>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="space-y-6 p-6">
+                            <div className="grid gap-2.5 sm:grid-cols-2">
+                                {[
+                                    ['App URL (Embedded)', shopifyApp.app_url, 'sp-app-url'],
+                                    ['Allowed Redirection URL', shopifyApp.callback_url, 'sp-cb-url'],
+                                    ['Real-Time Webhooks URI', shopifyApp.webhook_url, 'sp-wh-url'],
+                                    ['Mandatory GDPR Webhooks URI', shopifyApp.gdpr_url, 'sp-gdpr-url'],
+                                ].map(([label, urlVal, copyKey]) => (
+                                    <div key={copyKey} className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5 text-xs">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-semibold text-zinc-700">{label}</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => copyValue(copyKey, urlVal)}
+                                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:text-sky-900"
+                                            >
+                                                {copiedField === copyKey ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                                <span>{copiedField === copyKey ? 'Copied' : 'Copy'}</span>
+                                            </button>
+                                        </div>
+                                        <code className="mt-1 block break-all font-mono text-[11px] text-zinc-600">{urlVal}</code>
+                                    </div>
+                                ))}
+                            </div>
+
+                            <form onSubmit={handleSaveShopifyApp} method="POST" action="/integrations/shopify-app" className="space-y-4 border-t border-zinc-100 pt-5">
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="space-y-1.5">
+                                        <label htmlFor="sp-client-id" className="block text-xs font-semibold text-zinc-800">
+                                            Shopify App Client ID
+                                        </label>
+                                        <input
+                                            id="sp-client-id"
+                                            name="shopify_app_client_id"
+                                            type="text"
+                                            autoCorrect="off"
+                                            autoCapitalize="none"
+                                            spellCheck={false}
+                                            placeholder="e.g. 9f2c8b1d4e7a..."
+                                            value={shopifyAppForm.data.shopify_app_client_id}
+                                            onChange={(e) => shopifyAppForm.setData('shopify_app_client_id', e.target.value)}
+                                            className="min-h-[42px] w-full rounded-xl border border-zinc-300 px-3 font-mono text-xs"
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <label htmlFor="sp-client-secret" className="block text-xs font-semibold text-zinc-800">
+                                                Shopify App Client Secret (Encrypted at Rest)
+                                            </label>
+                                            {shopifyApp.has_client_secret && (
+                                                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                                    Secret Saved
+                                                </span>
+                                            )}
+                                        </div>
+                                        <PasswordInput
+                                            id="sp-client-secret"
+                                            name="shopify_app_client_secret"
+                                            autoComplete="new-password"
+                                            placeholder={shopifyApp.has_client_secret ? 'Leave blank to keep saved secret' : 'shpss_...'}
+                                            value={shopifyAppForm.data.shopify_app_client_secret}
+                                            onChange={(e) => shopifyAppForm.setData('shopify_app_client_secret', e.target.value)}
+                                            className="min-h-[42px] w-full rounded-xl border border-zinc-300 px-3 font-mono text-xs"
+                                        />
+                                        {shopifyApp.has_client_secret && (
+                                            <label className="mt-1 inline-flex items-center gap-2 text-xs text-zinc-600">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={Boolean(shopifyAppForm.data.clear_shopify_app_client_secret)}
+                                                    onChange={(e) => shopifyAppForm.setData('clear_shopify_app_client_secret', e.target.checked)}
+                                                    className="h-3.5 w-3.5 accent-rose-600"
+                                                />
+                                                <span>Clear saved Client Secret</span>
+                                            </label>
+                                        )}
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <label htmlFor="sp-scopes" className="block text-xs font-semibold text-zinc-800">
+                                            OAuth Access Scopes
+                                        </label>
+                                        <input
+                                            id="sp-scopes"
+                                            name="shopify_app_scopes"
+                                            type="text"
+                                            autoCorrect="off"
+                                            autoCapitalize="none"
+                                            spellCheck={false}
+                                            value={shopifyAppForm.data.shopify_app_scopes}
+                                            onChange={(e) => shopifyAppForm.setData('shopify_app_scopes', e.target.value)}
+                                            className="min-h-[42px] w-full rounded-xl border border-zinc-300 px-3 font-mono text-xs"
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <label htmlFor="sp-api-version" className="block text-xs font-semibold text-zinc-800">
+                                            Admin API Version
+                                        </label>
+                                        <input
+                                            id="sp-api-version"
+                                            name="shopify_app_api_version"
+                                            type="text"
+                                            autoCorrect="off"
+                                            autoCapitalize="none"
+                                            spellCheck={false}
+                                            value={shopifyAppForm.data.shopify_app_api_version}
+                                            onChange={(e) => shopifyAppForm.setData('shopify_app_api_version', e.target.value)}
+                                            className="min-h-[42px] w-full rounded-xl border border-zinc-300 px-3 font-mono text-xs"
+                                        />
+                                    </div>
+                                </div>
+                                <div className="flex justify-end border-t border-zinc-100 pt-4">
+                                    <button
+                                        type="submit"
+                                        disabled={shopifyAppForm.processing}
+                                        className="min-h-[40px] rounded-xl bg-zinc-950 px-5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                                    >
+                                        {shopifyAppForm.processing ? 'Saving…' : 'Save Shopify App Settings'}
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </section>
                 )}
 
                 {/* TAB 2: ONE-CLICK CONNECTION API KEY */}
@@ -539,28 +745,90 @@ export default function IntegrationsIndex({
                     </section>
                 )}
 
-                {/* TAB 5: CMS CONNECTORS ROADMAP */}
+                {/* TAB 5: ALL 4 ACTIVE PLATFORM INTEGRATIONS & DOCUMENTATION POPUPS */}
                 {activeTab === 'roadmap' && (
                     <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-2xs">
-                        <div className="flex items-center gap-2 border-b border-zinc-100 pb-4">
-                            <Plug className="h-5 w-5 text-zinc-500" aria-hidden="true" />
-                            <div>
-                                <h2 className="text-sm font-semibold text-zinc-950">CMS Platform Connectors Roadmap</h2>
-                                <p className="text-xs text-zinc-500">Supported and upcoming single-sign-on connectors.</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-4">
+                            <div className="flex items-center gap-2.5">
+                                <Plug className="h-5 w-5 text-emerald-600" aria-hidden="true" />
+                                <div>
+                                    <h2 className="text-sm font-semibold text-zinc-950">All 4 Platform Integrations &amp; Documentation</h2>
+                                    <p className="text-xs text-zinc-500">All connectors are production-ready. Download packages or open any platform&apos;s interactive setup guide popup.</p>
+                                </div>
                             </div>
+                            <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                                4 / 4 Active
+                            </span>
                         </div>
-                        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                        <div className="mt-5 grid gap-4 sm:grid-cols-2">
                             {[
-                                ['WordPress & WooCommerce', 'Active (Phase 1)', 'bg-emerald-50 text-emerald-800 border-emerald-200'],
-                                ['Shopify Admin', 'Planned (Phase 2)', 'bg-zinc-100 text-zinc-600 border-zinc-200'],
-                                ['Laravel Applications', 'Planned (Phase 2)', 'bg-zinc-100 text-zinc-600 border-zinc-200'],
-                                ['Magento / Adobe Commerce', 'Planned (Phase 2)', 'bg-zinc-100 text-zinc-600 border-zinc-200'],
-                            ].map(([name, badge, cls]) => (
-                                <div key={name} className="rounded-xl border border-zinc-200 p-4">
-                                    <p className="text-sm font-bold text-zinc-900">{name}</p>
-                                    <span className={`mt-2 inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${cls}`}>
-                                        {badge}
-                                    </span>
+                                {
+                                    id: 'wordpress',
+                                    name: 'WordPress & WooCommerce',
+                                    version: `v${plugin.version}`,
+                                    desc: 'Passwordless HMAC-SHA256 SSO, Direct wp-login.php Shield, WP User Lock, Password Vault, live inventory & auto-updates.',
+                                    downloadUrl: plugin.download_url,
+                                    downloadLabel: 'Download WP Plugin',
+                                },
+                                {
+                                    id: 'shopify',
+                                    name: 'Shopify & Shopify Plus',
+                                    version: `OAuth App • API ${shopifyApp.api_version || '2025-01'}`,
+                                    desc: 'Installable Shopify App (1-click OAuth 2.0 + embedded Admin UI + real-time HMAC webhooks), Admin API telemetry & Plus Multipass SSO.',
+                                    downloadUrl: connectors.shopify?.download_url || '/connectors/shopify/download',
+                                    downloadLabel: 'Download App Manifest',
+                                },
+                                {
+                                    id: 'laravel',
+                                    name: 'Laravel Applications',
+                                    version: `v${connectors.laravel?.version || '1.0.0'}`,
+                                    desc: 'Composer package (shieldpass/laravel-connect) for Laravel 10–13, Filament, Nova & Breeze with HMAC SSO and instant Sanctum/session kill.',
+                                    downloadUrl: connectors.laravel?.download_url || '/connectors/laravel/download',
+                                    downloadLabel: 'Download Laravel ZIP',
+                                },
+                                {
+                                    id: 'magento',
+                                    name: 'Magento / Adobe Commerce',
+                                    version: `v${connectors.magento?.version || '1.0.0'}`,
+                                    desc: 'Official ShieldPass_Connect 2.4.x module with Admin SSO, encrypted core_config_data secrets, OAuth/session kill & REST API fallback.',
+                                    downloadUrl: connectors.magento?.download_url || '/connectors/magento/download',
+                                    downloadLabel: 'Download Magento ZIP',
+                                },
+                            ].map((item) => (
+                                <div key={item.id} className="flex flex-col justify-between rounded-2xl border border-zinc-200/80 bg-zinc-50/40 p-4.5">
+                                    <div className="space-y-2">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="flex items-center gap-2.5">
+                                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-zinc-900 ring-1 ring-zinc-200">
+                                                    <PlatformIcon platformType={item.id} className="h-5 w-5" />
+                                                </span>
+                                                <div>
+                                                    <p className="text-sm font-bold text-zinc-950">{item.name}</p>
+                                                    <p className="font-mono text-[11px] text-zinc-500">{item.version}</p>
+                                                </div>
+                                            </div>
+                                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                                                <span>Active</span>
+                                            </span>
+                                        </div>
+                                        <p className="text-xs leading-relaxed text-zinc-600">{item.desc}</p>
+                                    </div>
+                                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-200/70 pt-3">
+                                        <IntegrationDocButton
+                                            platform={item.id}
+                                            label="View Documentation"
+                                            platformUrl={platformUrl}
+                                            apiKey={registrationKey}
+                                        />
+                                        <a
+                                            href={item.downloadUrl}
+                                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800"
+                                        >
+                                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                            <span>{item.downloadLabel}</span>
+                                        </a>
+                                    </div>
                                 </div>
                             ))}
                         </div>

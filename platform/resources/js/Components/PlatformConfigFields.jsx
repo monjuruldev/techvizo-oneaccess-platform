@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { IntegrationDocButton } from '@/Components/IntegrationDocsModal';
 import PasswordInput from '@/Components/PasswordInput';
 import { PlatformIcon, getPlatformMeta } from '@/Components/PlatformBadge';
 
@@ -68,7 +69,16 @@ export default function PlatformConfigFields({
     const uid = useId();
 
     if (!['shopify', 'laravel', 'magento'].includes(platformType)) {
-        return null;
+        return (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200/80 bg-sky-50/40 px-3.5 py-2.5 text-xs text-sky-950">
+                <span>Connect using <strong>ShieldPass Connect</strong> WordPress plugin after saving (or via 1-click API Key).</span>
+                <IntegrationDocButton
+                    platform="wordpress"
+                    variant="link"
+                    label="WordPress / WooCommerce Setup Guide"
+                />
+            </div>
+        );
     }
 
     const meta = getPlatformMeta(platformType);
@@ -83,8 +93,11 @@ export default function PlatformConfigFields({
                     <span>Shopify Store Integration</span>
                 </legend>
 
-                <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-zinc-800">Connection Mode</p>
+                    <IntegrationDocButton platform="shopify" variant="link" label="Shopify App & Setup Guide" />
+                </div>
+                <div className="space-y-2">
                     <div className="grid gap-2 sm:grid-cols-3">
                         {SHOPIFY_MODES.map((opt) => {
                             const selected = mode === opt.value;
@@ -287,8 +300,11 @@ export default function PlatformConfigFields({
                     <span>Laravel Application Integration</span>
                 </legend>
 
-                <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-zinc-800">Connection Mode</p>
+                    <IntegrationDocButton platform="laravel" variant="link" label="Laravel Setup Guide" />
+                </div>
+                <div className="space-y-2">
                     <div className="grid gap-2 sm:grid-cols-2">
                         {LARAVEL_MODES.map((opt) => {
                             const selected = mode === opt.value;
@@ -363,10 +379,13 @@ export default function PlatformConfigFields({
                     </div>
                 )}
 
-                <p className="rounded-xl border border-rose-200/70 bg-white/80 px-3 py-2 text-[11px] text-zinc-600">
-                    Quick connect on the client Laravel app: install <code className="font-mono text-rose-700">shieldpass/laravel-connect</code> and run{' '}
-                    <code className="font-mono text-zinc-900">php artisan shieldpass:connect &quot;sp_api_...&quot;</code>.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200/70 bg-white/80 px-3 py-2 text-[11px] text-zinc-600">
+                    <span>
+                        Quick connect: install <code className="font-mono text-rose-700">shieldpass/laravel-connect</code> and run{' '}
+                        <code className="font-mono text-zinc-900">php artisan shieldpass:connect &quot;sp_api_...&quot;</code>.
+                    </span>
+                    <IntegrationDocButton platform="laravel" variant="link" label="Laravel Setup Guide" />
+                </div>
             </fieldset>
         );
     }
@@ -382,7 +401,10 @@ export default function PlatformConfigFields({
             </legend>
 
             <div className="space-y-2">
-                <p className="text-xs font-semibold text-zinc-800">Connection Mode</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-zinc-800">Connection Mode</p>
+                    <IntegrationDocButton platform="magento" variant="link" label="Magento Setup Guide" />
+                </div>
                 <div className="grid gap-2 sm:grid-cols-3">
                     {MAGENTO_MODES.map((opt) => {
                         const selected = mode === opt.value;
@@ -489,10 +511,13 @@ export default function PlatformConfigFields({
                 </div>
             )}
 
-            <p className="rounded-xl border border-orange-200/70 bg-white/80 px-3 py-2 text-[11px] text-zinc-600">
-                Quick connect on Magento 2: install <code className="font-mono text-orange-700">ShieldPass_Connect</code> and run{' '}
-                <code className="font-mono text-zinc-900">bin/magento shieldpass:connect &quot;sp_api_...&quot;</code>.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-200/70 bg-white/80 px-3 py-2 text-[11px] text-zinc-600">
+                <span>
+                    Quick connect: install <code className="font-mono text-orange-700">ShieldPass_Connect</code> and run{' '}
+                    <code className="font-mono text-zinc-900">bin/magento shieldpass:connect &quot;sp_api_...&quot;</code>.
+                </span>
+                <IntegrationDocButton platform="magento" variant="link" label="Magento Setup Guide" />
+            </div>
         </fieldset>
     );
 }

@@ -21,6 +21,7 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SecurityAuditController;
+use App\Http\Controllers\ShopifyAppController;
 use App\Http\Controllers\SupportController;
 use App\Http\Controllers\SystemSettingsController;
 use App\Http\Controllers\WebsiteController;
@@ -44,6 +45,13 @@ Route::get('/', [HomeController::class, 'index'])->name('home');
 Route::post('/register-company', [CompanyRegistrationController::class, 'store'])
     ->middleware('throttle:10,1')
     ->name('company-registrations.store');
+
+// Installable Shopify App OAuth 2.0 Flow & Embedded Admin View
+Route::prefix('shopify')->name('shopify.')->group(function (): void {
+    Route::get('/install', [ShopifyAppController::class, 'install'])->middleware('throttle:30,1')->name('install');
+    Route::get('/callback', [ShopifyAppController::class, 'callback'])->middleware('throttle:30,1')->name('callback');
+    Route::get('/app', [ShopifyAppController::class, 'embedded'])->name('app');
+});
 
 // Guest Authentication Routes
 Route::middleware('guest')->group(function (): void {
@@ -211,6 +219,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::middleware('permission:integrations.manage')->group(function (): void {
         Route::get('/integrations', [IntegrationSettingsController::class, 'index'])->name('integrations.index');
         Route::put('/integrations', [IntegrationSettingsController::class, 'update'])->name('integrations.update');
+        Route::put('/integrations/shopify-app', [IntegrationSettingsController::class, 'updateShopifyApp'])->name('integrations.shopify-app.update');
         Route::get('/integrations/plugin/download', [IntegrationSettingsController::class, 'downloadPlugin'])->name('integrations.plugin.download');
         Route::post('/integrations/releases', [IntegrationSettingsController::class, 'storeRelease'])->name('integrations.releases.store');
         Route::post('/integrations/releases/{release}/activate', [IntegrationSettingsController::class, 'activateRelease'])->name('integrations.releases.activate');
@@ -224,7 +233,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::get('/wp-plugin/download', [WpPluginController::class, 'downloadLatest'])->name('wp-plugin.download');
     Route::get('/wp-plugin/releases/{release}/download', [WpPluginController::class, 'downloadRelease'])->name('wp-plugin.releases.download');
     Route::get('/connectors/{platform}/download', [WpPluginController::class, 'downloadConnector'])
-        ->whereIn('platform', ['wordpress', 'woocommerce', 'laravel', 'magento'])
+        ->whereIn('platform', ['wordpress', 'woocommerce', 'laravel', 'magento', 'shopify'])
         ->name('connectors.download');
 
     // 8c. Support & Feedback (Accessible to ALL Authenticated Users)

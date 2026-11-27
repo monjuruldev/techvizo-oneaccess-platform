@@ -528,7 +528,9 @@ class WebsiteController extends Controller
                 'woocommerce' => route('connectors.download', 'wordpress'),
                 'laravel' => route('connectors.download', 'laravel'),
                 'magento' => route('connectors.download', 'magento'),
+                'shopify' => route('connectors.download', 'shopify'),
             ],
+            'shopifyApp' => app(\App\Services\ShopifyConnectorService::class)->safeAppMetadata(),
         ]);
     }
 
