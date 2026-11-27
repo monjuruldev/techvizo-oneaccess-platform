@@ -512,7 +512,14 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                                             <OneClickLoginButton
                                                 websiteId={site.id}
                                                 websiteName={site.name}
-                                                disabled={!site.can_login}
+                                                websiteUrl={site.url}
+                                                platformType={site.platform_type}
+                                                wpRole={site.wp_role}
+                                                canWpLogin={site.can_login}
+                                                canCpanelLogin={site.can_cpanel_login}
+                                                cpanelAuthType={site.cpanel_auth_type}
+                                                cpanelHostLabel={site.cpanel_host_label}
+                                                canManage={site.can_manage}
                                                 iconOnly
                                             />
                                         </div>

@@ -23,6 +23,7 @@ export default function CompanySettingsPage({
         wp_session_destroy_after_login: Boolean(wpSecurityPolicy?.wp_session_destroy_after_login ?? false),
         wp_session_ttl_minutes: wpSecurityPolicy?.wp_session_ttl_minutes ?? 60,
         wp_block_login_page: Boolean(wpSecurityPolicy?.wp_block_login_page ?? false),
+        wp_block_login_title: wpSecurityPolicy?.wp_block_login_title || '',
         wp_block_login_message: wpSecurityPolicy?.wp_block_login_message || '',
         wp_block_login_platform_url: wpSecurityPolicy?.wp_block_login_platform_url || '',
     });

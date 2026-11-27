@@ -353,6 +353,7 @@ class OneAccess_Storage {
             'wp_session_destroy_after_login'        => false,
             'wp_session_ttl_minutes'                => 60,
             'wp_block_login_page'                   => false,
+            'wp_block_login_title'                  => '',
             'wp_block_login_message'                => '',
             'wp_block_login_platform_url'           => '',
             'last_password_rotation_at'             => 0,
@@ -389,6 +390,7 @@ class OneAccess_Storage {
             'session_destroy_after_login'        => ! empty( $settings['wp_session_destroy_after_login'] ),
             'session_ttl_minutes'                => max( 5, min( 1440, isset( $settings['wp_session_ttl_minutes'] ) ? (int) $settings['wp_session_ttl_minutes'] : 60 ) ),
             'block_wp_login_page'                => ! empty( $settings['wp_block_login_page'] ),
+            'block_wp_login_title'               => isset( $settings['wp_block_login_title'] ) ? (string) $settings['wp_block_login_title'] : '',
             'block_wp_login_message'             => isset( $settings['wp_block_login_message'] ) ? (string) $settings['wp_block_login_message'] : '',
             'block_wp_login_platform_url'        => isset( $settings['wp_block_login_platform_url'] ) ? (string) $settings['wp_block_login_platform_url'] : '',
             'last_password_rotation_at'          => isset( $settings['last_password_rotation_at'] ) ? (int) $settings['last_password_rotation_at'] : 0,
@@ -435,6 +437,9 @@ class OneAccess_Storage {
 
         if ( array_key_exists( 'block_wp_login_page', $policy ) ) {
             $settings['wp_block_login_page'] = ! empty( $policy['block_wp_login_page'] );
+        }
+        if ( array_key_exists( 'block_wp_login_title', $policy ) ) {
+            $settings['wp_block_login_title'] = substr( sanitize_text_field( (string) $policy['block_wp_login_title'] ), 0, 160 );
         }
         if ( array_key_exists( 'block_wp_login_message', $policy ) ) {
             $settings['wp_block_login_message'] = substr( sanitize_textarea_field( (string) $policy['block_wp_login_message'] ), 0, 500 );

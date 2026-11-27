@@ -67,9 +67,8 @@ export default function SupportIndex({
     statuses = {},
     filters = {},
 }) {
-    const hasQueueFilter = Boolean(filters.search || filters.status || filters.category || filters.priority);
     const [activeTab, setActiveTab] = useState(
-        hasQueueFilter && canManageTickets ? 'queue' : canManageTickets && queueStats.open > 0 ? 'queue' : 'submit',
+        canManageTickets ? 'queue' : 'submit',
     );
     const [showFilters, setShowFilters] = useState(false);
     const [viewTicket, setViewTicket] = useState(null);
@@ -167,13 +166,14 @@ export default function SupportIndex({
                       badge: queueStats.open > 0 ? `${queueStats.open} open` : queueStats.total,
                   },
               ]
-            : []),
-        {
-            id: 'help',
-            label: 'Help & FAQ',
-            description: 'Guides & support contact',
-            icon: BookOpen,
-        },
+            : [
+                  {
+                      id: 'help',
+                      label: 'Help & FAQ',
+                      description: 'Guides & support contact',
+                      icon: BookOpen,
+                  },
+              ]),
     ];
 
     const faqs = [
@@ -238,10 +238,10 @@ export default function SupportIndex({
                         </div>
 
                         <form onSubmit={submitTicket} className="space-y-5 p-6">
-                            {/* Category Picker Cards */}
+                            {/* Category Picker Cards (Icon Left, Label Right) */}
                             <div className="space-y-2">
                                 <span className="block text-xs font-semibold text-zinc-700">Category *</span>
-                                <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" role="group" aria-label="Support request category">
                                     {Object.entries(categories).map(([key, label]) => {
                                         const Icon = CATEGORY_ICONS[key] || HelpCircle;
                                         const active = form.data.category === key;
@@ -249,15 +249,16 @@ export default function SupportIndex({
                                             <button
                                                 key={key}
                                                 type="button"
+                                                aria-pressed={active}
                                                 onClick={() => form.setData('category', key)}
-                                                className={`flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition ${
+                                                className={`flex min-h-[44px] items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition ${
                                                     active
                                                         ? 'border-zinc-950 bg-zinc-950 text-white shadow-2xs'
                                                         : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50'
                                                 }`}
                                             >
                                                 <Icon
-                                                    className={`h-4 w-4 ${active ? 'text-white' : 'text-zinc-500'}`}
+                                                    className={`h-4 w-4 shrink-0 ${active ? 'text-white' : 'text-zinc-500'}`}
                                                     aria-hidden="true"
                                                 />
                                                 <span className="text-xs font-semibold leading-tight">{label}</span>
@@ -601,8 +602,8 @@ export default function SupportIndex({
                     </section>
                 )}
 
-                {/* TAB 4: HELP CENTER & FAQ */}
-                {activeTab === 'help' && (
+                {/* TAB 4: HELP CENTER & FAQ (Hidden for Server Super Admin / Server Admin) */}
+                {activeTab === 'help' && !canManageTickets && (
                     <div className="space-y-5">
                         <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-2xs">
                             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -641,17 +642,31 @@ export default function SupportIndex({
                             </div>
                         </section>
 
-                        <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-2xs space-y-4">
+                        <section
+                            aria-labelledby="support-faq-heading"
+                            className="oa-accordion rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-2xs space-y-4"
+                        >
                             <div className="border-b border-zinc-100 pb-3">
-                                <h2 className="text-sm font-semibold text-zinc-950">Frequently Asked Questions</h2>
-                                <p className="text-xs text-zinc-500">Quick answers for common WordPress connection, role access, and login questions.</p>
+                                <h2 id="support-faq-heading" className="text-sm font-semibold text-zinc-950">
+                                    Frequently Asked Questions
+                                </h2>
+                                <p className="text-xs text-zinc-500">
+                                    Click any question below to expand step-by-step guidance for common WordPress connection, role access, and login questions.
+                                </p>
                             </div>
-                            <div className="space-y-3">
+                            <div className="space-y-2.5">
                                 {faqs.map((item) => (
-                                    <div key={item.q} className="rounded-xl border border-zinc-200/70 bg-zinc-50/60 p-4">
-                                        <p className="text-xs font-semibold text-zinc-950">{item.q}</p>
-                                        <p className="mt-1.5 text-xs leading-relaxed text-zinc-600">{item.a}</p>
-                                    </div>
+                                    <details
+                                        key={item.q}
+                                        className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 transition open:border-zinc-300 open:bg-white"
+                                    >
+                                        <summary className="px-4 py-3.5 text-xs font-semibold text-zinc-950 select-none hover:text-zinc-700">
+                                            <span>{item.q}</span>
+                                        </summary>
+                                        <div className="border-t border-zinc-100 px-4 pt-3 pb-4 text-xs leading-relaxed text-zinc-600">
+                                            {item.a}
+                                        </div>
+                                    </details>
                                 ))}
                             </div>
                         </section>

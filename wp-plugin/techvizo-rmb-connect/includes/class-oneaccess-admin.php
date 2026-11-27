@@ -1430,7 +1430,12 @@ class OneAccess_Admin {
                     <div class="oa-kv-label">Direct wp-login.php Block</div>
                     <div class="oa-kv-val">
                         <?php if ( ! empty( $sec_policy['block_wp_login_page'] ) ) : ?>
-                            <span class="oa-pill oa-pill-green">Blocked — Redirects users to OneAccess portal</span>
+                            <?php
+                            $block_title = ! empty( $sec_policy['block_wp_login_title'] )
+                                ? $sec_policy['block_wp_login_title']
+                                : 'Direct WordPress Login Disabled';
+                            ?>
+                            <span class="oa-pill oa-pill-green">Blocked — <?php echo esc_html( $block_title ); ?></span>
                         <?php else : ?>
                             <span class="oa-pill oa-pill-gray">Off (Standard wp-login.php allowed)</span>
                         <?php endif; ?>

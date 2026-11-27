@@ -13,6 +13,7 @@ import {
     Pencil,
     RefreshCw,
     Search,
+    Server,
     ShieldOff,
     Trash2,
     Unplug,
@@ -23,6 +24,7 @@ import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge from '@/Components/BranchBadge';
 import CompanyBadge from '@/Components/CompanyBadge';
+import CpanelConfigFields from '@/Components/CpanelConfigFields';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
@@ -44,6 +46,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
     const [showEmployeesModal, setShowEmployeesModal] = useState(false);
     const [showGrant, setShowGrant] = useState(false);
     const [showDefaultUserModal, setShowDefaultUserModal] = useState(false);
+    const [showCpanelModal, setShowCpanelModal] = useState(false);
     const [showEdit, setShowEdit] = useState(false);
     const [showRotateSecret, setShowRotateSecret] = useState(false);
     const [showWpPasswords, setShowWpPasswords] = useState(false);
@@ -69,7 +72,49 @@ export default function WebsitesShow({ website, permissions, employees, projects
         admin_path: website.admin_path || '/wp-admin/',
         is_active: website.is_active,
         notes: website.notes || '',
+        cpanel_enabled: Boolean(website.cpanel_enabled),
+        cpanel_auth_type: website.cpanel_auth_type || 'credentials',
+        cpanel_url: website.cpanel_url || '',
+        cpanel_username: website.cpanel_username || '',
+        cpanel_password: '',
+        clear_cpanel_password: false,
+        cpanel_whm_url: website.cpanel_whm_url || '',
+        cpanel_whm_username: website.cpanel_whm_username || '',
+        cpanel_whm_api_token: '',
+        clear_cpanel_whm_api_token: false,
+        cpanel_allow_employees: Boolean(website.cpanel_allow_employees ?? true),
     });
+
+    const cpanelForm = useForm({
+        cpanel_enabled: Boolean(website.cpanel_enabled),
+        cpanel_auth_type: website.cpanel_auth_type || 'credentials',
+        cpanel_url: website.cpanel_url || '',
+        cpanel_username: website.cpanel_username || '',
+        cpanel_password: '',
+        clear_cpanel_password: false,
+        cpanel_whm_url: website.cpanel_whm_url || '',
+        cpanel_whm_username: website.cpanel_whm_username || '',
+        cpanel_whm_api_token: '',
+        clear_cpanel_whm_api_token: false,
+        cpanel_allow_employees: Boolean(website.cpanel_allow_employees ?? true),
+    });
+
+    const submitCpanelConfig = (e) => {
+        e.preventDefault();
+        cpanelForm.put(`/websites/${website.id}/cpanel`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                cpanelForm.setData((prev) => ({
+                    ...prev,
+                    cpanel_password: '',
+                    clear_cpanel_password: false,
+                    cpanel_whm_api_token: '',
+                    clear_cpanel_whm_api_token: false,
+                }));
+                setShowCpanelModal(false);
+            },
+        });
+    };
 
     const editBranches = useMemo(() => {
         if (!user?.has_global_company_scope || !editForm.data.company_id) return branches;
@@ -226,7 +271,19 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         <span>Back</span>
                     </Link>
 
-                    <OneClickLoginButton websiteId={website.id} websiteName={website.name} disabled={!website.can_login} />
+                    <OneClickLoginButton
+                        websiteId={website.id}
+                        websiteName={website.name}
+                        websiteUrl={website.url}
+                        platformType={website.platform_type}
+                        wpRole={website.wp_role}
+                        canWpLogin={website.can_login}
+                        canCpanelLogin={website.can_cpanel_login}
+                        cpanelAuthType={website.cpanel_auth_type}
+                        cpanelHostLabel={website.cpanel_host_label}
+                        canManage={website.can_manage}
+                        onConfigureCpanel={user?.can_manage_websites ? () => setShowCpanelModal(true) : null}
+                    />
 
                     {website.can_reveal_wp_passwords && (
                         <button
@@ -419,6 +476,53 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                 </button>
                             )}
                         </div>
+                        <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-200/70 bg-orange-50/40 px-3.5 py-2.5">
+                            <div>
+                                <dt className="flex items-center gap-1.5 text-xs font-medium text-zinc-600">
+                                    <Server className="h-3.5 w-3.5 text-[#ff6c2c]" aria-hidden="true" />
+                                    <span>cPanel Hosting Login</span>
+                                </dt>
+                                <dd className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-900">
+                                    {website.cpanel_enabled ? (
+                                        <>
+                                            <span className="rounded-full bg-orange-100 px-2 py-0.5 font-semibold text-orange-900">
+                                                {website.cpanel_auth_type === 'whm_token'
+                                                    ? 'WHM 1-Click SSO'
+                                                    : website.cpanel_auth_type === 'url_only'
+                                                      ? 'Portal Link'
+                                                      : 'Auto-Login'}
+                                            </span>
+                                            {website.cpanel_host_label && (
+                                                <code className="rounded bg-white px-2 py-0.5 font-mono text-[11px] text-zinc-800 ring-1 ring-zinc-200">
+                                                    {website.cpanel_host_label}
+                                                </code>
+                                            )}
+                                            {website.cpanel_username && (
+                                                <span className="font-mono text-[11px] text-zinc-600">
+                                                    user: {website.cpanel_username}
+                                                </span>
+                                            )}
+                                            <span className="text-[11px] text-zinc-500">
+                                                {website.cpanel_allow_employees ? '• Employees allowed' : '• Admins & Managers only'}
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <span className="text-zinc-500">
+                                            Not configured. Add cPanel URL &amp; credentials or WHM API token to enable cPanel login in the website login popup.
+                                        </span>
+                                    )}
+                                </dd>
+                            </div>
+                            {user?.can_manage_websites && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowCpanelModal(true)}
+                                    className="rounded-lg border border-orange-300 bg-white px-3 py-1.5 text-xs font-semibold text-orange-900 hover:bg-orange-50"
+                                >
+                                    {website.cpanel_enabled ? 'Edit cPanel Login' : 'Configure cPanel'}
+                                </button>
+                            )}
+                        </div>
                     </dl>
 
                     {website.notes && (
@@ -476,6 +580,15 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                     </span>
                                 </button>
                             )}
+
+                            <button
+                                type="button"
+                                onClick={() => setShowCpanelModal(true)}
+                                className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-orange-300 bg-orange-50 px-3 text-xs font-semibold text-orange-900 hover:bg-orange-100"
+                            >
+                                <Server className="h-4 w-4 text-[#ff6c2c]" aria-hidden="true" />
+                                <span>{website.cpanel_enabled ? 'Manage cPanel Login' : 'Configure cPanel Login'}</span>
+                            </button>
 
                             <button
                                 type="button"
@@ -1031,9 +1144,54 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         <input type="checkbox" checked={editForm.data.is_active} onChange={(e) => editForm.setData('is_active', e.target.checked)} />
                         <span>Website is active and enabled for one-click login</span>
                     </label>
+                    <CpanelConfigFields
+                        idPrefix="edit-cp"
+                        data={editForm.data}
+                        setData={editForm.setData}
+                        errors={editForm.errors}
+                        hasPassword={Boolean(website.cpanel_has_password)}
+                        hasWhmToken={Boolean(website.cpanel_has_whm_token)}
+                    />
                     <div className="flex justify-end gap-3 border-t border-zinc-200 pt-4">
                         <button type="button" onClick={() => setShowEdit(false)} className="min-h-[42px] rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-700">Cancel</button>
                         <button type="submit" disabled={editForm.processing} className="min-h-[42px] rounded-xl bg-zinc-950 px-5 text-sm font-semibold text-white">Save Changes</button>
+                    </div>
+                </form>
+            </ModalDialog>
+
+            {/* Quick Configure cPanel Login Modal */}
+            <ModalDialog
+                open={showCpanelModal}
+                onClose={() => setShowCpanelModal(false)}
+                title={`cPanel Hosting Login — ${website.name}`}
+                description="Configure encrypted cPanel auto-login, WHM 1-click SSO, or a direct cPanel portal link."
+                maxWidth="max-w-xl"
+            >
+                <form onSubmit={submitCpanelConfig} className="space-y-4">
+                    <CpanelConfigFields
+                        idPrefix="quick-cp"
+                        data={cpanelForm.data}
+                        setData={cpanelForm.setData}
+                        errors={cpanelForm.errors}
+                        hasPassword={Boolean(website.cpanel_has_password)}
+                        hasWhmToken={Boolean(website.cpanel_has_whm_token)}
+                    />
+                    <div className="flex justify-end gap-3 border-t border-zinc-200 pt-4">
+                        <button
+                            type="button"
+                            onClick={() => setShowCpanelModal(false)}
+                            className="min-h-[40px] rounded-xl border border-zinc-300 px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={cpanelForm.processing}
+                            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-zinc-950 px-5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                        >
+                            <Server className="h-3.5 w-3.5 text-[#ff8a54]" aria-hidden="true" />
+                            <span>{cpanelForm.processing ? 'Saving…' : 'Save cPanel Settings'}</span>
+                        </button>
                     </div>
                 </form>
             </ModalDialog>

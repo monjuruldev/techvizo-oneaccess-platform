@@ -78,6 +78,7 @@ class SystemSettingsController extends Controller
                 'wp_session_destroy_after_login' => $wpGlobal['wp_session_destroy_after_login'],
                 'wp_session_ttl_minutes' => $wpGlobal['wp_session_ttl_minutes'],
                 'wp_block_login_page' => $wpGlobal['wp_block_login_page'],
+                'wp_block_login_title' => $wpGlobal['wp_block_login_title'],
                 'wp_block_login_message' => $wpGlobal['wp_block_login_message'],
                 'wp_block_login_platform_url' => $wpGlobal['wp_block_login_platform_url'],
             ],
@@ -136,6 +137,7 @@ class SystemSettingsController extends Controller
             'wp_session_destroy_after_login' => ['sometimes', 'boolean'],
             'wp_session_ttl_minutes' => ['sometimes', 'integer', 'min:5', 'max:1440'],
             'wp_block_login_page' => ['sometimes', 'boolean'],
+            'wp_block_login_title' => ['nullable', 'string', 'max:160'],
             'wp_block_login_message' => ['nullable', 'string', 'max:500'],
             'wp_block_login_platform_url' => ['nullable', 'url', 'max:255'],
         ]);
@@ -147,6 +149,7 @@ class SystemSettingsController extends Controller
             'wp_session_destroy_after_login',
             'wp_session_ttl_minutes',
             'wp_block_login_page',
+            'wp_block_login_title',
             'wp_block_login_message',
             'wp_block_login_platform_url',
         ];
@@ -177,6 +180,9 @@ class SystemSettingsController extends Controller
                 'wp_block_login_page' => array_key_exists('wp_block_login_page', $validated)
                     ? (bool) $validated['wp_block_login_page']
                     : $currentWp['wp_block_login_page'],
+                'wp_block_login_title' => array_key_exists('wp_block_login_title', $validated)
+                    ? $validated['wp_block_login_title']
+                    : $currentWp['wp_block_login_title'],
                 'wp_block_login_message' => array_key_exists('wp_block_login_message', $validated)
                     ? $validated['wp_block_login_message']
                     : $currentWp['wp_block_login_message'],

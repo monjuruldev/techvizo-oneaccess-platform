@@ -4084,6 +4084,7 @@ class OneAccessPlatformTest extends TestCase
                 'enforce_2fa_admins' => true,
                 'audit_retention_days' => 365,
                 'wp_block_login_page' => true,
+                'wp_block_login_title' => 'Global Portal Login Required',
                 'wp_block_login_message' => 'Direct wp-login.php is locked. Sign in via OneAccess.',
                 'wp_block_login_platform_url' => 'https://portal.techvizo.test',
             ])
@@ -4092,11 +4093,12 @@ class OneAccessPlatformTest extends TestCase
 
         $payloadGlobal = app(WpSecurityPolicyService::class)->toPluginPayload($site->fresh());
         $this->assertTrue($payloadGlobal['block_wp_login_page']);
+        $this->assertSame('Global Portal Login Required', $payloadGlobal['block_wp_login_title']);
         $this->assertSame('Direct wp-login.php is locked. Sign in via OneAccess.', $payloadGlobal['block_wp_login_message']);
         $this->assertSame('https://portal.techvizo.test', $payloadGlobal['block_wp_login_platform_url']);
         $this->assertSame('global', $payloadGlobal['source']);
 
-        // 2. Company Master Admin overrides with company-specific custom message & link
+        // 2. Company Master Admin overrides with company-specific custom title, message & link
         $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
             ->put('/company-settings', [
                 'wp_policy_override' => true,
@@ -4106,6 +4108,7 @@ class OneAccessPlatformTest extends TestCase
                 'wp_session_destroy_after_login' => false,
                 'wp_session_ttl_minutes' => 60,
                 'wp_block_login_page' => true,
+                'wp_block_login_title' => 'Shield Corp SSO Portal Only',
                 'wp_block_login_message' => 'Shield Corp staff must log in via Shield SSO.',
                 'wp_block_login_platform_url' => 'https://sso.shieldcorp.test',
             ])
@@ -4115,6 +4118,7 @@ class OneAccessPlatformTest extends TestCase
         $payloadCompany = app(WpSecurityPolicyService::class)->toPluginPayload($site->fresh());
         $this->assertSame('company', $payloadCompany['source']);
         $this->assertTrue($payloadCompany['block_wp_login_page']);
+        $this->assertSame('Shield Corp SSO Portal Only', $payloadCompany['block_wp_login_title']);
         $this->assertSame('Shield Corp staff must log in via Shield SSO.', $payloadCompany['block_wp_login_message']);
         $this->assertSame('https://sso.shieldcorp.test', $payloadCompany['block_wp_login_platform_url']);
     }
@@ -4521,5 +4525,199 @@ class OneAccessPlatformTest extends TestCase
             ->assertSessionHas('success');
 
         $this->assertSame(SupportTicket::STATUS_CLOSED, $ticket->fresh()->status);
+    }
+
+    public function test_cpanel_login_configuration_rbac_auto_post_whm_sso_and_url_modes(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $company = Company::query()->create(['name' => 'Hosting Corp', 'code' => 'HOST-CO', 'status' => Company::STATUS_ACTIVE]);
+        $branch = Branch::query()->create(['company_id' => $company->id, 'name' => 'Ops', 'code' => 'HOST-OP', 'status' => Branch::STATUS_ACTIVE]);
+        $assignedEmp = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+        $otherEmp = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+
+        $site = $this->createWebsite([
+            'name' => 'cPanel Shop',
+            'url' => 'https://cpanel-shop.test',
+            'company_id' => $company->id,
+            'branch_id' => $branch->id,
+            'connection_status' => Website::STATUS_PENDING,
+        ]);
+
+        WebsitePermission::query()->create([
+            'website_id' => $site->id,
+            'user_id' => $assignedEmp->id,
+            'wp_role' => 'editor',
+            'is_active' => true,
+            'granted_by' => $superAdmin->id,
+        ]);
+
+        // 1. Save cPanel Auto-Login credentials (encrypted) with employee access enabled
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/websites/{$site->id}/cpanel", [
+                'cpanel_enabled' => true,
+                'cpanel_auth_type' => Website::CPANEL_AUTH_CREDENTIALS,
+                'cpanel_url' => 'https://server1.hostingcorp.test:2083',
+                'cpanel_username' => 'shopcpanel',
+                'cpanel_password' => 'SuperSecretCp!2026',
+                'cpanel_allow_employees' => true,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $site->refresh();
+        $this->assertTrue($site->cpanel_enabled);
+        $this->assertSame('shopcpanel', $site->cpanel_username);
+        $this->assertSame('SuperSecretCp!2026', $site->cpanel_password);
+        $this->assertStringNotContainsString('SuperSecretCp!2026', (string) $site->getRawOriginal('cpanel_password'));
+
+        // Inertia page exposes safe booleans/host, NEVER exposing cpanel_password
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/websites/{$site->id}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('website.cpanel_enabled', true)
+                ->where('website.can_cpanel_login', true)
+                ->where('website.cpanel_has_password', true)
+                ->where('website.cpanel_host_label', 'server1.hostingcorp.test:2083')
+                ->missing('website.cpanel_password')
+            );
+
+        // Assigned employee CAN launch cPanel even while WP connector is pending
+        $handoff = $this->actingAs($assignedEmp)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$site->id}/cpanel-login")
+            ->assertOk();
+
+        $handoff->assertHeader('Referrer-Policy', 'no-referrer');
+        $handoff->assertSee('https://server1.hostingcorp.test:2083/login/?login_only=0', false);
+        $handoff->assertSee('name="user" value="shopcpanel"', false);
+        $handoff->assertSee('name="pass" value="SuperSecretCp!2026"', false);
+
+        $this->assertDatabaseHas('activity_logs', [
+            'event' => 'cpanel.login_launched',
+            'actor_id' => $assignedEmp->id,
+            'website_id' => $site->id,
+            'status' => 'success',
+        ]);
+
+        // Unassigned employee gets 403
+        $this->actingAs($otherEmp)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$site->id}/cpanel-login")
+            ->assertForbidden();
+
+        // 2. Switch to WHM 1-Click SSO and restrict employees (Admins & Managers only)
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/websites/{$site->id}/cpanel", [
+                'cpanel_enabled' => true,
+                'cpanel_auth_type' => Website::CPANEL_AUTH_WHM_TOKEN,
+                'cpanel_whm_url' => 'https://whm.hostingcorp.test:2087',
+                'cpanel_whm_username' => 'root',
+                'cpanel_whm_api_token' => 'WHMTOK_SECRET_999',
+                'cpanel_username' => 'shopcpanel',
+                'cpanel_allow_employees' => false,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        // Assigned employee is now blocked when cpanel_allow_employees is false
+        $this->actingAs($assignedEmp)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$site->id}/cpanel-login")
+            ->assertForbidden();
+
+        // Super Admin launches WHM 1-click SSO session cleanly
+        Http::fake([
+            'https://whm.hostingcorp.test:2087/json-api/create_user_session*' => Http::response([
+                'metadata' => ['result' => 1, 'reason' => 'OK'],
+                'data' => [
+                    'url' => 'https://whm.hostingcorp.test:2083/cpsess123456789/login/?session=shopcpanel:tokenxyz',
+                ],
+            ], 200),
+        ]);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$site->id}/cpanel-login")
+            ->assertRedirect('https://whm.hostingcorp.test:2083/cpsess123456789/login/?session=shopcpanel:tokenxyz');
+
+        // 3. Portal Link (url_only) mode redirects directly
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/websites/{$site->id}/cpanel", [
+                'cpanel_enabled' => true,
+                'cpanel_auth_type' => Website::CPANEL_AUTH_URL_ONLY,
+                'cpanel_url' => 'https://cpanel.cpanel-shop.test:2083',
+                'cpanel_allow_employees' => true,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($assignedEmp)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/websites/{$site->id}/cpanel-login")
+            ->assertRedirect('https://cpanel.cpanel-shop.test:2083');
+    }
+
+    public function test_project_member_assignment_supports_multi_company_memberships_and_filters_dropdown(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $coA = Company::query()->create(['name' => 'Alpha Co', 'code' => 'PRJ-A', 'status' => Company::STATUS_ACTIVE]);
+        $coB = Company::query()->create(['name' => 'Beta Co', 'code' => 'PRJ-B', 'status' => Company::STATUS_ACTIVE]);
+        $brA = Branch::query()->create(['company_id' => $coA->id, 'name' => 'Alpha Branch', 'code' => 'PRJ-BA', 'status' => Branch::STATUS_ACTIVE]);
+        $brB = Branch::query()->create(['company_id' => $coB->id, 'name' => 'Beta Branch', 'code' => 'PRJ-BB', 'status' => Branch::STATUS_ACTIVE]);
+
+        $masterB = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $coB->id]);
+        $sharedEmp = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $coA->id, 'branch_id' => $brA->id]);
+        $unassignedHqEmp = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => null, 'branch_id' => null]);
+
+        // Grant sharedEmp secondary workspace membership in Company B / Branch B
+        UserWorkspaceMembership::query()->create([
+            'user_id' => $sharedEmp->id,
+            'company_id' => $coB->id,
+            'branch_id' => $brB->id,
+            'role' => User::ROLE_EMPLOYEE,
+            'is_primary' => false,
+            'is_active' => true,
+            'granted_by' => $superAdmin->id,
+        ]);
+
+        $projectB = Project::query()->create([
+            'company_id' => $coB->id,
+            'branch_id' => $brB->id,
+            'name' => 'Beta Commerce Revamp',
+            'code' => 'BETA-REV',
+            'client_name' => 'Beta Retail',
+            'status' => Project::STATUS_ACTIVE,
+            'tier_priority' => Project::TIER_2,
+            'created_by' => $superAdmin->id,
+        ]);
+
+        // Dropdown on Project B includes sharedEmp (via workspace membership) and excludes unassignedHqEmp
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/projects/{$projectB->id}")
+            ->assertOk()
+            ->assertInertia(function ($page) use ($sharedEmp, $unassignedHqEmp): void {
+                $ids = collect($page->toArray()['props']['employees'])->pluck('id')->all();
+                $this->assertContains($sharedEmp->id, $ids);
+                $this->assertNotContains($unassignedHqEmp->id, $ids);
+            });
+
+        // Company B Master Admin CAN assign sharedEmp to Project B without hitting 403
+        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/projects/{$projectB->id}/members", [
+                'user_id' => $sharedEmp->id,
+                'project_role' => 'member',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('project_user', [
+            'project_id' => $projectB->id,
+            'user_id' => $sharedEmp->id,
+            'role' => 'member',
+        ]);
+
+        // Direct attempt to assign unassignedHqEmp (no membership in Company B) is still cleanly blocked (403)
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/projects/{$projectB->id}/members", [
+                'user_id' => $unassignedHqEmp->id,
+                'project_role' => 'member',
+            ])
+            ->assertForbidden();
     }
 }

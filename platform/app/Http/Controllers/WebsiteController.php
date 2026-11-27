@@ -140,6 +140,10 @@ class WebsiteController extends Controller
                     'project' => $site->project?->only(['id', 'name', 'code', 'client_name', 'tier_priority']),
                     'wp_role' => $perm?->wp_role ?? ($user->hasPermission('websites.direct_login') ? ($site->default_wp_role ?: 'administrator') : null),
                     'can_login' => $user->permittedWpRoleFor($site) !== null,
+                    'can_cpanel_login' => $user->canLoginCpanelFor($site),
+                    'cpanel_enabled' => (bool) $site->cpanel_enabled,
+                    'cpanel_auth_type' => $site->cpanel_auth_type ?: Website::CPANEL_AUTH_CREDENTIALS,
+                    'cpanel_host_label' => $site->cpanelHostLabel(),
                     'can_manage' => $user->canManageWebsite($site),
                 ];
             });
@@ -225,7 +229,24 @@ class WebsiteController extends Controller
             'tier_priority' => ['sometimes', 'nullable', Rule::in(Website::TIERS)],
             'admin_path' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'cpanel_enabled' => ['sometimes', 'boolean'],
+            'cpanel_auth_type' => ['sometimes', 'nullable', Rule::in(Website::CPANEL_AUTH_TYPES)],
+            'cpanel_url' => ['nullable', 'url', 'max:255'],
+            'cpanel_username' => ['nullable', 'string', 'max:120'],
+            'cpanel_password' => ['nullable', 'string', 'max:255'],
+            'cpanel_whm_url' => ['nullable', 'url', 'max:255'],
+            'cpanel_whm_username' => ['nullable', 'string', 'max:120'],
+            'cpanel_whm_api_token' => ['nullable', 'string', 'max:500'],
+            'cpanel_allow_employees' => ['sometimes', 'boolean'],
         ]);
+
+        if (! empty($validated['cpanel_enabled'])) {
+            $cpMode = (string) ($validated['cpanel_auth_type'] ?: Website::CPANEL_AUTH_CREDENTIALS);
+            $cpErrors = $this->validateCpanelRequirements($cpMode, $validated, null);
+            if ($cpErrors !== []) {
+                return back()->withErrors($cpErrors)->withInput();
+            }
+        }
 
         $project = ! empty($validated['project_id']) ? Project::query()->find($validated['project_id']) : null;
         if ($project && (! $actor->canAccessCompany($project->company_id) || ! $actor->canAccessBranch($project->branch_id, $project->company_id))) {
@@ -266,6 +287,15 @@ class WebsiteController extends Controller
             'name' => $validated['name'],
             'url' => $validated['url'],
             'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
+            'cpanel_enabled' => (bool) ($validated['cpanel_enabled'] ?? false),
+            'cpanel_auth_type' => ($validated['cpanel_auth_type'] ?? null) ?: Website::CPANEL_AUTH_CREDENTIALS,
+            'cpanel_url' => ! empty($validated['cpanel_url']) ? rtrim(trim((string) $validated['cpanel_url']), '/') : null,
+            'cpanel_username' => ! empty($validated['cpanel_username']) ? trim((string) $validated['cpanel_username']) : null,
+            'cpanel_password' => ! empty($validated['cpanel_password']) ? (string) $validated['cpanel_password'] : null,
+            'cpanel_whm_url' => ! empty($validated['cpanel_whm_url']) ? rtrim(trim((string) $validated['cpanel_whm_url']), '/') : null,
+            'cpanel_whm_username' => ! empty($validated['cpanel_whm_username']) ? trim((string) $validated['cpanel_whm_username']) : null,
+            'cpanel_whm_api_token' => ! empty($validated['cpanel_whm_api_token']) ? trim((string) $validated['cpanel_whm_api_token']) : null,
+            'cpanel_allow_employees' => array_key_exists('cpanel_allow_employees', $validated) ? (bool) $validated['cpanel_allow_employees'] : true,
             'platform_type' => $validated['platform_type'],
             'environment' => $validated['environment'],
             'tier_priority' => ! empty($validated['tier_priority'])
@@ -336,22 +366,24 @@ class WebsiteController extends Controller
         $employees = $user->canManageWebsite($website)
             ? $user->scopeUsersInActorScope(User::query())
                 ->where('is_active', true)
-                ->when($website->company_id !== null, function ($q) use ($website): void {
-                    $q->where(function ($sub) use ($website): void {
-                        $sub->where('company_id', $website->company_id)
-                            ->orWhereNull('company_id')
-                            ->orWhereHas('activeWorkspaceMemberships', fn ($mq) => $mq->where('company_id', $website->company_id));
-                    });
-                })
-                ->when($website->branch_id !== null, function ($q) use ($website): void {
-                    $q->where(function ($sub) use ($website): void {
-                        $sub->where('branch_id', $website->branch_id)
-                            ->orWhereNull('branch_id')
-                            ->orWhereHas('activeWorkspaceMemberships', fn ($mq) => $mq->where('branch_id', $website->branch_id)->orWhereNull('branch_id'));
-                    });
-                })
+                ->with(['activeWorkspaceMemberships.company:id,status'])
                 ->orderBy('name')
-                ->get(['id', 'name', 'email', 'role'])
+                ->get(['id', 'name', 'email', 'role', 'company_id', 'branch_id'])
+                ->filter(function (User $emp) use ($user, $website): bool {
+                    if (! $emp->isAccessibleToActor($user)) {
+                        return false;
+                    }
+                    if (! $emp->isServerScoped() && ! $emp->canAccessCompany($website->company_id)) {
+                        return false;
+                    }
+                    if ($emp->isBranchScoped() && ! $emp->canAccessBranch($website->branch_id, $website->company_id)) {
+                        return false;
+                    }
+
+                    return true;
+                })
+                ->map(fn (User $emp) => $emp->only(['id', 'name', 'email', 'role']))
+                ->values()
             : collect();
 
         $projects = $user->hasPermission('websites.manage')
@@ -381,6 +413,16 @@ class WebsiteController extends Controller
                 'name' => $website->name,
                 'url' => $website->url,
                 'admin_path' => $website->admin_path,
+                'cpanel_enabled' => (bool) $website->cpanel_enabled,
+                'cpanel_auth_type' => $website->cpanel_auth_type ?: Website::CPANEL_AUTH_CREDENTIALS,
+                'cpanel_url' => $website->cpanel_url,
+                'cpanel_host_label' => $website->cpanelHostLabel(),
+                'cpanel_allow_employees' => (bool) $website->cpanel_allow_employees,
+                'cpanel_username' => $user->canManageWebsite($website) ? $website->cpanel_username : null,
+                'cpanel_has_password' => $user->canManageWebsite($website) && ! empty($website->cpanel_password),
+                'cpanel_whm_url' => $user->canManageWebsite($website) ? $website->cpanel_whm_url : null,
+                'cpanel_whm_username' => $user->canManageWebsite($website) ? $website->cpanel_whm_username : null,
+                'cpanel_has_whm_token' => $user->canManageWebsite($website) && ! empty($website->cpanel_whm_api_token),
                 'platform_type' => $website->platform_type,
                 'environment' => $website->environment,
                 'tier_priority' => $website->tier_priority ?: ($website->project?->tier_priority ?: Website::TIER_3),
@@ -411,6 +453,8 @@ class WebsiteController extends Controller
                 'notes' => $website->notes,
                 'created_at' => $website->created_at?->toIso8601String(),
                 'can_login' => $user->permittedWpRoleFor($website) !== null,
+                'wp_role' => $user->permittedWpRoleFor($website),
+                'can_cpanel_login' => $user->canLoginCpanelFor($website),
                 'can_manage' => $user->canManageWebsite($website),
                 'can_reveal_wp_passwords' => $user->canRevealWpPasswordsFor($website),
                 'wp_credentials_count' => $user->canRevealWpPasswordsFor($website) ? $website->wpCredentials()->count() : 0,
@@ -466,7 +510,26 @@ class WebsiteController extends Controller
             'admin_path' => ['nullable', 'string', 'max:120'],
             'is_active' => ['boolean'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'cpanel_enabled' => ['sometimes', 'boolean'],
+            'cpanel_auth_type' => ['sometimes', 'nullable', Rule::in(Website::CPANEL_AUTH_TYPES)],
+            'cpanel_url' => ['nullable', 'url', 'max:255'],
+            'cpanel_username' => ['nullable', 'string', 'max:120'],
+            'cpanel_password' => ['nullable', 'string', 'max:255'],
+            'clear_cpanel_password' => ['sometimes', 'boolean'],
+            'cpanel_whm_url' => ['nullable', 'url', 'max:255'],
+            'cpanel_whm_username' => ['nullable', 'string', 'max:120'],
+            'cpanel_whm_api_token' => ['nullable', 'string', 'max:500'],
+            'clear_cpanel_whm_api_token' => ['sometimes', 'boolean'],
+            'cpanel_allow_employees' => ['sometimes', 'boolean'],
         ]);
+
+        if (! empty($validated['cpanel_enabled'])) {
+            $cpMode = (string) ($validated['cpanel_auth_type'] ?? $website->cpanel_auth_type ?: Website::CPANEL_AUTH_CREDENTIALS);
+            $cpErrors = $this->validateCpanelRequirements($cpMode, $validated, $website);
+            if ($cpErrors !== []) {
+                return back()->withErrors($cpErrors)->withInput();
+            }
+        }
 
         $project = ! empty($validated['project_id']) ? Project::query()->find($validated['project_id']) : null;
         if ($project && (! $actor->canAccessCompany($project->company_id) || ! $actor->canAccessBranch($project->branch_id, $project->company_id))) {
@@ -492,7 +555,7 @@ class WebsiteController extends Controller
                 : $website->company_id))
             : $website->company_id;
 
-        $website->update([
+        $updateData = [
             'name' => $validated['name'],
             'url' => $validated['url'],
             'project_id' => ($validated['project_id'] ?? null) ?: null,
@@ -507,7 +570,26 @@ class WebsiteController extends Controller
             'is_active' => (bool) ($validated['is_active'] ?? $website->is_active),
             'is_https' => str_starts_with(strtolower(trim($validated['url'])), 'https://'),
             'notes' => $validated['notes'] ?? null,
-        ]);
+        ];
+
+        $cpanelKeys = [
+            'cpanel_enabled',
+            'cpanel_auth_type',
+            'cpanel_url',
+            'cpanel_username',
+            'cpanel_password',
+            'clear_cpanel_password',
+            'cpanel_whm_url',
+            'cpanel_whm_username',
+            'cpanel_whm_api_token',
+            'clear_cpanel_whm_api_token',
+            'cpanel_allow_employees',
+        ];
+        if (collect($cpanelKeys)->contains(fn (string $k) => array_key_exists($k, $validated))) {
+            $updateData = array_merge($updateData, $this->buildCpanelUpdateAttributes($validated, $website));
+        }
+
+        $website->update($updateData);
 
         $this->audit->log('website', 'website.updated', "Updated website {$website->name}.", [
             'actor_id' => $actor->id,
@@ -516,6 +598,167 @@ class WebsiteController extends Controller
         ], 'info', 'success', $request);
 
         return back()->with('success', 'Website configuration updated.');
+    }
+
+    public function updateCpanel(Request $request, Website $website): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless(
+            $actor->hasPermission('websites.manage')
+            && $actor->canAccessCompany($website->company_id)
+            && $actor->canAccessBranch($website->branch_id, $website->company_id),
+            403
+        );
+
+        $validated = $request->validate([
+            'cpanel_enabled' => ['required', 'boolean'],
+            'cpanel_auth_type' => ['required', Rule::in(Website::CPANEL_AUTH_TYPES)],
+            'cpanel_url' => ['nullable', 'url', 'max:255'],
+            'cpanel_username' => ['nullable', 'string', 'max:120'],
+            'cpanel_password' => ['nullable', 'string', 'max:255'],
+            'clear_cpanel_password' => ['sometimes', 'boolean'],
+            'cpanel_whm_url' => ['nullable', 'url', 'max:255'],
+            'cpanel_whm_username' => ['nullable', 'string', 'max:120'],
+            'cpanel_whm_api_token' => ['nullable', 'string', 'max:500'],
+            'clear_cpanel_whm_api_token' => ['sometimes', 'boolean'],
+            'cpanel_allow_employees' => ['required', 'boolean'],
+        ]);
+
+        if (! empty($validated['cpanel_enabled'])) {
+            $cpErrors = $this->validateCpanelRequirements((string) $validated['cpanel_auth_type'], $validated, $website);
+            if ($cpErrors !== []) {
+                return back()->withErrors($cpErrors)->withInput();
+            }
+        }
+
+        $website->update($this->buildCpanelUpdateAttributes($validated, $website));
+
+        $this->audit->log(
+            'website',
+            'website.cpanel_updated',
+            $website->cpanel_enabled
+                ? "Updated cPanel hosting login settings for {$website->name} (mode: {$website->cpanel_auth_type})."
+                : "Disabled cPanel hosting login for {$website->name}.",
+            [
+                'actor_id' => $actor->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+                'metadata' => [
+                    'cpanel_enabled' => (bool) $website->cpanel_enabled,
+                    'cpanel_auth_type' => $website->cpanel_auth_type,
+                    'cpanel_allow_employees' => (bool) $website->cpanel_allow_employees,
+                ],
+            ],
+            'warning',
+            'success',
+            $request
+        );
+
+        return back()->with(
+            'success',
+            $website->cpanel_enabled
+                ? "cPanel hosting login saved for '{$website->name}'."
+                : "cPanel hosting login disabled for '{$website->name}'."
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, string>
+     */
+    private function validateCpanelRequirements(string $mode, array $validated, ?Website $existing): array
+    {
+        $errors = [];
+        $cpUrl = trim((string) ($validated['cpanel_url'] ?? ($existing?->cpanel_url ?? '')));
+        $cpUser = trim((string) ($validated['cpanel_username'] ?? ($existing?->cpanel_username ?? '')));
+        $cpPass = (string) ($validated['cpanel_password'] ?? '');
+        $hasExistingPass = $existing !== null && ! empty($existing->cpanel_password) && empty($validated['clear_cpanel_password']);
+
+        $whmUrl = trim((string) ($validated['cpanel_whm_url'] ?? ($existing?->cpanel_whm_url ?? '')));
+        $whmUser = trim((string) ($validated['cpanel_whm_username'] ?? ($existing?->cpanel_whm_username ?? '')));
+        $whmToken = trim((string) ($validated['cpanel_whm_api_token'] ?? ''));
+        $hasExistingToken = $existing !== null && ! empty($existing->cpanel_whm_api_token) && empty($validated['clear_cpanel_whm_api_token']);
+
+        if ($mode === Website::CPANEL_AUTH_URL_ONLY) {
+            if ($cpUrl === '') {
+                $errors['cpanel_url'] = 'Enter the cPanel login URL (e.g. https://yourdomain.com:2083).';
+            }
+        } elseif ($mode === Website::CPANEL_AUTH_WHM_TOKEN) {
+            if ($whmUrl === '') {
+                $errors['cpanel_whm_url'] = 'Enter the WHM server URL (e.g. https://server.example.com:2087).';
+            }
+            if ($whmUser === '') {
+                $errors['cpanel_whm_username'] = 'Enter the WHM username (e.g. root or reseller username).';
+            }
+            if ($whmToken === '' && ! $hasExistingToken) {
+                $errors['cpanel_whm_api_token'] = 'Enter a WHM API token for 1-click cPanel SSO.';
+            }
+            if ($cpUser === '') {
+                $errors['cpanel_username'] = 'Enter the target cPanel account username.';
+            }
+        } else {
+            if ($cpUrl === '') {
+                $errors['cpanel_url'] = 'Enter the cPanel URL (e.g. https://server.example.com:2083).';
+            }
+            if ($cpUser === '') {
+                $errors['cpanel_username'] = 'Enter the cPanel account username.';
+            }
+            if ($cpPass === '' && ! $hasExistingPass) {
+                $errors['cpanel_password'] = 'Enter the cPanel account password.';
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function buildCpanelUpdateAttributes(array $validated, Website $website): array
+    {
+        $attrs = [
+            'cpanel_enabled' => array_key_exists('cpanel_enabled', $validated)
+                ? (bool) $validated['cpanel_enabled']
+                : (bool) $website->cpanel_enabled,
+            'cpanel_auth_type' => ! empty($validated['cpanel_auth_type'])
+                ? (string) $validated['cpanel_auth_type']
+                : ($website->cpanel_auth_type ?: Website::CPANEL_AUTH_CREDENTIALS),
+            'cpanel_allow_employees' => array_key_exists('cpanel_allow_employees', $validated)
+                ? (bool) $validated['cpanel_allow_employees']
+                : (bool) $website->cpanel_allow_employees,
+        ];
+
+        if (array_key_exists('cpanel_url', $validated)) {
+            $url = trim((string) ($validated['cpanel_url'] ?? ''));
+            $attrs['cpanel_url'] = $url !== '' ? rtrim($url, '/') : null;
+        }
+        if (array_key_exists('cpanel_username', $validated)) {
+            $u = trim((string) ($validated['cpanel_username'] ?? ''));
+            $attrs['cpanel_username'] = $u !== '' ? $u : null;
+        }
+        if (! empty($validated['clear_cpanel_password'])) {
+            $attrs['cpanel_password'] = null;
+        } elseif (! empty($validated['cpanel_password'])) {
+            $attrs['cpanel_password'] = (string) $validated['cpanel_password'];
+        }
+
+        if (array_key_exists('cpanel_whm_url', $validated)) {
+            $wUrl = trim((string) ($validated['cpanel_whm_url'] ?? ''));
+            $attrs['cpanel_whm_url'] = $wUrl !== '' ? rtrim($wUrl, '/') : null;
+        }
+        if (array_key_exists('cpanel_whm_username', $validated)) {
+            $wu = trim((string) ($validated['cpanel_whm_username'] ?? ''));
+            $attrs['cpanel_whm_username'] = $wu !== '' ? $wu : null;
+        }
+        if (! empty($validated['clear_cpanel_whm_api_token'])) {
+            $attrs['cpanel_whm_api_token'] = null;
+        } elseif (! empty($validated['cpanel_whm_api_token'])) {
+            $attrs['cpanel_whm_api_token'] = trim((string) $validated['cpanel_whm_api_token']);
+        }
+
+        return $attrs;
     }
 
     public function updateDefaultWpUser(Request $request, Website $website): RedirectResponse

@@ -50,6 +50,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
         wp_session_destroy_after_login: Boolean(settings?.wp_session_destroy_after_login ?? false),
         wp_session_ttl_minutes: settings?.wp_session_ttl_minutes ?? 60,
         wp_block_login_page: Boolean(settings?.wp_block_login_page ?? false),
+        wp_block_login_title: settings?.wp_block_login_title || '',
         wp_block_login_message: settings?.wp_block_login_message || '',
         wp_block_login_platform_url: settings?.wp_block_login_platform_url || '',
     });

@@ -108,6 +108,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::get('/websites/{website}', [WebsiteController::class, 'show'])->name('websites.show');
     Route::put('/websites/{website}', [WebsiteController::class, 'update'])->middleware('permission:websites.manage')->name('websites.update');
     Route::put('/websites/{website}/default-wp-user', [WebsiteController::class, 'updateDefaultWpUser'])->middleware('permission:websites.manage')->name('websites.default-wp-user');
+    Route::put('/websites/{website}/cpanel', [WebsiteController::class, 'updateCpanel'])->middleware('permission:websites.manage')->name('websites.cpanel.update');
     Route::delete('/websites/{website}', [WebsiteController::class, 'destroy'])->middleware('permission:websites.manage')->name('websites.destroy');
     Route::post('/websites/{website}/verify', [WebsiteController::class, 'verify'])->middleware('permission:websites.manage')->name('websites.verify');
     Route::post('/websites/{website}/health-check', [WebsiteController::class, 'healthCheck'])->middleware('permission:websites.health_check,websites.manage')->name('websites.health');
@@ -116,10 +117,13 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::post('/websites/{website}/wp-passwords/reveal', [WebsiteController::class, 'revealWpPasswords'])->name('websites.wp-passwords.reveal');
     Route::post('/websites/{website}/wp-passwords/rotate', [WebsiteController::class, 'rotateWpPassword'])->name('websites.wp-passwords.rotate');
 
-    // One-Click WordPress Admin Login Handoff (POST to prevent CSRF / link prefetching)
+    // One-Click WordPress Admin & cPanel Hosting Login Handoff (POST to prevent CSRF / link prefetching)
     Route::post('/websites/{website}/login', [OneClickLoginController::class, 'launch'])
         ->middleware('throttle:sso-launch')
         ->name('websites.one-click-login');
+    Route::post('/websites/{website}/cpanel-login', [OneClickLoginController::class, 'launchCpanel'])
+        ->middleware('throttle:sso-launch')
+        ->name('websites.cpanel-login');
 
     // 3. Employees (employee-only) & Users (all roles) Management (Scoped by Company, Branch & Role Hierarchy)
     Route::middleware('permission:employees.view,employees.manage')->group(function (): void {

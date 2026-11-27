@@ -59,6 +59,15 @@ class PluginRelease extends Model
     public static function bundledChangelogFor(string $version): string
     {
         $catalog = [
+            '1.2.4' => implode("\n", [
+                "Bundled platform release v1.2.4 of Techvizo/RMB Connect:",
+                "- Added customizable Blocked Page Title support for the Direct wp-login.php Login Shield (synced from Global System Settings and Company Overrides)",
+                "- Direct wp-login.php Login Shield with custom title, custom message, and clickable OneAccess portal link",
+                "- Remote WordPress Role Account Provisioning (/wp-json/oneaccess/v1/provision-user) + automatic on-login managed user creation when a requested role does not yet exist on the site",
+                "- Scheduled WordPress password rotation & ephemeral single-use login session destroyer",
+                "- Encrypted WordPress password vault sync & on-demand password rotation for authorized administrators",
+                "- Single-use HMAC-SHA256 one-click SSO authentication with instant remote session revocation",
+            ]),
             '1.2.3' => implode("\n", [
                 "Bundled platform release v1.2.3 of Techvizo/RMB Connect:",
                 "- Direct wp-login.php Login Shield with customizable message and clickable OneAccess portal link (Global & Company override)",

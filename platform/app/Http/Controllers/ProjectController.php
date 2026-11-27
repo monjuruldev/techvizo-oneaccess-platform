@@ -188,24 +188,30 @@ class ProjectController extends Controller
         $project->load([
             'company:id,name,code',
             'branch:id,name,code',
-            'websites:id,project_id,company_id,branch_id,name,url,platform_type,environment,connection_status,is_active,last_connected_at',
+            'websites',
             'users:id,name,email,role,company_id,branch_id,job_title,is_active',
         ]);
 
-        $employeesQuery = $user->scopeBranchQuery(User::query())->where('is_active', true)->orderBy('name');
-        if ($project->company_id !== null) {
-            $employeesQuery->where(fn ($q) => $q->where('company_id', $project->company_id)->orWhereNull('company_id'));
-        }
-        if ($project->branch_id !== null) {
-            $employeesQuery->where(function ($q) use ($project): void {
-                $q->where('branch_id', $project->branch_id)->orWhereNull('branch_id');
-            });
-            if ($user->isBranchScoped()) {
-                $employeesQuery->where('branch_id', $user->branch_id);
-            }
-        }
+        $allEmployees = $user->scopeUsersInActorScope(User::query())
+            ->where('is_active', true)
+            ->with(['activeWorkspaceMemberships.company:id,status'])
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'role', 'company_id', 'branch_id', 'job_title'])
+            ->filter(function (User $emp) use ($user, $project): bool {
+                if (! $emp->isAccessibleToActor($user)) {
+                    return false;
+                }
+                if ($project->company_id !== null && ! $emp->isServerScoped() && ! $emp->canAccessCompany($project->company_id)) {
+                    return false;
+                }
+                if ($project->branch_id !== null && $emp->isBranchScoped() && ! $emp->canAccessBranch($project->branch_id, $project->company_id)) {
+                    return false;
+                }
 
-        $allEmployees = $employeesQuery->get(['id', 'name', 'email', 'role', 'job_title']);
+                return true;
+            })
+            ->map(fn (User $emp) => $emp->only(['id', 'name', 'email', 'role', 'job_title']))
+            ->values();
 
         $companies = $user->hasGlobalCompanyScope()
             ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
@@ -230,7 +236,23 @@ class ProjectController extends Controller
                 'tier_priority' => $project->tier_priority ?: Project::TIER_3,
                 'tier_label' => $project->tierLabel(),
                 'created_at' => $project->created_at?->toIso8601String(),
-                'websites' => $project->websites,
+                'websites' => $project->websites->map(fn (\App\Models\Website $w) => [
+                    'id' => $w->id,
+                    'name' => $w->name,
+                    'url' => $w->url,
+                    'platform_type' => $w->platform_type,
+                    'environment' => $w->environment,
+                    'connection_status' => $w->connection_status,
+                    'is_active' => $w->is_active,
+                    'last_connected_at' => $w->last_connected_at?->toIso8601String(),
+                    'can_login' => $user->permittedWpRoleFor($w) !== null,
+                    'wp_role' => $user->permittedWpRoleFor($w),
+                    'can_cpanel_login' => $user->canLoginCpanelFor($w),
+                    'cpanel_enabled' => (bool) $w->cpanel_enabled,
+                    'cpanel_auth_type' => $w->cpanel_auth_type ?: \App\Models\Website::CPANEL_AUTH_CREDENTIALS,
+                    'cpanel_host_label' => $w->cpanelHostLabel(),
+                    'can_manage' => $user->canManageWebsite($w),
+                ])->values(),
                 'members' => $project->users->map(fn (User $u) => [
                     'id' => $u->id,
                     'name' => $u->name,
@@ -332,13 +354,13 @@ class ProjectController extends Controller
         }
 
         $member = User::query()->findOrFail($validated['user_id']);
-        if (! $actor->canAccessCompany($member->company_id) || ! $actor->canAccessBranch($member->branch_id, $member->company_id)) {
+        if (! $member->isAccessibleToActor($actor)) {
             abort(403, 'Cannot assign an employee from another company or branch.');
         }
-        if ($project->company_id !== null && ! $member->isServerScoped() && (int) $member->company_id !== (int) $project->company_id) {
+        if ($project->company_id !== null && ! $member->isServerScoped() && ! $member->canAccessCompany($project->company_id)) {
             abort(403, 'Selected employee belongs to a different company than this project.');
         }
-        if ($project->branch_id !== null && $member->isBranchScoped() && (int) $member->branch_id !== (int) $project->branch_id) {
+        if ($project->branch_id !== null && $member->isBranchScoped() && ! $member->canAccessBranch($project->branch_id, $project->company_id)) {
             abort(403, 'Selected employee belongs to a different branch than this project.');
         }
 

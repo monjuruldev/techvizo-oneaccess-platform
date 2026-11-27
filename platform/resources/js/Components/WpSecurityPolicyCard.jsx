@@ -157,7 +157,7 @@ export default function WpSecurityPolicyCard({
                                         <p className="text-[11px] font-semibold text-zinc-600">WP Login Page Block (`wp-login.php`)</p>
                                         <p className="mt-0.5 font-semibold text-zinc-950">
                                             {globalPolicy.wp_block_login_page
-                                                ? `ON — Direct wp-login.php blocked (Platform link: ${globalPolicy.wp_block_login_platform_url || 'Default portal URL'})`
+                                                ? `ON — "${globalPolicy.wp_block_login_title || 'Direct WordPress Login Disabled'}" (Platform link: ${globalPolicy.wp_block_login_platform_url || 'Default portal URL'})`
                                                 : 'OFF (Direct wp-login.php allowed)'}
                                         </p>
                                     </div>
@@ -391,7 +391,7 @@ export default function WpSecurityPolicyCard({
                             )}
                         </div>
 
-                        {/* 3. Block Direct WordPress Login Page (wp-login.php) with Custom Message & Platform Link */}
+                        {/* 3. Block Direct WordPress Login Page (wp-login.php) with Custom Title, Message & Platform Link */}
                         <div className="py-5 space-y-4">
                             <ToggleSwitch
                                 id={`${idPrefix}-block-login`}
@@ -399,7 +399,7 @@ export default function WpSecurityPolicyCard({
                                 disabled={readOnly}
                                 onChange={(next) => setData('wp_block_login_page', next)}
                                 label="Block Direct WordPress Login Page (wp-login.php)"
-                                description="Blocks direct access to /wp-login.php with a branded security page showing your custom message and a button linking back to the OneAccess platform. One-click SSO logins from OneAccess and WordPress logouts continue to work seamlessly (requires Techvizo/RMB Connect v1.2.3+)."
+                                description="Blocks direct access to /wp-login.php with a branded security page showing your custom title, message, and a button linking back to the OneAccess platform. One-click SSO logins from OneAccess and WordPress logouts continue to work seamlessly (requires Techvizo/RMB Connect v1.2.4+ for custom title)."
                                 badge={
                                     <span className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
                                         <Lock className="h-2.5 w-2.5" aria-hidden="true" />
@@ -410,6 +410,33 @@ export default function WpSecurityPolicyCard({
 
                             {blockLoginEnabled && (
                                 <div className="space-y-4 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4">
+                                    <div className="space-y-1.5">
+                                        <label
+                                            htmlFor={`${idPrefix}-block-title`}
+                                            className="block text-xs font-semibold text-zinc-800"
+                                        >
+                                            Blocked Page Title
+                                        </label>
+                                        <input
+                                            id={`${idPrefix}-block-title`}
+                                            type="text"
+                                            maxLength={160}
+                                            disabled={readOnly}
+                                            value={data.wp_block_login_title || ''}
+                                            onChange={(e) => setData('wp_block_login_title', e.target.value)}
+                                            placeholder="Direct WordPress Login Disabled"
+                                            className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900"
+                                        />
+                                        <p className="text-[11px] text-zinc-500">
+                                            Main heading and browser tab title displayed on the blocked /wp-login.php screen.
+                                        </p>
+                                        {errors.wp_block_login_title && (
+                                            <p role="alert" className="text-xs font-medium text-rose-600">
+                                                {errors.wp_block_login_title}
+                                            </p>
+                                        )}
+                                    </div>
+
                                     <div className="space-y-1.5">
                                         <label
                                             htmlFor={`${idPrefix}-block-message`}
@@ -469,7 +496,9 @@ export default function WpSecurityPolicyCard({
                                             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-950 text-white">
                                                 <Lock className="h-4 w-4" aria-hidden="true" />
                                             </span>
-                                            <p className="mt-2.5 text-xs font-bold text-zinc-950">Direct WordPress Login Disabled</p>
+                                            <p className="mt-2.5 text-xs font-bold text-zinc-950">
+                                                {data.wp_block_login_title || 'Direct WordPress Login Disabled'}
+                                            </p>
                                             <p className="mt-1 max-w-md text-[11px] leading-relaxed text-zinc-600">
                                                 {data.wp_block_login_message ||
                                                     'Direct WordPress login is disabled by OneAccess security policy. Please sign in through the OneAccess platform portal to access this website.'}

@@ -120,6 +120,11 @@ class DashboardController extends Controller
                     'assigned_employees_count' => $site->assigned_employees_count,
                     'wp_role' => $perm?->wp_role ?? ($user->hasPermission('websites.direct_login') ? ($site->default_wp_role ?: 'administrator') : null),
                     'can_login' => $permittedRole !== null,
+                    'can_cpanel_login' => $user->canLoginCpanelFor($site),
+                    'cpanel_enabled' => (bool) $site->cpanel_enabled,
+                    'cpanel_auth_type' => $site->cpanel_auth_type ?: Website::CPANEL_AUTH_CREDENTIALS,
+                    'cpanel_host_label' => $site->cpanelHostLabel(),
+                    'can_manage' => $user->canManageWebsite($site),
                 ];
             });
 

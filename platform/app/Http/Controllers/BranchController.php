@@ -159,6 +159,12 @@ class BranchController extends Controller
                 'total_updates_count' => $w->totalUpdatesCount(),
                 'project' => $w->project?->only(['id', 'name', 'code', 'tier_priority']),
                 'can_login' => $actor->permittedWpRoleFor($w) !== null,
+                'wp_role' => $actor->permittedWpRoleFor($w),
+                'can_cpanel_login' => $actor->canLoginCpanelFor($w),
+                'cpanel_enabled' => (bool) $w->cpanel_enabled,
+                'cpanel_auth_type' => $w->cpanel_auth_type ?: Website::CPANEL_AUTH_CREDENTIALS,
+                'cpanel_host_label' => $w->cpanelHostLabel(),
+                'can_manage' => $actor->canManageWebsite($w),
                 'last_connected_at' => $w->last_connected_at?->toIso8601String(),
             ]);
 

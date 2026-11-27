@@ -977,4 +977,30 @@ class User extends Authenticatable
     {
         return $this->permittedWpLoginTargetFor($website)['wp_role'] ?? null;
     }
+
+    /**
+     * Determine whether this user is authorized to launch cPanel hosting login for the given website.
+     */
+    public function canLoginCpanelFor(Website $website): bool
+    {
+        if (! $this->is_active || ! $website->is_active || ! $website->hasConfiguredCpanelLogin()) {
+            return false;
+        }
+
+        if (! $this->canAccessCompany($website->company_id) || ! $this->canAccessBranch($website->branch_id, $website->company_id)) {
+            return false;
+        }
+
+        if ($this->hasPermission('websites.direct_login') || $this->canManageWebsite($website)) {
+            return true;
+        }
+
+        if (! $website->cpanel_allow_employees) {
+            return false;
+        }
+
+        return $this->activeWebsitePermissions()
+            ->where('website_id', $website->id)
+            ->exists();
+    }
 }

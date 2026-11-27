@@ -177,6 +177,12 @@ class CompanyController extends Controller
                 'branch' => $w->branch?->only(['id', 'name', 'code']),
                 'project' => $w->project?->only(['id', 'name', 'code', 'tier_priority']),
                 'can_login' => $actor->permittedWpRoleFor($w) !== null,
+                'wp_role' => $actor->permittedWpRoleFor($w),
+                'can_cpanel_login' => $actor->canLoginCpanelFor($w),
+                'cpanel_enabled' => (bool) $w->cpanel_enabled,
+                'cpanel_auth_type' => $w->cpanel_auth_type ?: Website::CPANEL_AUTH_CREDENTIALS,
+                'cpanel_host_label' => $w->cpanelHostLabel(),
+                'can_manage' => $actor->canManageWebsite($w),
                 'last_connected_at' => $w->last_connected_at?->toIso8601String(),
             ]);
 
@@ -299,6 +305,7 @@ class CompanyController extends Controller
             'wp_session_destroy_after_login' => ['required', 'boolean'],
             'wp_session_ttl_minutes' => ['required', 'integer', 'min:5', 'max:1440'],
             'wp_block_login_page' => ['sometimes', 'boolean'],
+            'wp_block_login_title' => ['nullable', 'string', 'max:160'],
             'wp_block_login_message' => ['nullable', 'string', 'max:500'],
             'wp_block_login_platform_url' => ['nullable', 'url', 'max:255'],
         ]);
@@ -316,6 +323,9 @@ class CompanyController extends Controller
         $blockLogin = array_key_exists('wp_block_login_page', $validated)
             ? (bool) $validated['wp_block_login_page']
             : (bool) $company->wp_block_login_page;
+        $blockTitle = array_key_exists('wp_block_login_title', $validated)
+            ? trim((string) ($validated['wp_block_login_title'] ?? ''))
+            : trim((string) ($company->wp_block_login_title ?? ''));
         $blockMsg = array_key_exists('wp_block_login_message', $validated)
             ? trim((string) ($validated['wp_block_login_message'] ?? ''))
             : trim((string) ($company->wp_block_login_message ?? ''));
@@ -331,6 +341,7 @@ class CompanyController extends Controller
             'wp_session_destroy_after_login' => (bool) $validated['wp_session_destroy_after_login'],
             'wp_session_ttl_minutes' => (int) $validated['wp_session_ttl_minutes'],
             'wp_block_login_page' => $blockLogin,
+            'wp_block_login_title' => $blockTitle !== '' ? $blockTitle : null,
             'wp_block_login_message' => $blockMsg !== '' ? $blockMsg : null,
             'wp_block_login_platform_url' => $blockUrl !== '' ? $blockUrl : null,
         ])->save();

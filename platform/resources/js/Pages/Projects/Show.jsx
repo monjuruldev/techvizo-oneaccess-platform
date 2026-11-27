@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { ArrowLeft, Trash2, UserMinus, UserPlus } from 'lucide-react';
+import { ArrowLeft, Eye, Trash2, UserMinus, UserPlus } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge from '@/Components/BranchBadge';
 import CompanyBadge from '@/Components/CompanyBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
+import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
@@ -201,7 +202,14 @@ export default function ProjectsShow({ project, employees, companies = [], branc
                                     ...employees.map((e) => ({ value: String(e.id), label: e.name, sublabel: e.email })),
                                 ]}
                                 searchPlaceholder="Search employee or user…"
+                                emptyText="No eligible employees in this project's company/branch"
                             />
+                            {memberForm.errors.user_id && <p role="alert" className="text-xs text-rose-600">{memberForm.errors.user_id}</p>}
+                            {employees.length === 0 && (
+                                <p className="text-[11px] text-amber-700">
+                                    No active users currently belong to this project&apos;s company/branch workspace. Assign an employee to this company or add a workspace membership first.
+                                </p>
+                            )}
                         </div>
                         <div className="space-y-1">
                             <label htmlFor="pm-role" className="block text-xs font-semibold text-slate-600">Project Role</label>
@@ -223,7 +231,7 @@ export default function ProjectsShow({ project, employees, companies = [], branc
                 <h2 className="text-lg font-bold text-slate-900">Websites in This Project ({project.websites.length})</h2>
                 <ResponsiveTable
                     caption="Websites linked to this project"
-                    headers={['Website', 'Platform', 'Environment', 'Status', 'Last Connected']}
+                    headers={['Website', 'Platform', 'Environment', 'Status', 'Last Connected', 'Actions']}
                     isEmpty={websitesPage.pagedItems.length === 0}
                     emptyText="No websites are attached to this project yet. Link websites from the Client Websites page."
                 >
@@ -233,10 +241,42 @@ export default function ProjectsShow({ project, employees, companies = [], branc
                                 <Link href={`/websites/${site.id}`} className="font-semibold text-slate-900 hover:text-sky-700">{site.name}</Link>
                                 <div className="text-xs font-normal text-slate-500">{site.url}</div>
                             </th>
-                            <td data-label="Platform" className="px-4 py-3 text-xs capitalize">{site.platform_type}</td>
+                            <td data-label="Platform" className="px-4 py-3 text-xs capitalize">
+                                <div className="flex flex-wrap items-center gap-1">
+                                    <span>{site.platform_type}</span>
+                                    {site.cpanel_enabled && (
+                                        <span className="rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold text-[#c2410c] ring-1 ring-orange-200/80">
+                                            cPanel
+                                        </span>
+                                    )}
+                                </div>
+                            </td>
                             <td data-label="Environment" className="px-4 py-3 text-xs capitalize">{site.environment}</td>
                             <td data-label="Status" className="px-4 py-3"><StatusBadge status={site.connection_status} /></td>
                             <td data-label="Last Connected" className="px-4 py-3 text-xs text-slate-500">{formatDateTime(site.last_connected_at)}</td>
+                            <td data-label="Actions" className="px-4 py-3 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                    <OneClickLoginButton
+                                        websiteId={site.id}
+                                        websiteName={site.name}
+                                        websiteUrl={site.url}
+                                        platformType={site.platform_type}
+                                        wpRole={site.wp_role}
+                                        canWpLogin={site.can_login}
+                                        canCpanelLogin={site.can_cpanel_login}
+                                        cpanelAuthType={site.cpanel_auth_type}
+                                        cpanelHostLabel={site.cpanel_host_label}
+                                        canManage={site.can_manage}
+                                        iconOnly
+                                    />
+                                    <ActionIconButton
+                                        icon={Eye}
+                                        label={`View ${site.name} Details`}
+                                        href={`/websites/${site.id}`}
+                                        variant="neutral"
+                                    />
+                                </div>
+                            </td>
                         </tr>
                     ))}
                 </ResponsiveTable>

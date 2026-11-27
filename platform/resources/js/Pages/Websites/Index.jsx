@@ -5,6 +5,7 @@ import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
+import CpanelConfigFields from '@/Components/CpanelConfigFields';
 import CsvImportModal from '@/Components/CsvImportModal';
 import FilterDrawer, { FilterToggleButton } from '@/Components/FilterDrawer';
 import ModalDialog from '@/Components/ModalDialog';
@@ -63,6 +64,15 @@ export default function WebsitesIndex({
         tier_priority: 'tier_3',
         admin_path: '/wp-admin/',
         notes: '',
+        cpanel_enabled: false,
+        cpanel_auth_type: 'credentials',
+        cpanel_url: '',
+        cpanel_username: '',
+        cpanel_password: '',
+        cpanel_whm_url: '',
+        cpanel_whm_username: '',
+        cpanel_whm_api_token: '',
+        cpanel_allow_employees: true,
     });
 
     const modalBranches = useMemo(() => {
@@ -331,9 +341,16 @@ export default function WebsitesIndex({
                             )}
                         </td>
                         <td data-label="Platform" className="px-4 py-3.5 text-xs">
-                            <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 capitalize">
-                                {site.platform_type}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1">
+                                <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 capitalize">
+                                    {site.platform_type}
+                                </span>
+                                {site.cpanel_enabled && (
+                                    <span className="inline-block rounded-md bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold text-[#c2410c] ring-1 ring-orange-200/80">
+                                        cPanel
+                                    </span>
+                                )}
+                            </div>
                             <div className="mt-1 text-slate-500 capitalize">{site.environment}</div>
                         </td>
                         <td data-label="Status" className="px-4 py-3.5">
@@ -378,7 +395,14 @@ export default function WebsitesIndex({
                                 <OneClickLoginButton
                                     websiteId={site.id}
                                     websiteName={site.name}
-                                    disabled={!site.can_login}
+                                    websiteUrl={site.url}
+                                    platformType={site.platform_type}
+                                    wpRole={site.wp_role}
+                                    canWpLogin={site.can_login}
+                                    canCpanelLogin={site.can_cpanel_login}
+                                    cpanelAuthType={site.cpanel_auth_type}
+                                    cpanelHostLabel={site.cpanel_host_label}
+                                    canManage={site.can_manage}
                                     iconOnly
                                 />
                                 {site.can_manage && (
@@ -639,6 +663,13 @@ export default function WebsitesIndex({
                             className="w-full rounded-lg border border-slate-300 p-3 text-sm"
                         />
                     </div>
+
+                    <CpanelConfigFields
+                        idPrefix="create-cp"
+                        data={form.data}
+                        setData={form.setData}
+                        errors={form.errors}
+                    />
 
                     <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4">
                         <button

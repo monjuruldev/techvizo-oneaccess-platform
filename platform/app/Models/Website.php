@@ -21,6 +21,16 @@ class Website extends Model
     public const PLATFORM_WORDPRESS = 'wordpress';
     public const PLATFORM_WOOCOMMERCE = 'woocommerce';
 
+    public const CPANEL_AUTH_CREDENTIALS = 'credentials';
+    public const CPANEL_AUTH_WHM_TOKEN = 'whm_token';
+    public const CPANEL_AUTH_URL_ONLY = 'url_only';
+
+    public const CPANEL_AUTH_TYPES = [
+        self::CPANEL_AUTH_CREDENTIALS,
+        self::CPANEL_AUTH_WHM_TOKEN,
+        self::CPANEL_AUTH_URL_ONLY,
+    ];
+
     public const TIER_1 = Project::TIER_1;
     public const TIER_2 = Project::TIER_2;
     public const TIER_3 = Project::TIER_3;
@@ -40,6 +50,15 @@ class Website extends Model
         'name',
         'url',
         'admin_path',
+        'cpanel_enabled',
+        'cpanel_url',
+        'cpanel_auth_type',
+        'cpanel_username',
+        'cpanel_password',
+        'cpanel_whm_url',
+        'cpanel_whm_username',
+        'cpanel_whm_api_token',
+        'cpanel_allow_employees',
         'platform_type',
         'environment',
         'tier_priority',
@@ -79,6 +98,8 @@ class Website extends Model
         'site_secret',
         'previous_site_secret',
         'pairing_token_hash',
+        'cpanel_password',
+        'cpanel_whm_api_token',
     ];
 
     protected function casts(): array
@@ -86,6 +107,10 @@ class Website extends Model
         return [
             'site_secret' => 'encrypted',
             'previous_site_secret' => 'encrypted',
+            'cpanel_enabled' => 'boolean',
+            'cpanel_password' => 'encrypted',
+            'cpanel_whm_api_token' => 'encrypted',
+            'cpanel_allow_employees' => 'boolean',
             'pairing_token_expires_at' => 'datetime',
             'is_active' => 'boolean',
             'last_connected_at' => 'datetime',
@@ -185,6 +210,71 @@ class Website extends Model
     public function ssoCallbackUrl(): string
     {
         return rtrim($this->url, '/').'/?oneaccess_sso=callback';
+    }
+
+    public function hasConfiguredCpanelLogin(): bool
+    {
+        if (! $this->cpanel_enabled) {
+            return false;
+        }
+
+        $mode = (string) ($this->cpanel_auth_type ?: self::CPANEL_AUTH_CREDENTIALS);
+
+        return match ($mode) {
+            self::CPANEL_AUTH_WHM_TOKEN => ! empty($this->cpanel_whm_url)
+                && ! empty($this->cpanel_whm_username)
+                && ! empty($this->cpanel_whm_api_token)
+                && ! empty($this->cpanel_username),
+            self::CPANEL_AUTH_URL_ONLY => ! empty($this->cpanel_url),
+            default => ! empty($this->cpanel_url)
+                && ! empty($this->cpanel_username)
+                && ! empty($this->cpanel_password),
+        };
+    }
+
+    public function cpanelHostLabel(): ?string
+    {
+        $source = $this->cpanel_auth_type === self::CPANEL_AUTH_WHM_TOKEN
+            ? ($this->cpanel_url ?: $this->cpanel_whm_url)
+            : $this->cpanel_url;
+
+        if (! is_string($source) || trim($source) === '') {
+            return null;
+        }
+
+        $parsed = parse_url($source);
+        if (! is_array($parsed) || empty($parsed['host'])) {
+            return trim($source);
+        }
+
+        $host = (string) $parsed['host'];
+        $port = isset($parsed['port']) ? ':'.$parsed['port'] : '';
+
+        return $host.$port;
+    }
+
+    public function resolvedCpanelLoginPostUrl(): ?string
+    {
+        $raw = trim((string) ($this->cpanel_url ?? ''));
+        if ($raw === '' || (! str_starts_with(strtolower($raw), 'https://') && ! str_starts_with(strtolower($raw), 'http://'))) {
+            return null;
+        }
+
+        $parsed = parse_url($raw);
+        if (! is_array($parsed) || empty($parsed['scheme']) || empty($parsed['host'])) {
+            return null;
+        }
+
+        $path = trim((string) ($parsed['path'] ?? ''), '/');
+        if ($path === '' || strtolower($path) === 'cpanel') {
+            return rtrim($raw, '/').'/login/?login_only=0';
+        }
+
+        if (str_ends_with(strtolower($path), 'login')) {
+            return rtrim($raw, '/').'/';
+        }
+
+        return $raw;
     }
 
     /**

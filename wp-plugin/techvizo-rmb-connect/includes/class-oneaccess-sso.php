@@ -94,6 +94,9 @@ class OneAccess_SSO {
         $platform_url  = ! empty( $policy['block_wp_login_platform_url'] )
             ? (string) $policy['block_wp_login_platform_url']
             : ( ! empty( $settings['platform_url'] ) ? (string) $settings['platform_url'] : '' );
+        $title         = ! empty( $policy['block_wp_login_title'] )
+            ? (string) $policy['block_wp_login_title']
+            : 'Direct WordPress Login Disabled';
         $message       = ! empty( $policy['block_wp_login_message'] )
             ? (string) $policy['block_wp_login_message']
             : 'Direct WordPress login is disabled by OneAccess security policy. Please sign in through the OneAccess platform portal to access this website.';
@@ -118,7 +121,7 @@ class OneAccess_SSO {
 
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             . '<meta name="robots" content="noindex,nofollow">'
-            . '<title>' . esc_html( $site_name . ' — Direct Login Disabled' ) . '</title>'
+            . '<title>' . esc_html( $site_name . ' — ' . $title ) . '</title>'
             . '<style>'
             . '*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;'
             . 'background:#f4f5f7;color:#18181b;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}'
@@ -138,7 +141,7 @@ class OneAccess_SSO {
             . '</style></head><body><main class="card">'
             . '<div class="badge" aria-hidden="true">&#128274;</div>'
             . '<p class="site">' . esc_html( $site_name ) . '</p>'
-            . '<h1>Direct WordPress Login Disabled</h1>'
+            . '<h1>' . esc_html( $title ) . '</h1>'
             . '<div class="msg">' . nl2br( esc_html( $message ) ) . '</div>';
 
         if ( $platform_url !== '' ) {

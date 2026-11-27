@@ -43,6 +43,7 @@ class Company extends Model
         'wp_session_destroy_after_login',
         'wp_session_ttl_minutes',
         'wp_block_login_page',
+        'wp_block_login_title',
         'wp_block_login_message',
         'wp_block_login_platform_url',
         'suspended_at',

@@ -146,6 +146,7 @@ export default function CompaniesShow({
         wp_session_destroy_after_login: Boolean(wpSecurityPolicy?.wp_session_destroy_after_login ?? false),
         wp_session_ttl_minutes: wpSecurityPolicy?.wp_session_ttl_minutes ?? 60,
         wp_block_login_page: Boolean(wpSecurityPolicy?.wp_block_login_page ?? false),
+        wp_block_login_title: wpSecurityPolicy?.wp_block_login_title || '',
         wp_block_login_message: wpSecurityPolicy?.wp_block_login_message || '',
         wp_block_login_platform_url: wpSecurityPolicy?.wp_block_login_platform_url || '',
     });
@@ -715,7 +716,14 @@ export default function CompaniesShow({
                                         <OneClickLoginButton
                                             websiteId={site.id}
                                             websiteName={site.name}
-                                            disabled={!site.can_login}
+                                            websiteUrl={site.url}
+                                            platformType={site.platform_type}
+                                            wpRole={site.wp_role}
+                                            canWpLogin={site.can_login}
+                                            canCpanelLogin={site.can_cpanel_login}
+                                            cpanelAuthType={site.cpanel_auth_type}
+                                            cpanelHostLabel={site.cpanel_host_label}
+                                            canManage={site.can_manage}
                                             iconOnly
                                         />
                                         <ActionIconButton
