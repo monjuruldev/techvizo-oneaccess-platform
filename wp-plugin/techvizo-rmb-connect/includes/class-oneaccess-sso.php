@@ -56,6 +56,10 @@ class OneAccess_SSO {
             define( 'DONOTCACHEPAGE', true );
         }
         nocache_headers();
+        if ( ! headers_sent() ) {
+            header( 'X-LiteSpeed-Cache-Control: no-cache' );
+            header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
+        }
 
         if ( strtoupper( $_SERVER['REQUEST_METHOD'] ?? '' ) !== 'POST' ) {
             $this->fail_sso( 'invalid_method', 'OneAccess login requests must be submitted via HTTPS POST.' );
@@ -142,43 +146,56 @@ class OneAccess_SSO {
             $this->fail_sso( $wp_user->get_error_code(), $wp_user->get_error_message() );
         }
 
-        // Ephemeral Login Session Destroyer: generate single-use temporary login credential & enforce strict TTL
+        // 1. Run scheduled role password rotation BEFORE issuing the new auth cookie
+        //    (WordPress signs auth cookies with substr($user->user_pass, 8, 4), so rotating
+        //    a user's password AFTER wp_set_auth_cookie() immediately invalidates the cookie).
+        self::rotate_due_passwords( false, $ephemeral_enabled ? array( $wp_user->ID ) : array() );
+
+        // 2. Ephemeral Login Session Destroyer: generate a fresh single-use temporary password,
+        //    write its hash to wp_users BEFORE creating the auth cookie, discard the plaintext
+        //    immediately, and cap the auth cookie TTL to session_ttl_minutes.
         if ( $ephemeral_enabled ) {
-            if ( ! function_exists( 'wp_hash_password' ) ) {
+            if ( ! function_exists( 'wp_hash_password' ) || ! function_exists( 'wp_generate_password' ) ) {
                 require_once ABSPATH . WPINC . '/pluggable.php';
             }
             $ephemeral_temp_password = wp_generate_password( 36, true, true );
-            $ephemeral_temp_hash     = wp_hash_password( $ephemeral_temp_password );
-            update_user_meta( $wp_user->ID, '_oneaccess_temp_pass_hash', $ephemeral_temp_hash );
+            self::rotate_user_password_hash( $wp_user->ID, 'ephemeral_session_login', $ephemeral_temp_password );
+            $ephemeral_temp_password    = null;
+            unset( $ephemeral_temp_password );
+            delete_user_meta( $wp_user->ID, '_oneaccess_temp_pass_hash' );
             self::$ephemeral_cookie_ttl = $ephemeral_ttl_sec;
         }
 
-        // Establish WordPress authenticated session
+        // Re-fetch fresh WP_User from DB after any password rotation so wp_set_auth_cookie()
+        // signs the cookie with the exact current user_pass fragment.
+        clean_user_cache( $wp_user->ID );
+        $fresh_wp_user = get_user_by( 'id', $wp_user->ID );
+        if ( $fresh_wp_user instanceof WP_User && $fresh_wp_user->exists() ) {
+            $wp_user = $fresh_wp_user;
+        }
+
+        // 3. Establish WordPress authenticated session using WordPress Core's exact cookie scheme
+        //    (matches auth_redirect() / wp_validate_auth_cookie() even behind Cloudflare Flexible SSL).
+        $secure_cookie = is_ssl() || ( function_exists( 'force_ssl_admin' ) && force_ssl_admin() );
         wp_clear_auth_cookie();
         wp_set_current_user( $wp_user->ID, $wp_user->user_login );
-        wp_set_auth_cookie( $wp_user->ID, false, OneAccess_Crypto::is_https_request() );
+        wp_set_auth_cookie( $wp_user->ID, false, $secure_cookie );
         self::$ephemeral_cookie_ttl = null;
 
         if ( $ephemeral_enabled ) {
-            // Destroy temporary login credential immediately after login and rotate static WP password hash
-            delete_user_meta( $wp_user->ID, '_oneaccess_temp_pass_hash' );
-            self::rotate_user_password_hash( $wp_user->ID, 'ephemeral_post_login' );
-
-            // Track this specific session token with hard auto-destroy expiry
+            // Track this specific session token with hard auto-destroy expiry; on logout or expiry
+            // the session token is destroyed and user_pass is rotated again.
             $this->record_ephemeral_session( $wp_user->ID, self::$last_sso_session_token, $jti, time() + $ephemeral_ttl_sec );
         }
 
         do_action( 'wp_login', $wp_user->user_login, $wp_user );
         self::$in_sso_login = false;
 
-        // Run scheduled role password rotation if the configured interval is now due
-        self::rotate_due_passwords( false );
-
         OneAccess_Storage::log_event(
             'sso.login_success',
             'success',
             $ephemeral_enabled
-                ? 'One-click ephemeral login established via OneAccess (temporary credential destroyed; auto-destroy in ' . (int) $security_policy['session_ttl_minutes'] . ' min).'
+                ? 'One-click ephemeral login established via OneAccess (single-use temporary session password active; auto-destroy in ' . (int) $security_policy['session_ttl_minutes'] . ' min & on logout).'
                 : 'One-click login session established via OneAccess.',
             array(
                 'employee_id'    => $payload['employee_id'],
@@ -191,7 +208,8 @@ class OneAccess_SSO {
         $this->report_outcome_to_platform( $settings, $secret, $jti, 'consumed', '', $wp_user->ID );
 
         $redirect_path = ! empty( $payload['redirect_to'] ) ? (string) $payload['redirect_to'] : '/wp-admin/';
-        if ( strpos( $redirect_path, 'http://' ) === 0 || strpos( $redirect_path, 'https://' ) === 0 ) {
+        $trimmed_path  = trim( $redirect_path, '/' );
+        if ( strpos( $redirect_path, 'http://' ) === 0 || strpos( $redirect_path, 'https://' ) === 0 || $trimmed_path === '' || $trimmed_path === 'wp-admin' ) {
             $redirect_url = admin_url();
         } else {
             $redirect_url = home_url( '/' . ltrim( $redirect_path, '/' ) );
@@ -457,10 +475,11 @@ class OneAccess_SSO {
      * Rotate WordPress account password hashes for all roles configured in the synced OneAccess policy
      * whenever the configured rotation interval has elapsed.
      *
-     * @param bool $force Force rotation regardless of elapsed interval.
+     * @param bool             $force            Force rotation regardless of elapsed interval.
+     * @param array<int, int>  $exclude_user_ids Optional WP user IDs to skip (e.g. rotated separately during SSO login).
      * @return int Number of WordPress accounts rotated.
      */
-    public static function rotate_due_passwords( $force = false ) {
+    public static function rotate_due_passwords( $force = false, array $exclude_user_ids = array() ) {
         $settings = OneAccess_Storage::get_settings();
         if ( empty( $settings['connected'] ) ) {
             return 0;
@@ -478,6 +497,14 @@ class OneAccess_SSO {
             return 0;
         }
 
+        $exclude_map = array();
+        foreach ( $exclude_user_ids as $ex_id ) {
+            $ex_int = absint( $ex_id );
+            if ( $ex_int > 0 ) {
+                $exclude_map[ $ex_int ] = true;
+            }
+        }
+
         $users = get_users(
             array(
                 'role__in' => $policy['password_rotation_roles'],
@@ -487,35 +514,57 @@ class OneAccess_SSO {
         );
 
         $rotated = 0;
+        $now     = time();
         foreach ( $users as $u ) {
-            if ( isset( $u->ID ) && self::rotate_user_password_hash( (int) $u->ID, 'scheduled_rotation' ) ) {
+            if ( ! isset( $u->ID ) ) {
+                continue;
+            }
+            $uid = (int) $u->ID;
+            if ( isset( $exclude_map[ $uid ] ) ) {
+                continue;
+            }
+
+            // Skip accounts that were already rotated within this interval (e.g. active ephemeral login)
+            if ( ! $force ) {
+                $user_last_rot_raw = (string) get_user_meta( $uid, '_oneaccess_password_rotated_at', true );
+                if ( $user_last_rot_raw !== '' ) {
+                    $user_last_rot = strtotime( $user_last_rot_raw );
+                    if ( $user_last_rot !== false && ( $now - $user_last_rot ) < $interval_seconds ) {
+                        continue;
+                    }
+                }
+            }
+
+            if ( self::rotate_user_password_hash( $uid, 'scheduled_rotation' ) ) {
                 $rotated++;
             }
         }
 
         $settings                              = OneAccess_Storage::get_settings();
-        $settings['last_password_rotation_at'] = time();
+        $settings['last_password_rotation_at'] = $now;
         OneAccess_Storage::save_settings( $settings );
 
-        OneAccess_Storage::log_event(
-            'wp.passwords_rotated',
-            'success',
-            'Rotated passwords for ' . $rotated . ' WordPress account(s) across roles [' . implode( ', ', $policy['password_rotation_roles'] ) . '] (interval: ' . (int) $policy['password_rotation_interval_minutes'] . ' min, source: ' . $policy['source'] . ').'
-        );
+        if ( $rotated > 0 ) {
+            OneAccess_Storage::log_event(
+                'wp.passwords_rotated',
+                'success',
+                'Rotated passwords for ' . $rotated . ' WordPress account(s) across roles [' . implode( ', ', $policy['password_rotation_roles'] ) . '] (interval: ' . (int) $policy['password_rotation_interval_minutes'] . ' min, source: ' . $policy['source'] . ').'
+            );
+        }
 
         return $rotated;
     }
 
     /**
      * Replace a WordPress user's stored password hash with a fresh high-entropy random password hash
-     * directly in $wpdb->users (invalidating any static password and pending reset keys without
-     * forcibly killing an active OneAccess editing session mid-save).
+     * directly in $wpdb->users (invalidating any static password and pending reset keys).
      *
-     * @param int    $user_id
-     * @param string $reason
+     * @param int         $user_id
+     * @param string      $reason
+     * @param string|null $plaintext_password Optional single-use password to hash (discarded immediately after hashing).
      * @return bool
      */
-    public static function rotate_user_password_hash( $user_id, $reason = 'scheduled_rotation' ) {
+    public static function rotate_user_password_hash( $user_id, $reason = 'scheduled_rotation', $plaintext_password = null ) {
         global $wpdb;
 
         $uid = absint( $user_id );
@@ -527,7 +576,12 @@ class OneAccess_SSO {
             require_once ABSPATH . WPINC . '/pluggable.php';
         }
 
-        $new_hash = wp_hash_password( wp_generate_password( 48, true, true ) );
+        $raw_password = ( is_string( $plaintext_password ) && $plaintext_password !== '' )
+            ? $plaintext_password
+            : wp_generate_password( 48, true, true );
+        $new_hash = wp_hash_password( $raw_password );
+        $raw_password = null;
+        unset( $raw_password );
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         $updated = $wpdb->update(
@@ -546,6 +600,9 @@ class OneAccess_SSO {
         }
 
         clean_user_cache( $uid );
+        if ( function_exists( 'wp_cache_delete' ) ) {
+            wp_cache_delete( $uid, 'users' );
+        }
         update_user_meta( $uid, '_oneaccess_password_rotated_at', gmdate( 'c' ) );
         update_user_meta( $uid, '_oneaccess_password_rotation_reason', sanitize_key( (string) $reason ) );
 
