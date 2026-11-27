@@ -205,7 +205,7 @@ export default function WordPressUserPicker({
                                                     Default User
                                                 </span>
                                             )}
-                                            {wpUser.is_oneaccess_managed && (
+                                            {wpUser.is_shieldpass_managed && (
                                                 <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
                                                     ShieldPass Managed
                                                 </span>

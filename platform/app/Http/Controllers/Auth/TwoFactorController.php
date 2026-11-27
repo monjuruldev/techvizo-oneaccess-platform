@@ -23,7 +23,7 @@ class TwoFactorController extends Controller
     public function show(Request $request): Response|RedirectResponse
     {
         $user = $request->user();
-        if (! $user || ! $user->hasTwoFactorEnabled() || $request->session()->get('oneaccess_2fa_verified', false)) {
+        if (! $user || ! $user->hasTwoFactorEnabled() || $request->session()->get('shieldpass_2fa_verified', false)) {
             return redirect()->route('dashboard');
         }
 
@@ -120,7 +120,7 @@ class TwoFactorController extends Controller
 
         RateLimiter::clear($throttleKey);
         $request->session()->regenerate();
-        $request->session()->put('oneaccess_2fa_verified', true);
+        $request->session()->put('shieldpass_2fa_verified', true);
 
         $user->forceFill([
             'last_login_at' => now(),

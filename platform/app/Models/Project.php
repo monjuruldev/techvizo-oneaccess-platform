@@ -52,7 +52,7 @@ class Project extends Model
 
     public function tierLabel(): string
     {
-        $tiers = config('oneaccess.project_tiers', []);
+        $tiers = config('shieldpass.project_tiers', []);
 
         return (string) ($tiers[$this->tier_priority] ?? 'Tier 3 (Standard)');
     }

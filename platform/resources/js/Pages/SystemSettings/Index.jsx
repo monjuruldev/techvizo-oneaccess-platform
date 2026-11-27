@@ -649,7 +649,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                         required
                                         value={ghForm.data.github_repo}
                                         onChange={(e) => ghForm.setData('github_repo', e.target.value)}
-                                        placeholder="monjuruldev/techvizo-oneaccess-platform"
+                                        placeholder="owner/shieldpass-platform"
                                         className="min-h-[38px] w-full rounded-lg border border-zinc-300 px-3 font-mono text-xs"
                                     />
                                     {ghForm.errors.github_repo && <p role="alert" className="text-xs text-rose-600">{ghForm.errors.github_repo}</p>}

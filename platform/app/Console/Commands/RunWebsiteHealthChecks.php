@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class RunWebsiteHealthChecks extends Command
 {
-    protected $signature = 'oneaccess:health-checks {--website= : Specific website ID}';
+    protected $signature = 'shieldpass:health-checks {--website= : Specific website ID}';
 
     protected $description = 'Check connection status and telemetry of all active registered client websites';
 

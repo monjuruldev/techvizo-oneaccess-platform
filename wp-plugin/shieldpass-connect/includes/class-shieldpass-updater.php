@@ -4,10 +4,10 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-class OneAccess_Updater {
+class ShieldPass_Updater {
 
-    const CACHE_KEY            = 'oneaccess_connect_update_cache';
-    const STATUS_TRANSIENT_KEY = 'oneaccess_connect_live_status';
+    const CACHE_KEY            = 'shieldpass_connect_update_cache';
+    const STATUS_TRANSIENT_KEY = 'shieldpass_connect_live_status';
     const CACHE_TTL            = 21600; // 6 hours
 
     public function register() {
@@ -23,13 +23,13 @@ class OneAccess_Updater {
      * and report the new version back to ShieldPass cleanly.
      */
     public static function maybe_sync_version_change() {
-        $settings = OneAccess_Storage::get_settings();
+        $settings = ShieldPass_Storage::get_settings();
         $recorded = isset( $settings['installed_plugin_version'] ) ? (string) $settings['installed_plugin_version'] : '';
 
-        if ( $recorded === ONEACCESS_CONNECT_VERSION ) {
+        if ( $recorded === SHIELDPASS_CONNECT_VERSION ) {
             // Also guard against any stale update cache claiming an older/equal version is an update
             $cached = get_transient( self::CACHE_KEY );
-            if ( is_array( $cached ) && ! empty( $cached['version'] ) && version_compare( ONEACCESS_CONNECT_VERSION, (string) $cached['version'], '>=' ) ) {
+            if ( is_array( $cached ) && ! empty( $cached['version'] ) && version_compare( SHIELDPASS_CONNECT_VERSION, (string) $cached['version'], '>=' ) ) {
                 if ( ! empty( $cached['update_available'] ) ) {
                     $cached['update_available'] = false;
                     set_transient( self::CACHE_KEY, $cached, self::CACHE_TTL );
@@ -44,22 +44,22 @@ class OneAccess_Updater {
         self::clear_wp_update_response();
 
         if ( is_admin() ) {
-            OneAccess_Storage::install_tables();
+            ShieldPass_Storage::install_tables();
         }
 
-        $settings['installed_plugin_version'] = ONEACCESS_CONNECT_VERSION;
+        $settings['installed_plugin_version'] = SHIELDPASS_CONNECT_VERSION;
         $settings['last_error']               = '';
         $settings['last_error_at']            = '';
-        OneAccess_Storage::save_settings( $settings );
+        ShieldPass_Storage::save_settings( $settings );
 
         if ( $recorded !== '' ) {
-            OneAccess_Storage::log_event(
+            ShieldPass_Storage::log_event(
                 'plugin.upgraded',
                 'success',
-                'ShieldPass Connect updated from v' . $recorded . ' to v' . ONEACCESS_CONNECT_VERSION . '.'
+                'ShieldPass Connect updated from v' . $recorded . ' to v' . SHIELDPASS_CONNECT_VERSION . '.'
             );
 
-            if ( ! empty( $settings['connected'] ) && OneAccess_Storage::get_site_secret() !== '' ) {
+            if ( ! empty( $settings['connected'] ) && ShieldPass_Storage::get_site_secret() !== '' ) {
                 add_action( 'shutdown', array( __CLASS__, 'send_heartbeat' ), 50 );
             }
         }
@@ -70,11 +70,11 @@ class OneAccess_Updater {
      */
     public static function clear_wp_update_response() {
         $site_transient = get_site_transient( 'update_plugins' );
-        if ( is_object( $site_transient ) && isset( $site_transient->response[ ONEACCESS_CONNECT_BASENAME ] ) ) {
-            $item = $site_transient->response[ ONEACCESS_CONNECT_BASENAME ];
+        if ( is_object( $site_transient ) && isset( $site_transient->response[ SHIELDPASS_CONNECT_BASENAME ] ) ) {
+            $item = $site_transient->response[ SHIELDPASS_CONNECT_BASENAME ];
             $ver  = ( is_object( $item ) && ! empty( $item->new_version ) ) ? (string) $item->new_version : '';
-            if ( $ver === '' || version_compare( ONEACCESS_CONNECT_VERSION, $ver, '>=' ) ) {
-                unset( $site_transient->response[ ONEACCESS_CONNECT_BASENAME ] );
+            if ( $ver === '' || version_compare( SHIELDPASS_CONNECT_VERSION, $ver, '>=' ) ) {
+                unset( $site_transient->response[ SHIELDPASS_CONNECT_BASENAME ] );
                 set_site_transient( 'update_plugins', $site_transient );
             }
         }
@@ -90,10 +90,10 @@ class OneAccess_Updater {
         if ( ! $force ) {
             $cached = get_transient( self::CACHE_KEY );
             if ( is_array( $cached ) && ! empty( $cached['version'] ) ) {
-                $is_newer = version_compare( ONEACCESS_CONNECT_VERSION, (string) $cached['version'], '<' );
+                $is_newer = version_compare( SHIELDPASS_CONNECT_VERSION, (string) $cached['version'], '<' );
                 if ( (bool) ( $cached['update_available'] ?? false ) !== $is_newer ) {
                     $cached['update_available'] = $is_newer;
-                    $cached['current_version']  = ONEACCESS_CONNECT_VERSION;
+                    $cached['current_version']  = SHIELDPASS_CONNECT_VERSION;
                     set_transient( self::CACHE_KEY, $cached, self::CACHE_TTL );
                     if ( ! $is_newer ) {
                         self::clear_wp_update_response();
@@ -103,8 +103,8 @@ class OneAccess_Updater {
             }
         }
 
-        $settings = OneAccess_Storage::get_settings();
-        $secret   = OneAccess_Storage::get_site_secret();
+        $settings = ShieldPass_Storage::get_settings();
+        $secret   = ShieldPass_Storage::get_site_secret();
 
         if ( empty( $settings['connected'] ) || empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || empty( $secret ) ) {
             return new WP_Error( 'not_connected', 'Connect this website to ShieldPass first to check for plugin updates.' );
@@ -115,13 +115,13 @@ class OneAccess_Updater {
         $endpoint = rtrim( $settings['platform_url'], '/' ) . $path;
         $raw_body = wp_json_encode(
             array(
-                'current_version' => ONEACCESS_CONNECT_VERSION,
+                'current_version' => SHIELDPASS_CONNECT_VERSION,
                 'wp_version'      => $wp_version,
                 'php_version'     => PHP_VERSION,
             )
         );
 
-        $headers = OneAccess_Crypto::build_request_headers(
+        $headers = ShieldPass_Crypto::build_request_headers(
             $settings['site_key'],
             $secret,
             'POST',
@@ -141,28 +141,28 @@ class OneAccess_Updater {
 
         if ( is_wp_error( $response ) ) {
             $err = 'Update check failed: ' . $response->get_error_message();
-            OneAccess_Storage::set_last_error( $err );
-            OneAccess_Storage::log_event( 'plugin.update_check_failed', 'failure', $err );
+            ShieldPass_Storage::set_last_error( $err );
+            ShieldPass_Storage::log_event( 'plugin.update_check_failed', 'failure', $err );
             return $response;
         }
 
         $status_code = wp_remote_retrieve_response_code( $response );
         $data        = json_decode( wp_remote_retrieve_body( $response ), true );
 
-        if ( self::handle_remote_unlock_response( $settings, OneAccess_Storage::get_site_secret(), $data ) ) {
+        if ( self::handle_remote_unlock_response( $settings, ShieldPass_Storage::get_site_secret(), $data ) ) {
             return new WP_Error( 'site_disconnected', 'Disconnected and unlocked per ShieldPass Administrator.' );
         }
 
         if ( $status_code !== 200 || ! is_array( $data ) || empty( $data['version'] ) ) {
             $msg = is_array( $data ) && ! empty( $data['message'] ) ? $data['message'] : 'Update server returned HTTP ' . $status_code;
-            OneAccess_Storage::set_last_error( 'Update check failed: ' . $msg );
-            OneAccess_Storage::log_event( 'plugin.update_check_failed', 'failure', $msg );
+            ShieldPass_Storage::set_last_error( 'Update check failed: ' . $msg );
+            ShieldPass_Storage::log_event( 'plugin.update_check_failed', 'failure', $msg );
             return new WP_Error( 'update_check_failed', $msg );
         }
 
         // Always compute update availability against the real running plugin version constant
-        $data['current_version']  = ONEACCESS_CONNECT_VERSION;
-        $data['update_available'] = version_compare( ONEACCESS_CONNECT_VERSION, (string) $data['version'], '<' );
+        $data['current_version']  = SHIELDPASS_CONNECT_VERSION;
+        $data['update_available'] = version_compare( SHIELDPASS_CONNECT_VERSION, (string) $data['version'], '<' );
         $data['checked_at']       = gmdate( 'c' );
         set_transient( self::CACHE_KEY, $data, self::CACHE_TTL );
 
@@ -173,15 +173,15 @@ class OneAccess_Updater {
         $settings['last_update_check_at'] = $data['checked_at'];
         $settings['last_error']           = '';
         $settings['last_error_at']        = '';
-        OneAccess_Storage::save_settings( $settings );
+        ShieldPass_Storage::save_settings( $settings );
 
         if ( $force ) {
-            OneAccess_Storage::log_event(
+            ShieldPass_Storage::log_event(
                 'plugin.update_checked',
                 'success',
                 ! empty( $data['update_available'] )
-                    ? 'Update available: v' . $data['version'] . ' (installed v' . ONEACCESS_CONNECT_VERSION . ').'
-                    : 'Plugin is up to date (v' . ONEACCESS_CONNECT_VERSION . ').'
+                    ? 'Update available: v' . $data['version'] . ' (installed v' . SHIELDPASS_CONNECT_VERSION . ').'
+                    : 'Plugin is up to date (v' . SHIELDPASS_CONNECT_VERSION . ').'
             );
         }
 
@@ -201,20 +201,20 @@ class OneAccess_Updater {
             return $transient;
         }
 
-        $plugin_file = ONEACCESS_CONNECT_BASENAME;
+        $plugin_file = SHIELDPASS_CONNECT_BASENAME;
         $local_icons = array(
-            'svg'     => plugins_url( 'assets/shieldpass-icon.svg', ONEACCESS_CONNECT_FILE ),
-            '2x'      => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
-            '1x'      => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
-            'default' => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
+            'svg'     => plugins_url( 'assets/shieldpass-icon.svg', SHIELDPASS_CONNECT_FILE ),
+            '2x'      => plugins_url( 'assets/icon-256x256.png', SHIELDPASS_CONNECT_FILE ),
+            '1x'      => plugins_url( 'assets/icon-256x256.png', SHIELDPASS_CONNECT_FILE ),
+            'default' => plugins_url( 'assets/icon-256x256.png', SHIELDPASS_CONNECT_FILE ),
         );
         $icons       = ( ! empty( $remote['icons'] ) && is_array( $remote['icons'] ) ) ? $remote['icons'] : $local_icons;
         $item        = (object) array(
-            'id'           => 'oneaccess/techvizo-rmb-connect',
-            'slug'         => 'techvizo-rmb-connect',
+            'id'           => 'shieldpass/shieldpass-connect',
+            'slug'         => 'shieldpass-connect',
             'plugin'       => $plugin_file,
             'new_version'  => (string) $remote['version'],
-            'url'          => (string) ( OneAccess_Storage::get_settings()['platform_url'] ?? '' ),
+            'url'          => (string) ( ShieldPass_Storage::get_settings()['platform_url'] ?? '' ),
             'package'      => (string) ( $remote['download_url'] ?? '' ),
             'icons'        => $icons,
             'requires'     => (string) ( $remote['requires'] ?? '6.0' ),
@@ -222,7 +222,7 @@ class OneAccess_Updater {
             'requires_php' => (string) ( $remote['requires_php'] ?? '7.4' ),
         );
 
-        if ( ! empty( $remote['update_available'] ) && version_compare( ONEACCESS_CONNECT_VERSION, $remote['version'], '<' ) ) {
+        if ( ! empty( $remote['update_available'] ) && version_compare( SHIELDPASS_CONNECT_VERSION, $remote['version'], '<' ) ) {
             $transient->response[ $plugin_file ] = $item;
             unset( $transient->no_update[ $plugin_file ] );
         } else {
@@ -237,7 +237,7 @@ class OneAccess_Updater {
      * Populate the native WordPress "View version details" modal.
      */
     public function plugin_info( $result, $action, $args ) {
-        if ( $action !== 'plugin_information' || empty( $args->slug ) || $args->slug !== 'techvizo-rmb-connect' ) {
+        if ( $action !== 'plugin_information' || empty( $args->slug ) || $args->slug !== 'shieldpass-connect' ) {
             return $result;
         }
 
@@ -248,16 +248,16 @@ class OneAccess_Updater {
 
         $changelog_html = nl2br( esc_html( (string) ( $remote['changelog'] ?? 'See ShieldPass Integration Settings for release notes.' ) ) );
         $local_icons    = array(
-            'svg'     => plugins_url( 'assets/shieldpass-icon.svg', ONEACCESS_CONNECT_FILE ),
-            '2x'      => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
-            '1x'      => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
-            'default' => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
+            'svg'     => plugins_url( 'assets/shieldpass-icon.svg', SHIELDPASS_CONNECT_FILE ),
+            '2x'      => plugins_url( 'assets/icon-256x256.png', SHIELDPASS_CONNECT_FILE ),
+            '1x'      => plugins_url( 'assets/icon-256x256.png', SHIELDPASS_CONNECT_FILE ),
+            'default' => plugins_url( 'assets/icon-256x256.png', SHIELDPASS_CONNECT_FILE ),
         );
         $icons          = ( ! empty( $remote['icons'] ) && is_array( $remote['icons'] ) ) ? $remote['icons'] : $local_icons;
 
         return (object) array(
             'name'          => 'ShieldPass Connect',
-            'slug'          => 'techvizo-rmb-connect',
+            'slug'          => 'shieldpass-connect',
             'version'       => (string) $remote['version'],
             'author'        => 'ShieldPass',
             'icons'         => $icons,
@@ -274,14 +274,14 @@ class OneAccess_Updater {
     }
 
     /**
-     * Ensure extracted upgrade folder is named techvizo-rmb-connect so WordPress replaces the plugin cleanly.
+     * Ensure extracted upgrade folder is named shieldpass-connect so WordPress replaces the plugin cleanly.
      */
     public function normalize_source_dir( $source, $remote_source, $upgrader, $hook_extra = array() ) {
-        if ( empty( $hook_extra['plugin'] ) || $hook_extra['plugin'] !== ONEACCESS_CONNECT_BASENAME ) {
+        if ( empty( $hook_extra['plugin'] ) || $hook_extra['plugin'] !== SHIELDPASS_CONNECT_BASENAME ) {
             return $source;
         }
 
-        $desired = trailingslashit( $remote_source ) . 'techvizo-rmb-connect/';
+        $desired = trailingslashit( $remote_source ) . 'shieldpass-connect/';
         if ( trailingslashit( $source ) === $desired ) {
             return $source;
         }
@@ -308,16 +308,16 @@ class OneAccess_Updater {
 
         if ( $action === 'update' ) {
             $plugins = isset( $options['plugins'] ) && is_array( $options['plugins'] ) ? $options['plugins'] : array();
-            if ( in_array( ONEACCESS_CONNECT_BASENAME, $plugins, true ) ) {
+            if ( in_array( SHIELDPASS_CONNECT_BASENAME, $plugins, true ) ) {
                 $matched = true;
-            } elseif ( ! empty( $options['plugin'] ) && $options['plugin'] === ONEACCESS_CONNECT_BASENAME ) {
+            } elseif ( ! empty( $options['plugin'] ) && $options['plugin'] === SHIELDPASS_CONNECT_BASENAME ) {
                 $matched = true;
             }
         } elseif ( $action === 'install' ) {
             // Manual Upload Plugin -> Replace current with uploaded
             if ( is_object( $upgrader ) && method_exists( $upgrader, 'plugin_info' ) ) {
                 $installed_file = (string) $upgrader->plugin_info();
-                if ( $installed_file === ONEACCESS_CONNECT_BASENAME ) {
+                if ( $installed_file === SHIELDPASS_CONNECT_BASENAME ) {
                     $matched = true;
                 }
             }
@@ -331,9 +331,9 @@ class OneAccess_Updater {
         self::clear_wp_update_response();
 
         // Reset recorded version so the very next request (running the NEW PHP files) triggers maybe_sync_version_change()
-        $settings                             = OneAccess_Storage::get_settings();
+        $settings                             = ShieldPass_Storage::get_settings();
         $settings['installed_plugin_version'] = '';
-        OneAccess_Storage::save_settings( $settings );
+        ShieldPass_Storage::save_settings( $settings );
     }
 
     /**
@@ -342,8 +342,8 @@ class OneAccess_Updater {
      * @return array{ok: bool, latency_ms: int, message: string}
      */
     public static function send_heartbeat() {
-        $settings = OneAccess_Storage::get_settings();
-        $secret   = OneAccess_Storage::get_site_secret();
+        $settings = ShieldPass_Storage::get_settings();
+        $secret   = ShieldPass_Storage::get_site_secret();
 
         if ( empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || empty( $secret ) ) {
             return array(
@@ -356,24 +356,24 @@ class OneAccess_Updater {
         global $wp_version;
         $path      = '/api/v1/plugin/heartbeat';
         $endpoint  = rtrim( $settings['platform_url'], '/' ) . $path;
-        $inventory = OneAccess_REST::collect_inventory( true );
+        $inventory = ShieldPass_REST::collect_inventory( true );
         $raw_body  = wp_json_encode(
             array(
                 'wp_version'        => $wp_version,
                 'wp_new_version'    => $inventory['wp_new_version'],
-                'plugin_version'    => ONEACCESS_CONNECT_VERSION,
+                'plugin_version'    => SHIELDPASS_CONNECT_VERSION,
                 'php_version'       => PHP_VERSION,
-                'is_https'          => OneAccess_Crypto::is_https_request(),
-                'wp_users'          => OneAccess_REST::collect_wp_users(),
-                'default_wp_user'   => OneAccess_REST::default_wp_user(),
+                'is_https'          => ShieldPass_Crypto::is_https_request(),
+                'wp_users'          => ShieldPass_REST::collect_wp_users(),
+                'default_wp_user'   => ShieldPass_REST::default_wp_user(),
                 'installed_plugins'      => $inventory['installed_plugins'],
                 'installed_themes'       => $inventory['installed_themes'],
-                'recent_logs'            => OneAccess_Storage::export_recent_logs( 50 ),
-                'wp_rotated_credentials' => OneAccess_Storage::export_encrypted_wp_credentials(),
+                'recent_logs'            => ShieldPass_Storage::export_recent_logs( 50 ),
+                'wp_rotated_credentials' => ShieldPass_Storage::export_encrypted_wp_credentials(),
             )
         );
 
-        $headers = OneAccess_Crypto::build_request_headers(
+        $headers = ShieldPass_Crypto::build_request_headers(
             $settings['site_key'],
             $secret,
             'POST',
@@ -395,8 +395,8 @@ class OneAccess_Updater {
 
         if ( is_wp_error( $response ) ) {
             $err = 'Heartbeat error: ' . $response->get_error_message();
-            OneAccess_Storage::set_last_error( $err );
-            OneAccess_Storage::log_event( 'site.heartbeat_failed', 'failure', $err );
+            ShieldPass_Storage::set_last_error( $err );
+            ShieldPass_Storage::log_event( 'site.heartbeat_failed', 'failure', $err );
             return array(
                 'ok'         => false,
                 'latency_ms' => $latency_ms,
@@ -422,14 +422,14 @@ class OneAccess_Updater {
             $settings['last_heartbeat_latency_ms'] = $latency_ms;
             $settings['last_error']                = '';
             $settings['last_error_at']             = '';
-            OneAccess_Storage::save_settings( $settings );
+            ShieldPass_Storage::save_settings( $settings );
 
             if ( is_array( $body ) && ! empty( $body['wp_security_policy'] ) && is_array( $body['wp_security_policy'] ) ) {
-                OneAccess_Storage::apply_security_policy( $body['wp_security_policy'] );
-                OneAccess_SSO::rotate_due_passwords( false );
+                ShieldPass_Storage::apply_security_policy( $body['wp_security_policy'] );
+                ShieldPass_SSO::rotate_due_passwords( false );
             }
 
-            OneAccess_Storage::log_event( 'site.heartbeat_ok', 'success', 'Verified signed connection heartbeat with ShieldPass (' . $latency_ms . 'ms).' );
+            ShieldPass_Storage::log_event( 'site.heartbeat_ok', 'success', 'Verified signed connection heartbeat with ShieldPass (' . $latency_ms . 'ms).' );
 
             return array(
                 'ok'         => true,
@@ -439,8 +439,8 @@ class OneAccess_Updater {
         }
 
         $err  = is_array( $body ) && ! empty( $body['message'] ) ? $body['message'] : 'HTTP ' . $code;
-        OneAccess_Storage::set_last_error( 'Heartbeat rejected: ' . $err );
-        OneAccess_Storage::log_event( 'site.heartbeat_failed', 'failure', 'Heartbeat rejected: ' . $err );
+        ShieldPass_Storage::set_last_error( 'Heartbeat rejected: ' . $err );
+        ShieldPass_Storage::log_event( 'site.heartbeat_failed', 'failure', 'Heartbeat rejected: ' . $err );
 
         return array(
             'ok'         => false,
@@ -467,8 +467,8 @@ class OneAccess_Updater {
      * @return array{ok: bool, message: string}
      */
     public static function request_remote_disconnect( $password ) {
-        $settings = OneAccess_Storage::get_settings();
-        $secret   = OneAccess_Storage::get_site_secret();
+        $settings = ShieldPass_Storage::get_settings();
+        $secret   = ShieldPass_Storage::get_site_secret();
 
         if ( empty( $settings['connected'] ) || empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || empty( $secret ) ) {
             return array(
@@ -517,7 +517,7 @@ class OneAccess_Updater {
                 'wp_user_email'        => $wp_user ? (string) $wp_user->user_email : '',
             )
         );
-        $headers  = OneAccess_Crypto::build_request_headers(
+        $headers  = ShieldPass_Crypto::build_request_headers(
             $settings['site_key'],
             $secret,
             'POST',
@@ -553,7 +553,7 @@ class OneAccess_Updater {
                 && abs( time() - (int) $body['ts'] ) <= 120
                 && hash_equals( hash_hmac( 'sha256', "recovery\n" . $settings['site_key'] . "\n" . $body['ts'], $challenge ), (string) $body['recovery_proof'] )
             ) {
-                OneAccess_REST::unlock_locally( 'authorized_recovery_disconnect' );
+                ShieldPass_REST::unlock_locally( 'authorized_recovery_disconnect' );
                 return array(
                     'ok'      => true,
                     'message' => 'Recovery disconnect authorized! Website disconnected and WordPress plugin unlocked.',
@@ -563,8 +563,8 @@ class OneAccess_Updater {
             if ( ! $wp_admin_ok ) {
                 $code = wp_remote_retrieve_response_code( $response );
                 $err  = is_array( $body ) && ! empty( $body['message'] ) ? $body['message'] : 'Disconnect rejected (HTTP ' . $code . ').';
-                OneAccess_Storage::set_last_error( $err );
-                OneAccess_Storage::log_event( 'site.disconnect_rejected', 'failure', $err );
+                ShieldPass_Storage::set_last_error( $err );
+                ShieldPass_Storage::log_event( 'site.disconnect_rejected', 'failure', $err );
 
                 return array(
                     'ok'      => false,
@@ -573,8 +573,8 @@ class OneAccess_Updater {
             }
         } elseif ( ! $wp_admin_ok ) {
             $err = 'Could not reach ShieldPass to authorize disconnect: ' . $response->get_error_message();
-            OneAccess_Storage::set_last_error( $err );
-            OneAccess_Storage::log_event( 'site.disconnect_failed', 'failure', $err );
+            ShieldPass_Storage::set_last_error( $err );
+            ShieldPass_Storage::log_event( 'site.disconnect_failed', 'failure', $err );
             return array(
                 'ok'      => false,
                 'message' => $err,
@@ -582,7 +582,7 @@ class OneAccess_Updater {
         }
 
         // Local fallback when WordPress Admin authenticated with their own WP password even if ShieldPass was unreachable or secret drifted
-        OneAccess_REST::unlock_locally( 'Disconnected by WordPress Administrator (' . ( $wp_user ? $wp_user->user_login : 'admin' ) . ').' );
+        ShieldPass_REST::unlock_locally( 'Disconnected by WordPress Administrator (' . ( $wp_user ? $wp_user->user_login : 'admin' ) . ').' );
         return array(
             'ok'      => true,
             'message' => 'Unlocked in WordPress via Administrator password verification.',
@@ -597,8 +597,8 @@ class OneAccess_Updater {
      * @return bool True if still verified connected, false if unlocked or not connected.
      */
     public static function verify_live_unlock_if_needed( $force = false ) {
-        $settings = OneAccess_Storage::get_settings();
-        $secret   = OneAccess_Storage::get_site_secret();
+        $settings = ShieldPass_Storage::get_settings();
+        $secret   = ShieldPass_Storage::get_site_secret();
 
         if ( empty( $settings['connected'] ) || empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || empty( $secret ) ) {
             return false;
@@ -613,10 +613,10 @@ class OneAccess_Updater {
         $raw_body = wp_json_encode(
             array(
                 'site_key'       => $settings['site_key'],
-                'plugin_version' => ONEACCESS_CONNECT_VERSION,
+                'plugin_version' => SHIELDPASS_CONNECT_VERSION,
             )
         );
-        $headers  = OneAccess_Crypto::build_request_headers(
+        $headers  = ShieldPass_Crypto::build_request_headers(
             $settings['site_key'],
             $secret,
             'POST',
@@ -647,7 +647,7 @@ class OneAccess_Updater {
 
         if ( $code === 200 ) {
             if ( is_array( $body ) && ! empty( $body['wp_security_policy'] ) && is_array( $body['wp_security_policy'] ) ) {
-                OneAccess_Storage::apply_security_policy( $body['wp_security_policy'] );
+                ShieldPass_Storage::apply_security_policy( $body['wp_security_policy'] );
             }
             set_transient( self::STATUS_TRANSIENT_KEY, 'connected', 10 );
         }
@@ -672,11 +672,11 @@ class OneAccess_Updater {
         $ts         = $data['ts'] ?? '';
         $unlock_sig = $data['unlock_sig'] ?? '';
 
-        if ( ! OneAccess_Crypto::verify_unlock_signature( $site_key, $secret, $ts, $unlock_sig ) ) {
+        if ( ! ShieldPass_Crypto::verify_unlock_signature( $site_key, $secret, $ts, $unlock_sig ) ) {
             return false;
         }
 
-        OneAccess_REST::unlock_locally( 'remote_platform_unlock' );
+        ShieldPass_REST::unlock_locally( 'remote_platform_unlock' );
         return true;
     }
 }

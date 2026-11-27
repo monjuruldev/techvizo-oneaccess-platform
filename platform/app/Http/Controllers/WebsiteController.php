@@ -205,7 +205,7 @@ class WebsiteController extends Controller
             'companies' => $companies,
             'branches' => $branches,
             'allBranches' => $allBranches,
-            'projectTiers' => config('oneaccess.project_tiers'),
+            'projectTiers' => config('shieldpass.project_tiers'),
             'environmentCounts' => $environmentCounts,
             'filters' => [
                 'search' => $search,
@@ -217,7 +217,7 @@ class WebsiteController extends Controller
                 'company_id' => $companyId,
                 'branch_id' => $branchId,
             ],
-            'platforms' => config('oneaccess.platforms'),
+            'platforms' => config('shieldpass.platforms'),
         ]);
     }
 
@@ -227,7 +227,7 @@ class WebsiteController extends Controller
         $actor = $request->user();
         abort_unless($actor->hasPermission('websites.manage'), 403);
 
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -248,7 +248,7 @@ class WebsiteController extends Controller
             'project_id' => ['nullable', 'exists:projects,id'],
             'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
-            'platform_type' => ['required', Rule::in(array_keys(config('oneaccess.platforms')))],
+            'platform_type' => ['required', Rule::in(array_keys(config('shieldpass.platforms')))],
             'environment' => ['required', Rule::in(['production', 'staging', 'development'])],
             'tier_priority' => ['sometimes', 'nullable', Rule::in(Website::TIERS)],
             'admin_path' => ['nullable', 'string', 'max:120'],
@@ -302,7 +302,7 @@ class WebsiteController extends Controller
         $siteKey = $this->signer->generateSiteKey();
         $siteSecret = $this->signer->generateSiteSecret();
         $pairingToken = $this->signer->generatePairingToken();
-        $pairingTtl = (int) config('oneaccess.security.pairing_ttl_minutes', 30);
+        $pairingTtl = (int) config('shieldpass.security.pairing_ttl_minutes', 30);
 
         $website = Website::query()->create([
             'project_id' => ($validated['project_id'] ?? null) ?: null,
@@ -490,9 +490,9 @@ class WebsiteController extends Controller
             'projects' => $projects,
             'companies' => $companies,
             'branches' => $branches,
-            'wpRoles' => config('oneaccess.wp_roles'),
-            'platforms' => config('oneaccess.platforms'),
-            'projectTiers' => config('oneaccess.project_tiers'),
+            'wpRoles' => config('shieldpass.wp_roles'),
+            'platforms' => config('shieldpass.platforms'),
+            'projectTiers' => config('shieldpass.project_tiers'),
         ]);
     }
 
@@ -507,7 +507,7 @@ class WebsiteController extends Controller
             403
         );
 
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -528,7 +528,7 @@ class WebsiteController extends Controller
             'project_id' => ['nullable', 'exists:projects,id'],
             'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
-            'platform_type' => ['required', Rule::in(array_keys(config('oneaccess.platforms')))],
+            'platform_type' => ['required', Rule::in(array_keys(config('shieldpass.platforms')))],
             'environment' => ['required', Rule::in(['production', 'staging', 'development'])],
             'tier_priority' => ['sometimes', 'nullable', Rule::in(Website::TIERS)],
             'admin_path' => ['nullable', 'string', 'max:120'],

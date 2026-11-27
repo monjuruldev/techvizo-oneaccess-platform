@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class ProcessPendingRevocations extends Command
 {
-    protected $signature = 'oneaccess:process-revocations';
+    protected $signature = 'shieldpass:process-revocations';
 
     protected $description = 'Retry pending WordPress remote session revocations for offboarded or revoked employees';
 

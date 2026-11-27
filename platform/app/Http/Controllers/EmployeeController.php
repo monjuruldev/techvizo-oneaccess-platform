@@ -543,7 +543,7 @@ class EmployeeController extends Controller
             'roleScopesBySlug' => $roleScopesBySlug,
             'companies' => $companies,
             'branches' => $branches,
-            'wpRoles' => config('oneaccess.wp_roles'),
+            'wpRoles' => config('shieldpass.wp_roles'),
             'canManageEmployee' => $canMutate,
             'userManagementPolicy' => $this->userManagementPolicyFor($actor),
         ]);

@@ -10,7 +10,7 @@ class SigningService
 {
     public function generateSiteKey(): string
     {
-        return 'oa_site_'.bin2hex(random_bytes(16));
+        return 'sp_site_'.bin2hex(random_bytes(16));
     }
 
     public function generateSiteSecret(): string
@@ -20,7 +20,7 @@ class SigningService
 
     public function generatePairingToken(): string
     {
-        return 'oa_pair_'.bin2hex(random_bytes(24));
+        return 'sp_pair_'.bin2hex(random_bytes(24));
     }
 
     /**
@@ -35,10 +35,10 @@ class SigningService
         $signature = $this->computeRequestSignature($siteSecret, $method, $path, $timestamp, $nonce, $rawBody);
 
         return [
-            'X-OneAccess-Site-Key' => $siteKey,
-            'X-OneAccess-Timestamp' => $timestamp,
-            'X-OneAccess-Nonce' => $nonce,
-            'X-OneAccess-Signature' => $signature,
+            'X-ShieldPass-Site-Key' => $siteKey,
+            'X-ShieldPass-Timestamp' => $timestamp,
+            'X-ShieldPass-Nonce' => $nonce,
+            'X-ShieldPass-Signature' => $signature,
         ];
     }
 
@@ -77,7 +77,7 @@ class SigningService
             return false;
         }
 
-        $skew = SystemSetting::getInt('clock_skew_seconds', (int) config('oneaccess.security.clock_skew_seconds', 30));
+        $skew = SystemSetting::getInt('clock_skew_seconds', (int) config('shieldpass.security.clock_skew_seconds', 30));
         if (abs(time() - (int) $timestamp) > max(10, $skew)) {
             return false;
         }
@@ -88,7 +88,7 @@ class SigningService
         }
 
         // Atomic replay check on nonce
-        $cacheKey = 'oneaccess.nonce.'.hash('sha256', $nonce);
+        $cacheKey = 'shieldpass.nonce.'.hash('sha256', $nonce);
         if (! Cache::add($cacheKey, 1, max(60, $skew * 3))) {
             return false;
         }
@@ -139,7 +139,7 @@ class SigningService
             return null;
         }
 
-        $skew = SystemSetting::getInt('clock_skew_seconds', (int) config('oneaccess.security.clock_skew_seconds', 30));
+        $skew = SystemSetting::getInt('clock_skew_seconds', (int) config('shieldpass.security.clock_skew_seconds', 30));
         $now = time();
 
         if (! isset($data['exp'], $data['iat'], $data['jti'])) {
@@ -183,7 +183,7 @@ class SigningService
      */
     public function encryptForSite(string $plaintext, string $siteSecret): string
     {
-        $key = hash('sha256', "oneaccess-wp-cred\n".$siteSecret, true);
+        $key = hash('sha256', "shieldpass-wp-cred\n".$siteSecret, true);
         $iv = random_bytes(12);
         $tag = '';
         $ciphertext = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
@@ -208,7 +208,7 @@ class SigningService
             return null;
         }
 
-        $key = hash('sha256', "oneaccess-wp-cred\n".$siteSecret, true);
+        $key = hash('sha256', "shieldpass-wp-cred\n".$siteSecret, true);
         $iv = substr($blob, 0, 12);
         $tag = substr($blob, 12, 16);
         $ciphertext = substr($blob, 28);

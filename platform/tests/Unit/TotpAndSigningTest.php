@@ -27,7 +27,7 @@ class TotpAndSigningTest extends TestCase
         $this->assertNull($replayed);
 
         // SVG QR code generates locally without external network calls
-        $uri = $totp->provisioningUri('Techvizo/RMB OneAccess', 'dev@techvizo.com', $secret);
+        $uri = $totp->provisioningUri('ShieldPass', 'dev@shieldpass.app', $secret);
         $svg = $totp->generateQrSvg($uri);
         $this->assertStringContainsString('<svg', $svg);
     }
@@ -39,12 +39,12 @@ class TotpAndSigningTest extends TestCase
 
         $payload = [
             'ver' => 1,
-            'site_key' => 'oa_site_test123',
+            'site_key' => 'sp_site_test123',
             'jti' => $signer->generateJti(),
             'iat' => time(),
             'exp' => time() + 60,
             'employee_id' => 7,
-            'employee_email' => 'dev@techvizo.com',
+            'employee_email' => 'dev@shieldpass.app',
             'wp_role' => 'administrator',
         ];
 
@@ -52,7 +52,7 @@ class TotpAndSigningTest extends TestCase
         $verified = $signer->verifyLoginToken($token, $secret);
 
         $this->assertNotNull($verified);
-        $this->assertSame('dev@techvizo.com', $verified['employee_email']);
+        $this->assertSame('dev@shieldpass.app', $verified['employee_email']);
 
         // Tampered payload rejected
         $tampered = $token.'x';
@@ -72,15 +72,15 @@ class TotpAndSigningTest extends TestCase
         $signer = new SigningService();
         $secret = $signer->generateSiteSecret();
         $body = json_encode(['jti' => 'abc', 'outcome' => 'consumed']);
-        $headers = $signer->buildRequestHeaders('oa_site_1', $secret, 'POST', '/api/v1/plugin/confirm-login', $body);
+        $headers = $signer->buildRequestHeaders('sp_site_1', $secret, 'POST', '/api/v1/plugin/confirm-login', $body);
 
         $first = $signer->verifyIncomingRequest(
             $secret,
             'POST',
             '/api/v1/plugin/confirm-login',
-            $headers['X-OneAccess-Timestamp'],
-            $headers['X-OneAccess-Nonce'],
-            $headers['X-OneAccess-Signature'],
+            $headers['X-ShieldPass-Timestamp'],
+            $headers['X-ShieldPass-Nonce'],
+            $headers['X-ShieldPass-Signature'],
             $body
         );
         $this->assertTrue($first);
@@ -90,9 +90,9 @@ class TotpAndSigningTest extends TestCase
             $secret,
             'POST',
             '/api/v1/plugin/confirm-login',
-            $headers['X-OneAccess-Timestamp'],
-            $headers['X-OneAccess-Nonce'],
-            $headers['X-OneAccess-Signature'],
+            $headers['X-ShieldPass-Timestamp'],
+            $headers['X-ShieldPass-Nonce'],
+            $headers['X-ShieldPass-Signature'],
             $body
         );
         $this->assertFalse($replay);

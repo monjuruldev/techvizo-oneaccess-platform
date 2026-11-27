@@ -77,7 +77,7 @@ class Branch extends Model
     }
 
     /**
-     * Build the portable oa_api_... WordPress auto-connect key bound specifically to this branch.
+     * Build the portable sp_api_... WordPress auto-connect key bound specifically to this branch.
      */
     public function encodedApiKey(): ?string
     {
@@ -93,7 +93,7 @@ class Branch extends Model
             'branch_code' => $this->code,
         ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
-        return 'oa_api_'.$signer->base64UrlEncode($payload);
+        return 'sp_api_'.$signer->base64UrlEncode($payload);
     }
 
     /**

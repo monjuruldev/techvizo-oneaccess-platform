@@ -204,12 +204,12 @@ class Website extends Model
 
     public function restEndpoint(string $path): string
     {
-        return rtrim($this->url, '/').'/wp-json/oneaccess/v1/'.ltrim($path, '/');
+        return rtrim($this->url, '/').'/wp-json/shieldpass/v1/'.ltrim($path, '/');
     }
 
     public function ssoCallbackUrl(): string
     {
-        return rtrim($this->url, '/').'/?oneaccess_sso=callback';
+        return rtrim($this->url, '/').'/?shieldpass_sso=callback';
     }
 
     public function hasConfiguredCpanelLogin(): bool
@@ -399,7 +399,7 @@ class Website extends Model
                         'wp_role' => mb_substr($primaryRole, 0, 64),
                         'role_label' => mb_substr((string) ($u['role_label'] ?? ucfirst(str_replace('_', ' ', $primaryRole))), 0, 80),
                         'roles' => $roles,
-                        'is_oneaccess_managed' => (bool) ($u['is_oneaccess_managed'] ?? false),
+                        'is_shieldpass_managed' => (bool) ($u['is_shieldpass_managed'] ?? false),
                     ];
                 })
                 ->values()

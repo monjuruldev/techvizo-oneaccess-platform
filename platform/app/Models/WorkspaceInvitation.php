@@ -77,6 +77,6 @@ class WorkspaceInvitation extends Model
             return $model->name;
         }
 
-        return config("oneaccess.roles.{$this->role}", ucfirst(str_replace('_', ' ', (string) $this->role)));
+        return config("shieldpass.roles.{$this->role}", ucfirst(str_replace('_', ' ', (string) $this->role)));
     }
 }

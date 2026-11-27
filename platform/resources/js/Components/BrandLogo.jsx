@@ -49,7 +49,7 @@ const ICON_SIZE_CLASSES = {
     xl: 'h-11 w-11',
 };
 
-const DEFAULT_BRAND_NAMES = new Set(['', 'shieldpass', 'oneaccess', 'techvizo/rmb oneaccess']);
+const DEFAULT_BRAND_NAMES = new Set(['', 'shieldpass']);
 
 export default function BrandLogo({
     name = 'ShieldPass',

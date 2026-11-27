@@ -181,7 +181,7 @@ class CompanyRegistrationController extends Controller
                 'name' => $registration->company_name,
                 'code' => $code,
                 'status' => Company::STATUS_ACTIVE,
-                'registration_key' => 'oa_creg_'.bin2hex(random_bytes(24)),
+                'registration_key' => 'sp_creg_'.bin2hex(random_bytes(24)),
                 'contact_email' => $registration->contact_email,
                 'website_url' => $registration->website_url,
                 'location' => $registration->location,
@@ -311,7 +311,7 @@ class CompanyRegistrationController extends Controller
     private function notifyApplicant(CompanyRegistration $registration, bool $approved, ?string $companyCode = null): void
     {
         try {
-            $platformName = SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'ShieldPass')) ?: 'ShieldPass';
+            $platformName = SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass')) ?: 'ShieldPass';
             $loginUrl = url('/?login=1');
             $subject = $approved
                 ? "[{$platformName}] Your company workspace '{$registration->company_name}' has been approved"

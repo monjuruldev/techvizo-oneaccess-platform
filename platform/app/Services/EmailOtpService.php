@@ -43,7 +43,7 @@ class EmailOtpService
             'two_factor_email_sent_at' => now(),
         ])->save();
 
-        $platformName = (string) SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'ShieldPass'));
+        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
         $heading = $purpose === 'setup'
             ? 'Verify Email Two-Factor Setup'
             : 'Sign-In Verification Code';
@@ -73,7 +73,7 @@ class EmailOtpService
      */
     public function sendTestEmail(string $recipientEmail, ?string $ipAddress = null): array
     {
-        $platformName = (string) SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'ShieldPass'));
+        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
 
         try {
             $this->applyServerMailConfig();

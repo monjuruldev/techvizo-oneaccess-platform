@@ -4,16 +4,16 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-class OneAccess_Storage {
+class ShieldPass_Storage {
 
     public static function tokens_table() {
         global $wpdb;
-        return $wpdb->prefix . 'oneaccess_used_tokens';
+        return $wpdb->prefix . 'shieldpass_used_tokens';
     }
 
     public static function logs_table() {
         global $wpdb;
-        return $wpdb->prefix . 'oneaccess_audit_logs';
+        return $wpdb->prefix . 'shieldpass_audit_logs';
     }
 
     public static function install_tables() {
@@ -111,8 +111,8 @@ class OneAccess_Storage {
 
         $insert_id = (int) $wpdb->insert_id;
 
-        if ( $insert_id > 0 && class_exists( 'OneAccess_Activity' ) ) {
-            OneAccess_Activity::mark_dirty( (string) $event );
+        if ( $insert_id > 0 && class_exists( 'ShieldPass_Activity' ) ) {
+            ShieldPass_Activity::mark_dirty( (string) $event );
         }
 
         return $insert_id;
@@ -360,7 +360,7 @@ class OneAccess_Storage {
             'last_password_rotation_at'             => 0,
         );
 
-        $saved = get_option( ONEACCESS_CONNECT_OPTION_KEY, array() );
+        $saved = get_option( SHIELDPASS_CONNECT_OPTION_KEY, array() );
         if ( ! is_array( $saved ) ) {
             $saved = array();
         }
@@ -369,7 +369,7 @@ class OneAccess_Storage {
     }
 
     public static function save_settings( array $settings ) {
-        update_option( ONEACCESS_CONNECT_OPTION_KEY, $settings, false );
+        update_option( SHIELDPASS_CONNECT_OPTION_KEY, $settings, false );
     }
 
     /**
@@ -456,11 +456,11 @@ class OneAccess_Storage {
         self::save_settings( $settings );
 
         if ( $rotation_enabled ) {
-            if ( ! wp_next_scheduled( 'oneaccess_connect_rotate_passwords' ) ) {
-                wp_schedule_event( time() + 60, 'oneaccess_15min', 'oneaccess_connect_rotate_passwords' );
+            if ( ! wp_next_scheduled( 'shieldpass_connect_rotate_passwords' ) ) {
+                wp_schedule_event( time() + 60, 'shieldpass_15min', 'shieldpass_connect_rotate_passwords' );
             }
         } else {
-            wp_clear_scheduled_hook( 'oneaccess_connect_rotate_passwords' );
+            wp_clear_scheduled_hook( 'shieldpass_connect_rotate_passwords' );
         }
 
         return self::get_security_policy();
@@ -499,8 +499,8 @@ class OneAccess_Storage {
 
         $enc = self::encrypt_local( $plaintext_password );
         if ( $enc !== '' ) {
-            update_user_meta( $uid, '_oneaccess_rotated_pass_enc', $enc );
-            update_user_meta( $uid, '_oneaccess_password_rotation_reason', sanitize_key( (string) $reason ) );
+            update_user_meta( $uid, '_shieldpass_rotated_pass_enc', $enc );
+            update_user_meta( $uid, '_shieldpass_password_rotation_reason', sanitize_key( (string) $reason ) );
         }
     }
 
@@ -518,7 +518,7 @@ class OneAccess_Storage {
         }
 
         $query_args = array(
-            'meta_key' => '_oneaccess_rotated_pass_enc',
+            'meta_key' => '_shieldpass_rotated_pass_enc',
             'number'   => 200,
         );
 
@@ -534,7 +534,7 @@ class OneAccess_Storage {
             if ( ! ( $u instanceof WP_User ) || ! $u->exists() ) {
                 continue;
             }
-            $stored_local = (string) get_user_meta( $u->ID, '_oneaccess_rotated_pass_enc', true );
+            $stored_local = (string) get_user_meta( $u->ID, '_shieldpass_rotated_pass_enc', true );
             if ( $stored_local === '' ) {
                 continue;
             }
@@ -544,7 +544,7 @@ class OneAccess_Storage {
                 continue;
             }
 
-            $transit_enc = OneAccess_Crypto::encrypt_for_platform( $plain, $site_secret );
+            $transit_enc = ShieldPass_Crypto::encrypt_for_platform( $plain, $site_secret );
             $plain       = null;
             unset( $plain );
 
@@ -559,8 +559,8 @@ class OneAccess_Storage {
                 'wp_user_email'   => (string) $u->user_email,
                 'wp_role'         => ! empty( $roles ) ? (string) $roles[0] : 'subscriber',
                 'password_enc'    => $transit_enc,
-                'rotation_reason' => (string) get_user_meta( $u->ID, '_oneaccess_password_rotation_reason', true ),
-                'rotated_at'      => (string) get_user_meta( $u->ID, '_oneaccess_password_rotated_at', true ),
+                'rotation_reason' => (string) get_user_meta( $u->ID, '_shieldpass_password_rotation_reason', true ),
+                'rotated_at'      => (string) get_user_meta( $u->ID, '_shieldpass_password_rotated_at', true ),
             );
         }
 

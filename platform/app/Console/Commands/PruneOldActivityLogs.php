@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 
 class PruneOldActivityLogs extends Command
 {
-    protected $signature = 'oneaccess:prune-logs {--force : Ignore the cooldown interval and prune immediately when auto-clear is enabled}';
+    protected $signature = 'shieldpass:prune-logs {--force : Ignore the cooldown interval and prune immediately when auto-clear is enabled}';
 
     protected $description = 'Automatically clear activity logs older than the configured retention interval when Auto Log Clear is enabled';
 

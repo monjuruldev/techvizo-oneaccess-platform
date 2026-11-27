@@ -480,7 +480,7 @@ class CompanyController extends Controller
                 'name' => trim($validated['name']),
                 'code' => $code,
                 'status' => $validated['status'],
-                'registration_key' => 'oa_creg_'.bin2hex(random_bytes(24)),
+                'registration_key' => 'sp_creg_'.bin2hex(random_bytes(24)),
                 'contact_email' => $validated['contact_email'] ?? null,
                 'website_url' => $validated['website_url'] ?? null,
                 'location' => $validated['location'] ?? null,
@@ -630,7 +630,7 @@ class CompanyController extends Controller
         abort_unless($actor->hasPermission('companies.manage') && $actor->hasGlobalCompanyScope(), 403);
 
         $company->forceFill([
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(24)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(24)),
         ])->save();
 
         $this->audit->log('security', 'company.api_key_rotated', "Rotated WordPress Auto-Connect API key for company {$company->name}.", [

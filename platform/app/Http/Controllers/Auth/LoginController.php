@@ -22,7 +22,7 @@ class LoginController extends Controller
     public function show(): Response
     {
         return Inertia::render('Auth/Login', [
-            'platformName' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
+            'platformName' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name')),
         ]);
     }
 
@@ -36,7 +36,7 @@ class LoginController extends Controller
 
         $email = Str::lower(trim($credentials['email']));
         $throttleKey = 'login:'.sha1($email.'|'.$request->ip());
-        $maxAttempts = max(3, SystemSetting::getInt('rate_limit_login_per_min', (int) config('oneaccess.security.rate_limit_login_per_min', 10)));
+        $maxAttempts = max(3, SystemSetting::getInt('rate_limit_login_per_min', (int) config('shieldpass.security.rate_limit_login_per_min', 10)));
 
         if (RateLimiter::tooManyAttempts($throttleKey, $maxAttempts)) {
             $seconds = RateLimiter::availableIn($throttleKey);
@@ -93,12 +93,12 @@ class LoginController extends Controller
         $authedUser = Auth::user();
 
         if ($authedUser->hasTwoFactorEnabled()) {
-            $request->session()->put('oneaccess_2fa_verified', false);
+            $request->session()->put('shieldpass_2fa_verified', false);
 
             return redirect()->route('two-factor.challenge');
         }
 
-        $request->session()->put('oneaccess_2fa_verified', true);
+        $request->session()->put('shieldpass_2fa_verified', true);
         $authedUser->forceFill([
             'last_login_at' => now(),
             'last_login_ip' => $request->ip(),

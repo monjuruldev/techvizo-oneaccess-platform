@@ -43,7 +43,7 @@ class ProfileController extends Controller
 
         $pendingSetup = null;
         if ($allowApp && ! $user->hasAppTwoFactorEnabled() && $user->two_factor_secret) {
-            $issuer = (string) SystemSetting::getValue('platform_name', config('oneaccess.platform_name'));
+            $issuer = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name'));
             $uri = $this->totp->provisioningUri($issuer, $user->email, $user->two_factor_secret);
             $pendingSetup = [
                 'secret' => $user->two_factor_secret,
@@ -73,7 +73,7 @@ class ProfileController extends Controller
         if ($user->two_factor_email_sent_at && $user->two_factor_email_sent_at->isAfter(now()->subSeconds(EmailOtpService::RESEND_COOLDOWN_SECONDS))) {
             $emailCooldown = max(1, EmailOtpService::RESEND_COOLDOWN_SECONDS - (now()->getTimestamp() - $user->two_factor_email_sent_at->getTimestamp()));
         }
-        $pendingEmailSetup = (bool) $request->session()->get('oneaccess_pending_email_2fa', false)
+        $pendingEmailSetup = (bool) $request->session()->get('shieldpass_pending_email_2fa', false)
             && $allowEmail
             && ! $user->hasEmailTwoFactorEnabled();
 
@@ -307,7 +307,7 @@ class ProfileController extends Controller
             return back()->with('error', $result['message']);
         }
 
-        $request->session()->put('oneaccess_pending_email_2fa', true);
+        $request->session()->put('shieldpass_pending_email_2fa', true);
 
         return back()->with('success', $result['message']);
     }
@@ -316,7 +316,7 @@ class ProfileController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $request->session()->forget('oneaccess_pending_email_2fa');
+        $request->session()->forget('shieldpass_pending_email_2fa');
 
         if (! $user->hasEmailTwoFactorEnabled()) {
             $user->forceFill([
@@ -351,8 +351,8 @@ class ProfileController extends Controller
             'two_factor_email_enabled' => true,
         ])->save();
 
-        $request->session()->forget('oneaccess_pending_email_2fa');
-        $request->session()->put('oneaccess_2fa_verified', true);
+        $request->session()->forget('shieldpass_pending_email_2fa');
+        $request->session()->put('shieldpass_2fa_verified', true);
 
         $this->audit->log('security', 'profile.2fa_email_enabled', "Enabled Email Two-Factor Authentication for {$user->email}.", [
             'actor_id' => $user->id,
@@ -394,7 +394,7 @@ class ProfileController extends Controller
             'two_factor_email_sent_at' => null,
         ])->save();
 
-        $request->session()->forget('oneaccess_pending_email_2fa');
+        $request->session()->forget('shieldpass_pending_email_2fa');
 
         $this->audit->log('security', 'profile.2fa_email_disabled', "Disabled Email Two-Factor Authentication for {$user->email}.", [
             'actor_id' => $user->id,
@@ -435,9 +435,9 @@ class ProfileController extends Controller
             'two_factor_recovery_codes' => $recovery['hashed'],
         ])->save();
 
-        $request->session()->put('oneaccess_2fa_verified', true);
+        $request->session()->put('shieldpass_2fa_verified', true);
 
-        $request->session()->put('oneaccess_2fa_verified', true);
+        $request->session()->put('shieldpass_2fa_verified', true);
 
         $this->audit->log('security', 'profile.2fa_enabled', "Enabled two-factor authentication for {$user->email}.", [
             'actor_id' => $user->id,

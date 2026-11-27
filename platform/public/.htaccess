@@ -5,11 +5,17 @@
 
     RewriteEngine On
 
-    # Preserve Authorization & OneAccess HMAC headers on Apache/cPanel CGI/FastCGI
+    # Preserve Authorization & ShieldPass HMAC headers on Apache/cPanel CGI/FastCGI
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
-    RewriteCond %{HTTP:X-OneAccess-Signature} .
-    RewriteRule .* - [E=HTTP_X_ONEACCESS_SIGNATURE:%{HTTP:X-OneAccess-Signature}]
+    RewriteCond %{HTTP:X-ShieldPass-Signature} .
+    RewriteRule .* - [E=HTTP_X_SHIELDPASS_SIGNATURE:%{HTTP:X-ShieldPass-Signature}]
+    RewriteCond %{HTTP:X-ShieldPass-Site-Key} .
+    RewriteRule .* - [E=HTTP_X_SHIELDPASS_SITE_KEY:%{HTTP:X-ShieldPass-Site-Key}]
+    RewriteCond %{HTTP:X-ShieldPass-Timestamp} .
+    RewriteRule .* - [E=HTTP_X_SHIELDPASS_TIMESTAMP:%{HTTP:X-ShieldPass-Timestamp}]
+    RewriteCond %{HTTP:X-ShieldPass-Nonce} .
+    RewriteRule .* - [E=HTTP_X_SHIELDPASS_NONCE:%{HTTP:X-ShieldPass-Nonce}]
 
     # Handle X-XSRF-Token, X-CSRF-Token & X-HTTP-Method-Override Headers
     RewriteCond %{HTTP:x-xsrf-token} .

@@ -179,7 +179,7 @@ class User extends Authenticatable
             return null;
         }
 
-        $selected = request()->session()->get('oneaccess_active_workspace_id');
+        $selected = request()->session()->get('shieldpass_active_workspace_id');
         if (! is_numeric($selected)) {
             return null;
         }
@@ -194,7 +194,7 @@ class User extends Authenticatable
         }
 
         if (! $membership || ($membership->company && ! $membership->company->isActive())) {
-            request()->session()->forget('oneaccess_active_workspace_id');
+            request()->session()->forget('shieldpass_active_workspace_id');
 
             return null;
         }
@@ -581,7 +581,7 @@ class User extends Authenticatable
     public function resolvedPermissions(): array
     {
         if ($this->isSuperAdmin()) {
-            return array_keys(config('oneaccess.permissions_catalog', []));
+            return array_keys(config('shieldpass.permissions_catalog', []));
         }
 
         $roleModel = $this->roleModel();
@@ -820,7 +820,7 @@ class User extends Authenticatable
             return $model->name;
         }
 
-        return config("oneaccess.roles.{$role}", ucfirst(str_replace('_', ' ', $role)));
+        return config("shieldpass.roles.{$role}", ucfirst(str_replace('_', ' ', $role)));
     }
 
     public function deactivatedByUser(): BelongsTo

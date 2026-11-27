@@ -55,7 +55,7 @@ class SystemSettingsController extends Controller
 
         return Inertia::render('SystemSettings/Index', [
             'settings' => [
-                'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
+                'platform_name' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name')),
                 'organisation_name' => SystemSetting::getValue('organisation_name', 'ShieldPass'),
                 'two_factor_server_enabled' => SystemSetting::getBool('two_factor_server_enabled', true),
                 'allow_2fa_app' => SystemSetting::getBool('allow_2fa_app', true),
@@ -99,7 +99,7 @@ class SystemSettingsController extends Controller
                 'https_request' => $request->isSecure(),
                 'last_cron_heartbeat' => SystemSetting::getValue('last_cron_heartbeat'),
                 'total_audit_rows' => ActivityLog::query()->count(),
-                'installed_locked' => is_file(config('oneaccess.installer_lock_path')),
+                'installed_locked' => is_file(config('shieldpass.installer_lock_path')),
             ],
         ]);
     }
@@ -336,7 +336,7 @@ class SystemSettingsController extends Controller
 
         $authorizer = $this->superAdminAuth->authorize($actor, $request, 'github.webhook_secret_rotated');
 
-        $secret = 'oa_ghwh_'.bin2hex(random_bytes(24));
+        $secret = 'sp_ghwh_'.bin2hex(random_bytes(24));
         SystemSetting::setValue('github_webhook_secret', $secret, 'github', true, $actor->id);
 
         $this->audit->log('security', 'github.webhook_secret_rotated', 'Rotated GitHub webhook secret.', [

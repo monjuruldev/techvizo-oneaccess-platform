@@ -847,7 +847,7 @@ class CsvImportService
             'country' => ($row['country'] ?? '') !== '' ? mb_substr($row['country'], 0, 120) : null,
             'region' => ($row['region'] ?? '') !== '' ? mb_substr($row['region'], 0, 120) : null,
             'location' => ($row['location'] ?? '') !== '' ? mb_substr($row['location'], 0, 150) : null,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(24)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(24)),
             'max_branches' => $this->parseNullableInt($row['max_branches'] ?? ''),
             'max_websites' => $this->parseNullableInt($row['max_websites'] ?? ''),
             'max_users' => $this->parseNullableInt($row['max_users'] ?? ''),
@@ -1000,7 +1000,7 @@ class CsvImportService
             'region' => ($row['region'] ?? '') !== '' ? mb_substr($row['region'], 0, 120) : null,
             'location' => ($row['location'] ?? '') !== '' ? mb_substr($row['location'], 0, 150) : null,
             'contact_email' => $email !== '' ? $email : null,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(24)),
             'notes' => ($row['notes'] ?? '') !== '' ? mb_substr($row['notes'], 0, 2000) : null,
             'created_by' => $actor->id,
         ]);
@@ -1221,13 +1221,13 @@ class CsvImportService
             throw new \InvalidArgumentException("Invalid website URL '{$rawUrl}'.");
         }
 
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
         if ($requireHttps && ! str_starts_with(strtolower($rawUrl), 'https://')) {
             throw new \InvalidArgumentException("HTTPS-only policy requires https:// URL ({$rawUrl}).");
         }
 
         $platformType = strtolower(trim((string) ($row['platform_type'] ?? Website::PLATFORM_WORDPRESS))) ?: Website::PLATFORM_WORDPRESS;
-        if (! array_key_exists($platformType, config('oneaccess.platforms', []))) {
+        if (! array_key_exists($platformType, config('shieldpass.platforms', []))) {
             throw new \InvalidArgumentException("Invalid platform_type '{$platformType}' (use wordpress or woocommerce).");
         }
 
@@ -1356,7 +1356,7 @@ class CsvImportService
         }
 
         $pairingToken = $this->signer->generatePairingToken();
-        $pairingTtl = (int) config('oneaccess.security.pairing_ttl_minutes', 30);
+        $pairingTtl = (int) config('shieldpass.security.pairing_ttl_minutes', 30);
 
         Website::query()->create([
             'project_id' => $project?->id,
@@ -1400,7 +1400,7 @@ class CsvImportService
         if ($employeeEmail === '' || $websiteUrl === '') {
             throw new \InvalidArgumentException('Missing required columns: employee_email and website_url.');
         }
-        if (! array_key_exists($wpRole, config('oneaccess.wp_roles', []))) {
+        if (! array_key_exists($wpRole, config('shieldpass.wp_roles', []))) {
             throw new \InvalidArgumentException("Invalid wp_role '{$wpRole}'.");
         }
 
@@ -1511,7 +1511,7 @@ class CsvImportService
         }
 
         $level = max(1, min(95, (int) ($row['hierarchy_level'] ?? 30)));
-        $validPerms = array_keys(config('oneaccess.permissions_catalog', []));
+        $validPerms = array_keys(config('shieldpass.permissions_catalog', []));
         $rawPerms = preg_split('/[|,;\s]+/', (string) ($row['permissions'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $perms = array_values(array_unique(array_diff(
             array_intersect($rawPerms, $validPerms),

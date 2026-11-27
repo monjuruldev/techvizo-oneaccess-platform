@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\File;
 
 class CreateSuperAdmin extends Command
 {
-    protected $signature = 'oneaccess:create-admin {--name= : Full name} {--email= : Email address} {--password= : Password (min 10 chars)} {--lock : Lock web installer after creation}';
+    protected $signature = 'shieldpass:create-admin {--name= : Full name} {--email= : Email address} {--password= : Password (min 10 chars)} {--lock : Lock web installer after creation}';
 
     protected $description = 'Create or promote a Super Administrator account for ShieldPass';
 
@@ -37,7 +37,7 @@ class CreateSuperAdmin extends Command
         );
 
         if ($this->option('lock')) {
-            $lockPath = config('oneaccess.installer_lock_path', storage_path('app/installed.lock'));
+            $lockPath = config('shieldpass.installer_lock_path', storage_path('app/installed.lock'));
             File::ensureDirectoryExists(dirname($lockPath));
             File::put($lockPath, json_encode([
                 'installed_at' => now()->toIso8601String(),

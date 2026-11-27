@@ -133,7 +133,7 @@ class OneClickLoginController extends Controller
             }
 
             $endpoint = $whmBase.'/json-api/create_user_session';
-            $timeout = max(5, (int) config('oneaccess.security.http_timeout_seconds', 15));
+            $timeout = max(5, (int) config('shieldpass.security.http_timeout_seconds', 15));
 
             try {
                 $response = Http::timeout($timeout)

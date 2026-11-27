@@ -55,8 +55,8 @@ class RoleController extends Controller
 
         return Inertia::render('Roles/Index', [
             'roles' => $roles,
-            'permissionsCatalog' => config('oneaccess.permissions_catalog', []),
-            'roleScopes' => config('oneaccess.role_scopes', []),
+            'permissionsCatalog' => config('shieldpass.permissions_catalog', []),
+            'roleScopes' => config('shieldpass.role_scopes', []),
         ]);
     }
 
@@ -66,7 +66,7 @@ class RoleController extends Controller
         $actor = $request->user();
         abort_unless($actor->isSuperAdmin(), 403);
 
-        $validPermissions = array_keys(config('oneaccess.permissions_catalog', []));
+        $validPermissions = array_keys(config('shieldpass.permissions_catalog', []));
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -117,7 +117,7 @@ class RoleController extends Controller
         $actor = $request->user();
         abort_unless($actor->isSuperAdmin(), 403);
 
-        $validPermissions = array_keys(config('oneaccess.permissions_catalog', []));
+        $validPermissions = array_keys(config('shieldpass.permissions_catalog', []));
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],

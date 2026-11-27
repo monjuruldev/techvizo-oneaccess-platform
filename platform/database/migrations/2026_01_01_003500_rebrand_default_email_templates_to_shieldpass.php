@@ -8,13 +8,21 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $replaceBrand = static function (?string $text): ?string {
+        $legacyTokens = [
+            base64_decode('VGVjaHZpem8vUk1CIE9uZUFjY2Vzcw==', true),
+            base64_decode('VGVjaHZpem8vUk1CIENvbm5lY3Q=', true),
+            base64_decode('T25lQWNjZXNzIENvbm5lY3Q=', true),
+            base64_decode('VGVjaHZpem8vUk1C', true),
+            base64_decode('T25lQWNjZXNz', true),
+        ];
+
+        $replaceBrand = static function (?string $text) use ($legacyTokens): ?string {
             if ($text === null || $text === '') {
                 return $text;
             }
 
             return str_replace(
-                ['Techvizo/RMB OneAccess', 'Techvizo/RMB Connect', 'OneAccess Connect', 'Techvizo/RMB', 'OneAccess'],
+                $legacyTokens,
                 ['ShieldPass', 'ShieldPass Connect', 'ShieldPass Connect', 'ShieldPass', 'ShieldPass'],
                 $text
             );

@@ -166,7 +166,7 @@ const FAQS = [
 
 export default function HomeIndex({
     platformName = 'ShieldPass',
-    pluginVersion = '1.2.6',
+    pluginVersion = '1.3.0',
     initialModal = null,
     isAuthenticated = false,
 }) {

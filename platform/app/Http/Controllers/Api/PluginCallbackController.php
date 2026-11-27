@@ -119,7 +119,7 @@ class PluginCallbackController extends Controller
             'default_wp_role' => $website->default_wp_role,
             'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
             'platform_url' => rtrim((string) config('app.url'), '/'),
-            'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
+            'platform_name' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name')),
             'confirm_endpoint' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
         ]);
     }
@@ -146,7 +146,7 @@ class PluginCallbackController extends Controller
             'is_https' => ['nullable', 'boolean'],
         ]);
 
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
         $normalizedUrl = rtrim(trim($validated['site_url']), '/');
         if ($requireHttps && ! str_starts_with(strtolower($normalizedUrl), 'https://')) {
             return response()->json(['message' => 'HTTPS-only security policy requires an https:// WordPress URL.'], 403);
@@ -159,7 +159,7 @@ class PluginCallbackController extends Controller
         $authMethod = 'none';
 
         $incomingKey = trim((string) ($validated['api_key'] ?? $validated['registration_key'] ?? ''));
-        if (str_starts_with($incomingKey, 'oa_api_')) {
+        if (str_starts_with($incomingKey, 'sp_api_')) {
             $decodedJson = $this->signer->base64UrlDecode(substr($incomingKey, 7));
             $decoded = is_string($decodedJson) ? json_decode($decodedJson, true) : null;
             if (is_array($decoded) && ! empty($decoded['key'])) {
@@ -318,7 +318,7 @@ class PluginCallbackController extends Controller
             'default_wp_role' => $website->default_wp_role,
             'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
             'platform_url' => rtrim((string) config('app.url'), '/'),
-            'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
+            'platform_name' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name')),
             'confirm_endpoint' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
         ]);
     }
@@ -364,7 +364,7 @@ class PluginCallbackController extends Controller
             $website->forceFill(['last_connected_at' => now()])->save();
 
             if (is_array($request->input('wp_rotated_credentials'))) {
-                $matchedSecret = (string) ($request->attributes->get('oneaccess_matched_secret') ?: $website->site_secret);
+                $matchedSecret = (string) ($request->attributes->get('shieldpass_matched_secret') ?: $website->site_secret);
                 $this->connector->ingestEncryptedWpCredentials($website, $request->input('wp_rotated_credentials'), $matchedSecret);
             }
 
@@ -476,7 +476,7 @@ class PluginCallbackController extends Controller
                 ],
             ], 'warning', 'success', $request);
 
-            $signingSecret = (string) ($request->attributes->get('oneaccess_matched_secret') ?: $resolved->site_secret);
+            $signingSecret = (string) ($request->attributes->get('shieldpass_matched_secret') ?: $resolved->site_secret);
 
             return $this->signedUnlockResponseFor($resolved->site_key, $signingSecret, 200);
         }
@@ -487,7 +487,7 @@ class PluginCallbackController extends Controller
         }
 
         // Recovery fallback when site_secret drifted during an older rotation: verify password + disconnect challenge
-        $siteKey = trim((string) ($request->header('X-OneAccess-Site-Key') ?: ($validated['site_key'] ?? '')));
+        $siteKey = trim((string) ($request->header('X-ShieldPass-Site-Key') ?: ($validated['site_key'] ?? '')));
         if ($siteKey !== '' && strlen($challenge) >= 16) {
             $website = Website::query()->where('site_key', $siteKey)->first();
             $auth = $website
@@ -641,7 +641,7 @@ class PluginCallbackController extends Controller
             'wp_rotated_credentials.*.rotated_at' => ['nullable', 'string', 'max:40'],
         ]);
 
-        $matchedSecret = (string) ($request->attributes->get('oneaccess_matched_secret') ?: $website->site_secret);
+        $matchedSecret = (string) ($request->attributes->get('shieldpass_matched_secret') ?: $website->site_secret);
         $stored = $this->connector->ingestEncryptedWpCredentials($website, $validated['wp_rotated_credentials'], $matchedSecret);
         $website->forceFill(['last_connected_at' => now()])->save();
 
@@ -695,8 +695,8 @@ class PluginCallbackController extends Controller
         $appBase = rtrim((string) config('app.url'), '/');
 
         return response()->json([
-            'slug' => 'techvizo-rmb-connect',
-            'plugin' => 'techvizo-rmb-connect/techvizo-rmb-connect.php',
+            'slug' => 'shieldpass-connect',
+            'plugin' => 'shieldpass-connect/shieldpass-connect.php',
             'name' => 'ShieldPass Connect',
             'version' => $release->version,
             'current_version' => $currentVersion,
@@ -764,10 +764,10 @@ class PluginCallbackController extends Controller
 
     private function resolveWebsiteOrUnlock(Request $request, string $path): Website|JsonResponse
     {
-        $siteKey = (string) $request->header('X-OneAccess-Site-Key', '');
-        $timestamp = (string) $request->header('X-OneAccess-Timestamp', '');
-        $nonce = (string) $request->header('X-OneAccess-Nonce', '');
-        $signature = (string) $request->header('X-OneAccess-Signature', '');
+        $siteKey = (string) $request->header('X-ShieldPass-Site-Key', '');
+        $timestamp = (string) $request->header('X-ShieldPass-Timestamp', '');
+        $nonce = (string) $request->header('X-ShieldPass-Nonce', '');
+        $signature = (string) $request->header('X-ShieldPass-Signature', '');
 
         if ($siteKey === '' || $signature === '') {
             return response()->json(['message' => 'Invalid request signature.'], 401);
@@ -846,7 +846,7 @@ class PluginCallbackController extends Controller
             return response()->json(['message' => 'Invalid request signature.'], 401);
         }
 
-        $request->attributes->set('oneaccess_matched_secret', $matchedSecret);
+        $request->attributes->set('shieldpass_matched_secret', $matchedSecret);
 
         if (! $website->is_active || $website->connection_status === Website::STATUS_DISCONNECTED) {
             return $this->signedUnlockResponseFor($website->site_key, $matchedSecret);

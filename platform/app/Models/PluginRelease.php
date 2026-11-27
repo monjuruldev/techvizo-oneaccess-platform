@@ -59,27 +59,34 @@ class PluginRelease extends Model
     public static function bundledChangelogFor(string $version): string
     {
         $catalog = [
+            '1.3.0' => implode("\n", [
+                'Production release v1.3.0 of ShieldPass Connect (full ShieldPass rebrand):',
+                '- Rebranded plugin folder, main file (shieldpass-connect/shieldpass-connect.php), classes, REST namespace (/wp-json/shieldpass/v1/), HMAC headers (X-ShieldPass-*), and API keys (sp_api_*)',
+                '- Full ShieldPass visual brand identity across WordPress Plugins, Settings → ShieldPass Connect, Direct wp-login.php Shield, and native WP Auto-Update details',
+                '- Enforced WordPress User Creation, Editing & Customization Lock across WP Admin & REST API with ShieldPass-authorized provisioning bypass',
+                '- Extended Password Rotation & Ephemeral Session timers (1 hr up to 6 months & custom intervals)',
+                '- Encrypted WordPress password vault sync & single-use HMAC-SHA256 one-click SSO authentication',
+            ]),
             '1.2.6' => implode("\n", [
-                'Production release v1.2.6 of ShieldPass Connect (in-place compatible with all connected sites):',
+                'Production release v1.2.6 of ShieldPass Connect:',
                 '- Full ShieldPass visual brand identity: interlocking S-Shield icon across WordPress Plugins, Settings → ShieldPass Connect, and native WP Auto-Update details',
                 '- Branded Direct wp-login.php Shield page featuring the crisp ShieldPass vector mark, custom title, custom message, and portal return button',
                 '- Enforced WordPress User Creation, Editing & Customization Lock across WP Admin & REST API with ShieldPass-authorized provisioning bypass',
                 '- Extended Password Rotation & Ephemeral Session timers (1 hr up to 6 months & custom intervals)',
-                '- Seamless backward compatibility with all existing API keys, HMAC signatures, and auto-update endpoints',
             ]),
             '1.2.5' => implode("\n", [
                 "Bundled platform release v1.2.5 of ShieldPass Connect:",
                 "- Enforced WordPress User Creation, Editing & Customization Lock (blocks creating, editing, promoting, deleting WP users in WP Admin & REST API when enabled globally or per company)",
                 "- Expanded Password Rotation and Ephemeral Session timers up to 6 months & custom intervals (up to 365 days)",
                 "- Customizable Blocked Page Title, Message & ShieldPass Portal Link on Direct wp-login.php Login Shield",
-                "- Remote WordPress Role Account Provisioning (/wp-json/oneaccess/v1/provision-user) with automatic bypass of local WP user lock for ShieldPass-authorized operations",
+                "- Remote WordPress Role Account Provisioning (/wp-json/shieldpass/v1/provision-user) with automatic bypass of local WP user lock for ShieldPass-authorized operations",
                 "- Encrypted WordPress password vault sync & single-use HMAC-SHA256 one-click SSO authentication",
             ]),
             '1.2.4' => implode("\n", [
                 "Bundled platform release v1.2.4 of ShieldPass Connect:",
                 "- Added customizable Blocked Page Title support for the Direct wp-login.php Login Shield (synced from Global System Settings and Company Overrides)",
                 "- Direct wp-login.php Login Shield with custom title, custom message, and clickable ShieldPass portal link",
-                "- Remote WordPress Role Account Provisioning (/wp-json/oneaccess/v1/provision-user) + automatic on-login managed user creation when a requested role does not yet exist on the site",
+                "- Remote WordPress Role Account Provisioning (/wp-json/shieldpass/v1/provision-user) + automatic on-login managed user creation when a requested role does not yet exist on the site",
                 "- Scheduled WordPress password rotation & ephemeral single-use login session destroyer",
                 "- Encrypted WordPress password vault sync & on-demand password rotation for authorized administrators",
                 "- Single-use HMAC-SHA256 one-click SSO authentication with instant remote session revocation",
@@ -87,7 +94,7 @@ class PluginRelease extends Model
             '1.2.3' => implode("\n", [
                 "Bundled platform release v1.2.3 of ShieldPass Connect:",
                 "- Direct wp-login.php Login Shield with customizable message and clickable ShieldPass portal link (Global & Company override)",
-                "- Remote WordPress Role Account Provisioning (/wp-json/oneaccess/v1/provision-user) + automatic on-login managed user creation when a requested role does not yet exist on the site",
+                "- Remote WordPress Role Account Provisioning (/wp-json/shieldpass/v1/provision-user) + automatic on-login managed user creation when a requested role does not yet exist on the site",
                 "- Scheduled WordPress password rotation & ephemeral single-use login session destroyer",
                 "- Encrypted WordPress password vault sync & on-demand password rotation for authorized administrators",
                 "- Single-use HMAC-SHA256 one-click SSO authentication with instant remote session revocation",
@@ -114,9 +121,9 @@ class PluginRelease extends Model
             return null;
         }
 
-        $defaultStoragePath = storage_path('app/plugins/techvizo-rmb-connect.zip');
-        $configuredStoragePath = (string) config('oneaccess.plugin_zip_path', $defaultStoragePath);
-        $bundledResourcePath = (string) config('oneaccess.bundled_plugin_zip_path', resource_path('plugins/techvizo-rmb-connect.zip'));
+        $defaultStoragePath = storage_path('app/plugins/shieldpass-connect.zip');
+        $configuredStoragePath = (string) config('shieldpass.plugin_zip_path', $defaultStoragePath);
+        $bundledResourcePath = (string) config('shieldpass.bundled_plugin_zip_path', resource_path('plugins/shieldpass-connect.zip'));
 
         // If an admin or test explicitly overrides plugin_zip_path to a non-default location, respect only that path.
         $candidates = $configuredStoragePath !== '' && $configuredStoragePath !== $defaultStoragePath
@@ -152,7 +159,7 @@ class PluginRelease extends Model
             return null;
         }
         $version = null;
-        $mainFile = $zip->getFromName('techvizo-rmb-connect/techvizo-rmb-connect.php');
+        $mainFile = $zip->getFromName('shieldpass-connect/shieldpass-connect.php');
         if (is_string($mainFile) && preg_match('/^\s*\*\s*Version:\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)/m', $mainFile, $m)) {
             $version = $m[1];
         }
@@ -163,7 +170,7 @@ class PluginRelease extends Model
 
     /**
      * Automatically register and activate the bundled WordPress plugin archive shipped inside Laravel
-     * (resources/plugins/techvizo-rmb-connect.zip or storage/app/plugins/techvizo-rmb-connect.zip)
+     * (resources/plugins/shieldpass-connect.zip or storage/app/plugins/shieldpass-connect.zip)
      * whenever it contains a newer version OR an updated bundled build of the current version — zero manual upload required.
      */
     public static function syncBundledReleaseIfNewer(?int $actorId = null): ?self
@@ -177,8 +184,8 @@ class PluginRelease extends Model
         $bundledVersion = $bundled['version'];
         $bundledHash = $bundled['sha256'];
 
-        // Keep storage/app/plugins/techvizo-rmb-connect.zip mirrored with the bundled resources ZIP
-        $storageMirror = (string) config('oneaccess.plugin_zip_path');
+        // Keep storage/app/plugins/shieldpass-connect.zip mirrored with the bundled resources ZIP
+        $storageMirror = (string) config('shieldpass.plugin_zip_path');
         if ($storageMirror !== '' && realpath($sourceZip) !== realpath($storageMirror)) {
             if (! is_file($storageMirror) || hash_file('sha256', $storageMirror) !== $bundledHash) {
                 File::ensureDirectoryExists(dirname($storageMirror));
@@ -186,7 +193,7 @@ class PluginRelease extends Model
             }
         }
 
-        $relativePath = "plugins/releases/techvizo-rmb-connect-{$bundledVersion}.zip";
+        $relativePath = "plugins/releases/shieldpass-connect-{$bundledVersion}.zip";
         $targetPath = storage_path('app/'.$relativePath);
 
         $existingSame = static::query()->where('version', $bundledVersion)->first();

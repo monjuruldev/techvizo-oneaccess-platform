@@ -1,7 +1,7 @@
 .DS_Store
 Thumbs.db
 *.log
-dist/oneaccess-laravel-cpanel-installable.zip
-dist/oneaccess-cpanel-update-patch.zip
+dist/shieldpass-laravel-cpanel-installable.zip
+dist/shieldpass-cpanel-update-patch.zip
 dist/.stage-*
-dist/techvizo-rmb-connect/
+dist/shieldpass-connect/

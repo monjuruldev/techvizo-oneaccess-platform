@@ -4,17 +4,17 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-class OneAccess_REST {
+class ShieldPass_REST {
 
     public function register() {
         add_action( 'rest_api_init', array( $this, 'register_routes' ) );
         add_action( 'init', array( $this, 'handle_query_api_fallback' ), 0 );
-        add_action( 'wp_ajax_oneaccess_api', array( $this, 'handle_admin_ajax_api_fallback' ) );
-        add_action( 'wp_ajax_nopriv_oneaccess_api', array( $this, 'handle_admin_ajax_api_fallback' ) );
+        add_action( 'wp_ajax_shieldpass_api', array( $this, 'handle_admin_ajax_api_fallback' ) );
+        add_action( 'wp_ajax_nopriv_shieldpass_api', array( $this, 'handle_admin_ajax_api_fallback' ) );
     }
 
     /**
-     * Admin-AJAX fallback (`/wp-admin/admin-ajax.php?action=oneaccess_api&endpoint=disconnect`)
+     * Admin-AJAX fallback (`/wp-admin/admin-ajax.php?action=shieldpass_api&endpoint=disconnect`)
      * for WAFs or cache layers that block `/wp-json/` and home query parameters.
      */
     public function handle_admin_ajax_api_fallback() {
@@ -28,17 +28,17 @@ class OneAccess_REST {
     }
 
     /**
-     * Query-string API fallback (`POST /?oneaccess_api=disconnect` etc.) for sites using Plain Permalinks
+     * Query-string API fallback (`POST /?shieldpass_api=disconnect` etc.) for sites using Plain Permalinks
      * or security plugins/WAF rules that block unauthenticated POST requests to `/wp-json/`.
      */
     public function handle_query_api_fallback() {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        if ( ! isset( $_GET['oneaccess_api'] ) ) {
+        if ( ! isset( $_GET['shieldpass_api'] ) ) {
             return;
         }
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        $endpoint = sanitize_key( wp_unslash( $_GET['oneaccess_api'] ) );
+        $endpoint = sanitize_key( wp_unslash( $_GET['shieldpass_api'] ) );
         $this->dispatch_fallback_endpoint( $endpoint );
     }
 
@@ -72,14 +72,14 @@ class OneAccess_REST {
 
         $method    = strtoupper( $_SERVER['REQUEST_METHOD'] ?? 'GET' );
         $raw_body  = file_get_contents( 'php://input' );
-        $site_key  = isset( $_SERVER['HTTP_X_ONEACCESS_SITE_KEY'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_ONEACCESS_SITE_KEY'] ) ) : '';
-        $timestamp = isset( $_SERVER['HTTP_X_ONEACCESS_TIMESTAMP'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_ONEACCESS_TIMESTAMP'] ) ) : '';
-        $nonce     = isset( $_SERVER['HTTP_X_ONEACCESS_NONCE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_ONEACCESS_NONCE'] ) ) : '';
-        $signature = isset( $_SERVER['HTTP_X_ONEACCESS_SIGNATURE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_ONEACCESS_SIGNATURE'] ) ) : '';
+        $site_key  = isset( $_SERVER['HTTP_X_SHIELDPASS_SITE_KEY'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SHIELDPASS_SITE_KEY'] ) ) : '';
+        $timestamp = isset( $_SERVER['HTTP_X_SHIELDPASS_TIMESTAMP'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SHIELDPASS_TIMESTAMP'] ) ) : '';
+        $nonce     = isset( $_SERVER['HTTP_X_SHIELDPASS_NONCE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SHIELDPASS_NONCE'] ) ) : '';
+        $signature = isset( $_SERVER['HTTP_X_SHIELDPASS_SIGNATURE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SHIELDPASS_SIGNATURE'] ) ) : '';
 
-        $verified = OneAccess_Crypto::verify_raw_rest_request(
+        $verified = ShieldPass_Crypto::verify_raw_rest_request(
             $method,
-            '/wp-json/oneaccess/v1/' . $endpoint,
+            '/wp-json/shieldpass/v1/' . $endpoint,
             $site_key,
             $timestamp,
             $nonce,
@@ -94,7 +94,7 @@ class OneAccess_REST {
             wp_send_json( array( 'code' => $verified->get_error_code(), 'message' => $verified->get_error_message() ), $status );
         }
 
-        $req = new WP_REST_Request( $method, '/oneaccess/v1/' . $endpoint );
+        $req = new WP_REST_Request( $method, '/shieldpass/v1/' . $endpoint );
         $req->set_body( is_string( $raw_body ) ? $raw_body : '' );
         $req->set_header( 'Content-Type', 'application/json' );
 
@@ -107,7 +107,7 @@ class OneAccess_REST {
     }
 
     public function register_routes() {
-        $namespace = 'oneaccess/v1';
+        $namespace = 'shieldpass/v1';
 
         register_rest_route(
             $namespace,
@@ -116,7 +116,7 @@ class OneAccess_REST {
                 'methods'             => WP_REST_Server::CREATABLE,
                 'callback'            => array( $this, 'handle_verify' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
-                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/verify' );
+                    return ShieldPass_Crypto::verify_rest_request( $req, '/wp-json/shieldpass/v1/verify' );
                 },
             )
         );
@@ -128,7 +128,7 @@ class OneAccess_REST {
                 'methods'             => WP_REST_Server::CREATABLE,
                 'callback'            => array( $this, 'handle_health' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
-                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/health' );
+                    return ShieldPass_Crypto::verify_rest_request( $req, '/wp-json/shieldpass/v1/health' );
                 },
             )
         );
@@ -140,7 +140,7 @@ class OneAccess_REST {
                 'methods'             => WP_REST_Server::CREATABLE,
                 'callback'            => array( $this, 'handle_revoke' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
-                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/revoke', true );
+                    return ShieldPass_Crypto::verify_rest_request( $req, '/wp-json/shieldpass/v1/revoke', true );
                 },
             )
         );
@@ -152,7 +152,7 @@ class OneAccess_REST {
                 'methods'             => WP_REST_Server::CREATABLE,
                 'callback'            => array( $this, 'handle_restore' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
-                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/restore' );
+                    return ShieldPass_Crypto::verify_rest_request( $req, '/wp-json/shieldpass/v1/restore' );
                 },
             )
         );
@@ -164,7 +164,7 @@ class OneAccess_REST {
                 'methods'             => WP_REST_Server::CREATABLE,
                 'callback'            => array( $this, 'handle_rotate_secret' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
-                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/rotate-secret', true );
+                    return ShieldPass_Crypto::verify_rest_request( $req, '/wp-json/shieldpass/v1/rotate-secret', true );
                 },
             )
         );
@@ -176,7 +176,7 @@ class OneAccess_REST {
                 'methods'             => WP_REST_Server::CREATABLE,
                 'callback'            => array( $this, 'handle_rotate_wp_password' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
-                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/rotate-wp-password' );
+                    return ShieldPass_Crypto::verify_rest_request( $req, '/wp-json/shieldpass/v1/rotate-wp-password' );
                 },
             )
         );
@@ -188,7 +188,7 @@ class OneAccess_REST {
                 'methods'             => WP_REST_Server::CREATABLE,
                 'callback'            => array( $this, 'handle_provision_user' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
-                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/provision-user' );
+                    return ShieldPass_Crypto::verify_rest_request( $req, '/wp-json/shieldpass/v1/provision-user' );
                 },
             )
         );
@@ -200,7 +200,7 @@ class OneAccess_REST {
                 'methods'             => WP_REST_Server::CREATABLE,
                 'callback'            => array( $this, 'handle_disconnect' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
-                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/disconnect', true );
+                    return ShieldPass_Crypto::verify_rest_request( $req, '/wp-json/shieldpass/v1/disconnect', true );
                 },
             )
         );
@@ -208,7 +208,7 @@ class OneAccess_REST {
 
     public function handle_verify( WP_REST_Request $request ) {
         $params   = $request->get_json_params();
-        $settings = OneAccess_Storage::get_settings();
+        $settings = ShieldPass_Storage::get_settings();
 
         if ( ! empty( $params['platform_url'] ) ) {
             $settings['platform_url'] = esc_url_raw( (string) $params['platform_url'] );
@@ -223,14 +223,14 @@ class OneAccess_REST {
         $settings['connected']         = true;
         $settings['connected_at']      = gmdate( 'c' );
         $settings['last_heartbeat_at'] = gmdate( 'c' );
-        OneAccess_Storage::save_settings( $settings );
+        ShieldPass_Storage::save_settings( $settings );
 
         if ( is_array( $params ) && ! empty( $params['wp_security_policy'] ) && is_array( $params['wp_security_policy'] ) ) {
-            OneAccess_Storage::apply_security_policy( $params['wp_security_policy'] );
-            OneAccess_SSO::rotate_due_passwords( false );
+            ShieldPass_Storage::apply_security_policy( $params['wp_security_policy'] );
+            ShieldPass_SSO::rotate_due_passwords( false );
         }
 
-        OneAccess_Storage::log_event( 'site.verified', 'success', 'Verified secure connection with ShieldPass central platform.' );
+        ShieldPass_Storage::log_event( 'site.verified', 'success', 'Verified secure connection with ShieldPass central platform.' );
 
         return new WP_REST_Response( self::telemetry_payload( 'verified', true ), 200 );
     }
@@ -239,13 +239,13 @@ class OneAccess_REST {
         $params        = $request->get_json_params();
         $force_refresh = is_array( $params ) && ! empty( $params['force_refresh'] );
 
-        $settings                      = OneAccess_Storage::get_settings();
+        $settings                      = ShieldPass_Storage::get_settings();
         $settings['last_heartbeat_at'] = gmdate( 'c' );
-        OneAccess_Storage::save_settings( $settings );
+        ShieldPass_Storage::save_settings( $settings );
 
         if ( is_array( $params ) && ! empty( $params['wp_security_policy'] ) && is_array( $params['wp_security_policy'] ) ) {
-            OneAccess_Storage::apply_security_policy( $params['wp_security_policy'] );
-            OneAccess_SSO::rotate_due_passwords( false );
+            ShieldPass_Storage::apply_security_policy( $params['wp_security_policy'] );
+            ShieldPass_SSO::rotate_due_passwords( false );
         }
 
         return new WP_REST_Response( self::telemetry_payload( 'healthy', $force_refresh ), 200 );
@@ -264,7 +264,7 @@ class OneAccess_REST {
         if ( $employee_id > 0 ) {
             $users = get_users(
                 array(
-                    'meta_key'   => '_oneaccess_employee_id',
+                    'meta_key'   => '_shieldpass_employee_id',
                     'meta_value' => (string) $employee_id,
                 )
             );
@@ -272,7 +272,7 @@ class OneAccess_REST {
 
         if ( empty( $users ) && $employee_email !== '' ) {
             $by_email = get_user_by( 'email', $employee_email );
-            if ( $by_email && get_user_meta( $by_email->ID, '_oneaccess_managed', true ) === '1' ) {
+            if ( $by_email && get_user_meta( $by_email->ID, '_shieldpass_managed', true ) === '1' ) {
                 $users = array( $by_email );
             }
         }
@@ -286,12 +286,12 @@ class OneAccess_REST {
             $sessions_destroyed += is_array( $all ) ? count( $all ) : 0;
             $manager->destroy_all();
 
-            update_user_meta( $wp_user->ID, '_oneaccess_revoked', '1' );
+            update_user_meta( $wp_user->ID, '_shieldpass_revoked', '1' );
             $wp_user->set_role( '' );
             $revoked_user_ids[] = $wp_user->ID;
         }
 
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'session.revoked',
             'success',
             'Remote revocation executed (' . $reason . '). Destroyed ' . $sessions_destroyed . ' session(s).',
@@ -320,20 +320,20 @@ class OneAccess_REST {
         $users = $employee_id > 0
             ? get_users(
                 array(
-                    'meta_key'   => '_oneaccess_employee_id',
+                    'meta_key'   => '_shieldpass_employee_id',
                     'meta_value' => (string) $employee_id,
                 )
             )
             : array();
 
         foreach ( $users as $wp_user ) {
-            delete_user_meta( $wp_user->ID, '_oneaccess_revoked' );
+            delete_user_meta( $wp_user->ID, '_shieldpass_revoked' );
             if ( get_role( $wp_role ) ) {
                 $wp_user->set_role( $wp_role );
             }
         }
 
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'user.restored',
             'success',
             'Restored managed WordPress account access.',
@@ -358,15 +358,15 @@ class OneAccess_REST {
             return new WP_REST_Response( array( 'message' => 'Invalid replacement site secret.' ), 422 );
         }
 
-        $settings                      = OneAccess_Storage::get_settings();
+        $settings                      = ShieldPass_Storage::get_settings();
         $settings['connected']         = true;
         $settings['last_heartbeat_at'] = gmdate( 'c' );
         $settings['last_error']        = '';
         $settings['last_error_at']     = '';
-        OneAccess_Storage::set_site_secret( $settings, $new_secret );
-        OneAccess_Storage::save_settings( $settings );
+        ShieldPass_Storage::set_site_secret( $settings, $new_secret );
+        ShieldPass_Storage::save_settings( $settings );
 
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'site.secret_rotated',
             'success',
             'Rotated site encryption secret seamlessly with ShieldPass without disconnecting.'
@@ -376,7 +376,7 @@ class OneAccess_REST {
             array(
                 'status'         => 'rotated',
                 'connected'      => true,
-                'plugin_version' => ONEACCESS_CONNECT_VERSION,
+                'plugin_version' => SHIELDPASS_CONNECT_VERSION,
             ),
             200
         );
@@ -400,15 +400,15 @@ class OneAccess_REST {
             return new WP_REST_Response( array( 'message' => 'WordPress user not found.' ), 404 );
         }
 
-        $ok = OneAccess_SSO::rotate_user_password_hash( $wp_user->ID, 'manual_rotation' );
+        $ok = ShieldPass_SSO::rotate_user_password_hash( $wp_user->ID, 'manual_rotation' );
         if ( ! $ok ) {
             return new WP_REST_Response( array( 'message' => 'Failed to rotate WordPress user password.' ), 500 );
         }
 
-        $exported = OneAccess_Storage::export_encrypted_wp_credentials( array( $wp_user->ID ) );
-        OneAccess_SSO::clear_dirty_credentials( array( $wp_user->ID ) );
+        $exported = ShieldPass_Storage::export_encrypted_wp_credentials( array( $wp_user->ID ) );
+        ShieldPass_SSO::clear_dirty_credentials( array( $wp_user->ID ) );
 
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'wp.password_rotated_manual',
             'success',
             'Manually rotated WordPress password for @' . $wp_user->user_login . ( $actor_mail !== '' ? ' by ' . $actor_mail : '' ) . '.',
@@ -435,13 +435,13 @@ class OneAccess_REST {
     public function handle_provision_user( WP_REST_Request $request ) {
         $params   = $request->get_json_params();
         $wp_role  = is_array( $params ) && isset( $params['wp_role'] ) ? sanitize_key( (string) $params['wp_role'] ) : '';
-        $settings = OneAccess_Storage::get_settings();
+        $settings = ShieldPass_Storage::get_settings();
 
         if ( $wp_role === '' ) {
             return new WP_REST_Response( array( 'message' => 'WordPress role is required.' ), 422 );
         }
 
-        $result = OneAccess_SSO::provision_managed_user( is_array( $params ) ? $params : array(), $wp_role, $settings );
+        $result = ShieldPass_SSO::provision_managed_user( is_array( $params ) ? $params : array(), $wp_role, $settings );
         if ( is_wp_error( $result ) ) {
             return new WP_REST_Response(
                 array(
@@ -476,7 +476,7 @@ class OneAccess_REST {
      * Unlock the plugin locally when authorized by the ShieldPass central server.
      */
     public static function unlock_locally( $reason = 'Disconnected by ShieldPass Administrator. Plugin deactivation/deletion is now unlocked.' ) {
-        $settings                          = OneAccess_Storage::get_settings();
+        $settings                          = ShieldPass_Storage::get_settings();
         $settings['connected']             = false;
         $settings['site_key']              = '';
         $settings['default_wp_user_id']    = 0;
@@ -484,14 +484,14 @@ class OneAccess_REST {
         $settings['default_wp_role']       = '';
         $settings['last_error']            = '';
         $settings['last_error_at']         = '';
-        OneAccess_Storage::set_site_secret( $settings, '' );
-        OneAccess_Storage::save_settings( $settings );
-        wp_clear_scheduled_hook( 'oneaccess_connect_rotate_passwords' );
-        delete_transient( OneAccess_Updater::CACHE_KEY );
-        delete_transient( OneAccess_Updater::STATUS_TRANSIENT_KEY );
-        OneAccess_Updater::clear_wp_update_response();
+        ShieldPass_Storage::set_site_secret( $settings, '' );
+        ShieldPass_Storage::save_settings( $settings );
+        wp_clear_scheduled_hook( 'shieldpass_connect_rotate_passwords' );
+        delete_transient( ShieldPass_Updater::CACHE_KEY );
+        delete_transient( ShieldPass_Updater::STATUS_TRANSIENT_KEY );
+        ShieldPass_Updater::clear_wp_update_response();
 
-        OneAccess_Storage::log_event( 'site.disconnected', 'success', $reason );
+        ShieldPass_Storage::log_event( 'site.disconnected', 'success', $reason );
     }
 
     /**
@@ -622,7 +622,7 @@ class OneAccess_REST {
             if ( ! ( $u instanceof WP_User ) ) {
                 continue;
             }
-            if ( get_user_meta( $u->ID, '_oneaccess_revoked', true ) === '1' ) {
+            if ( get_user_meta( $u->ID, '_shieldpass_revoked', true ) === '1' ) {
                 continue;
             }
             $roles   = is_array( $u->roles ) ? array_values( $u->roles ) : array();
@@ -637,7 +637,7 @@ class OneAccess_REST {
                 'wp_role'              => $primary,
                 'role_label'           => wp_strip_all_tags( (string) $label ),
                 'roles'                => $roles,
-                'is_oneaccess_managed' => get_user_meta( $u->ID, '_oneaccess_managed', true ) === '1',
+                'is_shieldpass_managed' => get_user_meta( $u->ID, '_shieldpass_managed', true ) === '1',
             );
         }
 
@@ -654,7 +654,7 @@ class OneAccess_REST {
         $user = ( $preferred instanceof WP_User && $preferred->exists() && $preferred->ID > 0 ) ? $preferred : null;
 
         if ( ! $user ) {
-            $settings   = OneAccess_Storage::get_settings();
+            $settings   = ShieldPass_Storage::get_settings();
             $stored_id  = isset( $settings['default_wp_user_id'] ) ? absint( $settings['default_wp_user_id'] ) : 0;
             if ( $stored_id > 0 ) {
                 $candidate = get_user_by( 'id', $stored_id );
@@ -707,7 +707,7 @@ class OneAccess_REST {
         $managed_count = count(
             get_users(
                 array(
-                    'meta_key' => '_oneaccess_employee_id',
+                    'meta_key' => '_shieldpass_employee_id',
                     'fields'   => 'ID',
                 )
             )
@@ -720,17 +720,17 @@ class OneAccess_REST {
             'wp_version'        => $wp_version,
             'wp_new_version'    => $inventory['wp_new_version'],
             'php_version'       => PHP_VERSION,
-            'plugin_version'    => ONEACCESS_CONNECT_VERSION,
+            'plugin_version'    => SHIELDPASS_CONNECT_VERSION,
             'woocommerce'       => class_exists( 'WooCommerce' ),
-            'is_https'          => OneAccess_Crypto::is_https_request(),
+            'is_https'          => ShieldPass_Crypto::is_https_request(),
             'managed_users'     => $managed_count,
             'wp_users'          => self::collect_wp_users(),
             'default_wp_user'   => self::default_wp_user(),
             'installed_plugins'      => $inventory['installed_plugins'],
             'installed_themes'       => $inventory['installed_themes'],
-            'recent_logs'            => OneAccess_Storage::export_recent_logs( 50 ),
-            'wp_security_policy'     => OneAccess_Storage::get_security_policy(),
-            'wp_rotated_credentials' => OneAccess_Storage::export_encrypted_wp_credentials(),
+            'recent_logs'            => ShieldPass_Storage::export_recent_logs( 50 ),
+            'wp_security_policy'     => ShieldPass_Storage::get_security_policy(),
+            'wp_rotated_credentials' => ShieldPass_Storage::export_encrypted_wp_credentials(),
             'server_time'            => time(),
         );
     }

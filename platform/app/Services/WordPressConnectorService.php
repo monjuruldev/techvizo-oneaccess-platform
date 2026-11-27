@@ -42,7 +42,7 @@ class WordPressConnectorService
             throw new RuntimeException('This website is not currently connected or active.');
         }
 
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
         if ($requireHttps && ! str_starts_with(strtolower($website->url), 'https://')) {
             $this->audit->log('security', 'sso.login.https_required', "Blocked login to non-HTTPS website {$website->name}.", [
                 'actor_id' => $user->id,
@@ -69,7 +69,7 @@ class WordPressConnectorService
         $wpUserLogin = $target['wp_user_login'];
         $autoCreateWpUser = (bool) ($target['auto_create_wp_user'] ?? false);
 
-        $ttl = max(15, min(300, SystemSetting::getInt('token_ttl_seconds', (int) config('oneaccess.security.token_ttl_seconds', 60))));
+        $ttl = max(15, min(300, SystemSetting::getInt('token_ttl_seconds', (int) config('shieldpass.security.token_ttl_seconds', 60))));
         $now = time();
         $expiresAt = $now + $ttl;
         $jti = $this->signer->generateJti();
@@ -140,10 +140,10 @@ class WordPressConnectorService
      */
     public function verifyConnection(Website $website, ?User $actor = null): array
     {
-        $path = '/wp-json/oneaccess/v1/verify';
+        $path = '/wp-json/shieldpass/v1/verify';
         $payload = [
             'platform_url' => rtrim((string) config('app.url'), '/'),
-            'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
+            'platform_name' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name')),
             'site_key' => $website->site_key,
             'callback_confirm_url' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
             'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
@@ -216,7 +216,7 @@ class WordPressConnectorService
      */
     public function checkHealth(Website $website, ?User $actor = null, bool $forceRefreshUpdates = false): array
     {
-        $path = '/wp-json/oneaccess/v1/health';
+        $path = '/wp-json/shieldpass/v1/health';
         $result = $this->sendSignedPost($website, $path, [
             'site_key' => $website->site_key,
             'checked_at' => now()->toIso8601String(),
@@ -294,7 +294,7 @@ class WordPressConnectorService
 
         if ($wasConnected) {
             try {
-                $remoteResult = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/rotate-secret', [
+                $remoteResult = $this->sendSignedPost($website, '/wp-json/shieldpass/v1/rotate-secret', [
                     'site_key' => $website->site_key,
                     'new_secret' => $newSecret,
                 ], allowHttpFallback: true);
@@ -355,7 +355,7 @@ class WordPressConnectorService
         }
 
         $pairingToken = $this->signer->generatePairingToken();
-        $pairingTtl = (int) config('oneaccess.security.pairing_ttl_minutes', 30);
+        $pairingTtl = (int) config('shieldpass.security.pairing_ttl_minutes', 30);
 
         $oldSecret = null;
         try {
@@ -396,7 +396,7 @@ class WordPressConnectorService
     public function disconnect(Website $website, ?User $actor = null): array
     {
         try {
-            $remoteResult = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/disconnect', [
+            $remoteResult = $this->sendSignedPost($website, '/wp-json/shieldpass/v1/disconnect', [
                 'site_key' => $website->site_key,
                 'reason' => 'disconnected_by_admin',
             ], allowHttpFallback: true);
@@ -461,7 +461,7 @@ class WordPressConnectorService
             'max_attempts' => 10,
         ]);
 
-        $result = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/revoke', [
+        $result = $this->sendSignedPost($website, '/wp-json/shieldpass/v1/revoke', [
             'site_key' => $website->site_key,
             'employee_id' => $employee->id,
             'employee_email' => $employee->email,
@@ -526,7 +526,7 @@ class WordPressConnectorService
             return ['ok' => false, 'message' => 'Website not connected.'];
         }
 
-        $result = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/restore', [
+        $result = $this->sendSignedPost($website, '/wp-json/shieldpass/v1/restore', [
             'site_key' => $website->site_key,
             'employee_id' => $employee->id,
             'employee_email' => $employee->email,
@@ -561,7 +561,7 @@ class WordPressConnectorService
         }
 
         try {
-            $result = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/provision-user', [
+            $result = $this->sendSignedPost($website, '/wp-json/shieldpass/v1/provision-user', [
                 'site_key' => $website->site_key,
                 'employee_id' => $employee->id,
                 'employee_email' => $employee->email,
@@ -709,7 +709,7 @@ class WordPressConnectorService
      */
     private function sendSignedPost(Website $website, string $path, array $payload, bool $allowHttpFallback = false): array
     {
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
         if ($requireHttps && ! $allowHttpFallback && ! str_starts_with(strtolower($website->url), 'https://')) {
             return [
                 'ok' => false,
@@ -739,16 +739,16 @@ class WordPressConnectorService
             ];
         }
 
-        $timeout = max(5, min(60, SystemSetting::getInt('http_timeout_seconds', (int) config('oneaccess.security.http_timeout_seconds', 15))));
+        $timeout = max(5, min(60, SystemSetting::getInt('http_timeout_seconds', (int) config('shieldpass.security.http_timeout_seconds', 15))));
         $rawBody = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         $baseUrl = rtrim($website->url, '/');
 
         $candidateUrls = [$baseUrl.$path];
-        if (preg_match('#^/wp-json(/oneaccess/v1/([a-z0-9_-]+))$#i', $path, $matches)) {
+        if (preg_match('#^/wp-json(/shieldpass/v1/([a-z0-9_-]+))$#i', $path, $matches)) {
             $slug = $matches[2];
             $candidateUrls[] = "{$baseUrl}/?rest_route={$matches[1]}";
-            $candidateUrls[] = "{$baseUrl}/?oneaccess_api={$slug}";
-            $candidateUrls[] = "{$baseUrl}/wp-admin/admin-ajax.php?action=oneaccess_api&endpoint={$slug}";
+            $candidateUrls[] = "{$baseUrl}/?shieldpass_api={$slug}";
+            $candidateUrls[] = "{$baseUrl}/wp-admin/admin-ajax.php?action=shieldpass_api&endpoint={$slug}";
         }
 
         $lastError = 'No response from WordPress plugin.';
@@ -964,7 +964,7 @@ class WordPressConnectorService
             ];
         }
 
-        $result = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/rotate-wp-password', [
+        $result = $this->sendSignedPost($website, '/wp-json/shieldpass/v1/rotate-wp-password', [
             'wp_user_id' => $wpUserId,
             'actor_id' => $actor->id,
             'actor_email' => $actor->email,
@@ -972,7 +972,7 @@ class WordPressConnectorService
 
         if (! $result['ok']) {
             $err = (string) ($result['error'] ?? '');
-            $looksOutdated = str_contains(strtolower($err), 'unknown oneaccess api endpoint')
+            $looksOutdated = str_contains(strtolower($err), 'unknown shieldpass api endpoint')
                 || str_contains(strtolower($err), 'rest_no_route')
                 || str_contains(strtolower($err), 'http 404');
 

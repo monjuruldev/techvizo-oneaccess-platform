@@ -1,22 +1,22 @@
 <?php
 
 return [
-    'platform_name' => in_array(trim((string) env('APP_NAME', '')), ['', 'Laravel', 'OneAccess', 'Techvizo/RMB OneAccess'], true)
+    'platform_name' => in_array(trim((string) env('APP_NAME', '')), ['', 'Laravel'], true)
         ? 'ShieldPass'
         : env('APP_NAME', 'ShieldPass'),
-    'plugin_version' => '1.2.6',
-    'plugin_zip_path' => storage_path('app/plugins/techvizo-rmb-connect.zip'),
-    'bundled_plugin_zip_path' => resource_path('plugins/techvizo-rmb-connect.zip'),
+    'plugin_version' => '1.3.0',
+    'plugin_zip_path' => storage_path('app/plugins/shieldpass-connect.zip'),
+    'bundled_plugin_zip_path' => resource_path('plugins/shieldpass-connect.zip'),
     'installer_lock_path' => storage_path('app/installed.lock'),
 
     'security' => [
-        'require_https' => (bool) env('ONEACCESS_REQUIRE_HTTPS', true),
-        'token_ttl_seconds' => (int) env('ONEACCESS_TOKEN_TTL', 60),
-        'clock_skew_seconds' => (int) env('ONEACCESS_CLOCK_SKEW', 30),
-        'pairing_ttl_minutes' => (int) env('ONEACCESS_PAIRING_TTL', 30),
-        'http_timeout_seconds' => (int) env('ONEACCESS_HTTP_TIMEOUT', 15),
-        'rate_limit_login_per_min' => (int) env('ONEACCESS_RATE_LIMIT_LOGIN', 10),
-        'rate_limit_api_per_min' => (int) env('ONEACCESS_RATE_LIMIT_API', 60),
+        'require_https' => (bool) env('SHIELDPASS_REQUIRE_HTTPS', true),
+        'token_ttl_seconds' => (int) env('SHIELDPASS_TOKEN_TTL', 60),
+        'clock_skew_seconds' => (int) env('SHIELDPASS_CLOCK_SKEW', 30),
+        'pairing_ttl_minutes' => (int) env('SHIELDPASS_PAIRING_TTL', 30),
+        'http_timeout_seconds' => (int) env('SHIELDPASS_HTTP_TIMEOUT', 15),
+        'rate_limit_login_per_min' => (int) env('SHIELDPASS_RATE_LIMIT_LOGIN', 10),
+        'rate_limit_api_per_min' => (int) env('SHIELDPASS_RATE_LIMIT_API', 60),
     ],
 
     'roles' => [

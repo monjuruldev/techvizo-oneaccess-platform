@@ -36,16 +36,16 @@ class WpPluginController extends Controller
         }
 
         $activeRelease = PluginRelease::syncBundledReleaseIfNewer();
-        $fallbackPath = (string) config('oneaccess.bundled_plugin_zip_path', resource_path('plugins/techvizo-rmb-connect.zip'));
+        $fallbackPath = (string) config('shieldpass.bundled_plugin_zip_path', resource_path('plugins/shieldpass-connect.zip'));
         if (! is_file($fallbackPath)) {
-            $fallbackPath = (string) config('oneaccess.plugin_zip_path');
+            $fallbackPath = (string) config('shieldpass.plugin_zip_path');
         }
 
         $activePath = $activeRelease && is_file($activeRelease->absoluteFilePath())
             ? $activeRelease->absoluteFilePath()
             : $fallbackPath;
         $pluginAvailable = is_file($activePath);
-        $activeVersion = $activeRelease?->version ?? (string) config('oneaccess.plugin_version', '1.2.6');
+        $activeVersion = $activeRelease?->version ?? (string) config('shieldpass.plugin_version', '1.3.0');
 
         $releases = PluginRelease::query()
             ->with('uploader:id,name')
@@ -73,7 +73,7 @@ class WpPluginController extends Controller
         return Inertia::render('WpPlugin/Index', [
             'plugin' => [
                 'name' => 'ShieldPass Connect',
-                'slug' => 'techvizo-rmb-connect',
+                'slug' => 'shieldpass-connect',
                 'version' => $activeVersion,
                 'available' => $pluginAvailable,
                 'size_kb' => $pluginAvailable ? round((filesize($activePath) ?: 0) / 1024, 1) : 0,
@@ -119,7 +119,7 @@ class WpPluginController extends Controller
                     $seenCompanies[$companyId] = true;
                     if (! $company->registration_key) {
                         $company->forceFill([
-                            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(24)),
+                            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(24)),
                         ])->save();
                     }
                     $encoded = $company->encodedApiKey();
@@ -146,7 +146,7 @@ class WpPluginController extends Controller
                         }
                         if (! $branch->registration_key) {
                             $branch->forceFill([
-                                'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+                                'registration_key' => 'sp_breg_'.bin2hex(random_bytes(24)),
                             ])->save();
                         }
                         $branchKey = $branch->encodedApiKey();
@@ -169,7 +169,7 @@ class WpPluginController extends Controller
                 if ($branch && (! $branch->company || $branch->company->isActive())) {
                     if (! $branch->registration_key) {
                         $branch->forceFill([
-                            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+                            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(24)),
                         ])->save();
                     }
                     $branchKey = $branch->encodedApiKey();
@@ -212,14 +212,14 @@ class WpPluginController extends Controller
             ]);
         }
 
-        $bundledPath = (string) config('oneaccess.bundled_plugin_zip_path', resource_path('plugins/techvizo-rmb-connect.zip'));
-        $fallbackPath = is_file($bundledPath) ? $bundledPath : (string) config('oneaccess.plugin_zip_path');
+        $bundledPath = (string) config('shieldpass.bundled_plugin_zip_path', resource_path('plugins/shieldpass-connect.zip'));
+        $fallbackPath = is_file($bundledPath) ? $bundledPath : (string) config('shieldpass.plugin_zip_path');
 
         if (! is_file($fallbackPath)) {
             return back()->with('error', 'WordPress plugin archive is not currently available on this server.');
         }
 
-        $version = (string) config('oneaccess.plugin_version', '1.2.6');
+        $version = (string) config('shieldpass.plugin_version', '1.3.0');
 
         $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded bundled ShieldPass Connect v{$version}.", [
             'actor_id' => $user->id,

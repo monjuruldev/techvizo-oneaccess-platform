@@ -30,7 +30,7 @@ class IntegrationSettingsController extends Controller
         abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         $activeRelease = PluginRelease::syncBundledReleaseIfNewer($actor->id);
-        $defaultPluginPath = config('oneaccess.plugin_zip_path');
+        $defaultPluginPath = config('shieldpass.plugin_zip_path');
 
         $releases = PluginRelease::query()
             ->with('uploader:id,name,email')
@@ -55,7 +55,7 @@ class IntegrationSettingsController extends Controller
                 'download_url' => route('integrations.releases.download', $r),
             ]);
 
-        $activeVersion = $activeRelease?->version ?? config('oneaccess.plugin_version', '1.0.0');
+        $activeVersion = $activeRelease?->version ?? config('shieldpass.plugin_version', '1.0.0');
         $connectedSites = Website::query()->where('connection_status', Website::STATUS_CONNECTED)->get(['id', 'name', 'url', 'plugin_version']);
         $outdatedSites = $connectedSites->filter(
             fn (Website $w) => ! empty($w->plugin_version) && version_compare($w->plugin_version, $activeVersion, '<')
@@ -71,30 +71,30 @@ class IntegrationSettingsController extends Controller
 
         $registrationKey = (string) SystemSetting::getValue('site_registration_key', '');
         if ($registrationKey === '') {
-            $registrationKey = 'oa_reg_'.bin2hex(random_bytes(24));
+            $registrationKey = 'sp_reg_'.bin2hex(random_bytes(24));
             SystemSetting::setValue('site_registration_key', $registrationKey, 'integration', true, $actor->id);
         }
 
         $platformBaseUrl = rtrim((string) config('app.url'), '/');
-        $connectionApiKey = 'oa_api_'.rtrim(strtr(base64_encode(json_encode([
+        $connectionApiKey = 'sp_api_'.rtrim(strtr(base64_encode(json_encode([
             'url' => $platformBaseUrl,
             'key' => $registrationKey,
         ], JSON_UNESCAPED_SLASHES)), '+/', '-_'), '=');
 
         return Inertia::render('Integrations/Index', [
             'settings' => [
-                'require_https' => SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true)),
-                'token_ttl_seconds' => SystemSetting::getInt('token_ttl_seconds', (int) config('oneaccess.security.token_ttl_seconds', 60)),
-                'clock_skew_seconds' => SystemSetting::getInt('clock_skew_seconds', (int) config('oneaccess.security.clock_skew_seconds', 30)),
-                'http_timeout_seconds' => SystemSetting::getInt('http_timeout_seconds', (int) config('oneaccess.security.http_timeout_seconds', 15)),
-                'rate_limit_login_per_min' => SystemSetting::getInt('rate_limit_login_per_min', (int) config('oneaccess.security.rate_limit_login_per_min', 10)),
+                'require_https' => SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true)),
+                'token_ttl_seconds' => SystemSetting::getInt('token_ttl_seconds', (int) config('shieldpass.security.token_ttl_seconds', 60)),
+                'clock_skew_seconds' => SystemSetting::getInt('clock_skew_seconds', (int) config('shieldpass.security.clock_skew_seconds', 30)),
+                'http_timeout_seconds' => SystemSetting::getInt('http_timeout_seconds', (int) config('shieldpass.security.http_timeout_seconds', 15)),
+                'rate_limit_login_per_min' => SystemSetting::getInt('rate_limit_login_per_min', (int) config('shieldpass.security.rate_limit_login_per_min', 10)),
                 'health_check_interval_mins' => SystemSetting::getInt('health_check_interval_mins', 15),
                 'wp_block_user_management' => SystemSetting::getBool('wp_block_user_management', true),
             ],
             'registrationKey' => $connectionApiKey,
             'plugin' => [
                 'name' => 'ShieldPass Connect',
-                'slug' => 'techvizo-rmb-connect',
+                'slug' => 'shieldpass-connect',
                 'version' => $activeVersion,
                 'available' => $pluginAvailable,
                 'size_kb' => $pluginAvailable ? round(filesize($activePath) / 1024, 1) : 0,
@@ -173,7 +173,7 @@ class IntegrationSettingsController extends Controller
         $hasMainPluginFile = false;
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $entry = (string) $zip->getNameIndex($i);
-            if ($entry === 'techvizo-rmb-connect/techvizo-rmb-connect.php') {
+            if ($entry === 'shieldpass-connect/shieldpass-connect.php') {
                 $hasMainPluginFile = true;
                 break;
             }
@@ -182,12 +182,12 @@ class IntegrationSettingsController extends Controller
 
         if (! $hasMainPluginFile) {
             return back()->withErrors([
-                'plugin_zip' => 'ZIP archive must contain techvizo-rmb-connect/techvizo-rmb-connect.php as its top-level plugin folder.',
+                'plugin_zip' => 'ZIP archive must contain shieldpass-connect/shieldpass-connect.php as its top-level plugin folder.',
             ]);
         }
 
         $safeVersion = preg_replace('/[^0-9A-Za-z._-]/', '', $validated['version']);
-        $relativePath = "plugins/releases/techvizo-rmb-connect-{$safeVersion}.zip";
+        $relativePath = "plugins/releases/shieldpass-connect-{$safeVersion}.zip";
         $targetPath = storage_path('app/'.$relativePath);
 
         File::ensureDirectoryExists(dirname($targetPath));
@@ -196,7 +196,7 @@ class IntegrationSettingsController extends Controller
         $activateNow = (bool) ($validated['activate_now'] ?? true);
         if ($activateNow) {
             PluginRelease::query()->where('is_active', true)->update(['is_active' => false]);
-            File::copy($targetPath, config('oneaccess.plugin_zip_path'));
+            File::copy($targetPath, config('shieldpass.plugin_zip_path'));
         }
 
         $release = PluginRelease::query()->create([
@@ -239,8 +239,8 @@ class IntegrationSettingsController extends Controller
         PluginRelease::query()->where('is_active', true)->update(['is_active' => false]);
         $release->forceFill(['is_active' => true])->save();
 
-        File::ensureDirectoryExists(dirname(config('oneaccess.plugin_zip_path')));
-        File::copy($sourcePath, config('oneaccess.plugin_zip_path'));
+        File::ensureDirectoryExists(dirname(config('shieldpass.plugin_zip_path')));
+        File::copy($sourcePath, config('shieldpass.plugin_zip_path'));
 
         $this->audit->log('system', 'plugin.release_activated', "Activated WordPress connector release v{$release->version} as the current live release.", [
             'actor_id' => $actor->id,
@@ -301,10 +301,10 @@ class IntegrationSettingsController extends Controller
         abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         $active = PluginRelease::syncBundledReleaseIfNewer($actor->id);
-        $bundledPath = (string) config('oneaccess.bundled_plugin_zip_path', resource_path('plugins/techvizo-rmb-connect.zip'));
+        $bundledPath = (string) config('shieldpass.bundled_plugin_zip_path', resource_path('plugins/shieldpass-connect.zip'));
         $pluginPath = $active && is_file($active->absoluteFilePath())
             ? $active->absoluteFilePath()
-            : (is_file($bundledPath) ? $bundledPath : config('oneaccess.plugin_zip_path'));
+            : (is_file($bundledPath) ? $bundledPath : config('shieldpass.plugin_zip_path'));
 
         if (! is_file($pluginPath)) {
             return back()->with('error', 'WordPress connector plugin archive has not been packaged yet. Run scripts/build-wp-plugin.sh.');
@@ -314,7 +314,7 @@ class IntegrationSettingsController extends Controller
             $active->increment('download_count');
         }
 
-        $version = $active?->version ?? (string) config('oneaccess.plugin_version', '1.2.6');
+        $version = $active?->version ?? (string) config('shieldpass.plugin_version', '1.3.0');
 
         $this->audit->log('system', 'integration.plugin_downloaded', 'Downloaded ShieldPass Connect WordPress plugin archive.', [
             'actor_id' => $actor->id,
@@ -336,7 +336,7 @@ class IntegrationSettingsController extends Controller
 
         $authorizer = $this->superAdminAuth->authorize($actor, $request, 'integration.registration_key_rotated');
 
-        $newKey = 'oa_reg_'.bin2hex(random_bytes(24));
+        $newKey = 'sp_reg_'.bin2hex(random_bytes(24));
         SystemSetting::setValue('site_registration_key', $newKey, 'integration', true, $actor->id);
 
         $this->audit->log('security', 'integration.registration_key_rotated', 'Rotated Agency Site Registration Key for WordPress auto-connect.', [
@@ -349,16 +349,16 @@ class IntegrationSettingsController extends Controller
 
     private function registerBundledZip(string $sourceZip, ?int $userId): PluginRelease
     {
-        $version = (string) config('oneaccess.plugin_version', '1.1.1');
+        $version = (string) config('shieldpass.plugin_version', '1.1.1');
         $zip = new ZipArchive();
         if ($zip->open($sourceZip) === true) {
-            $mainFile = $zip->getFromName('techvizo-rmb-connect/techvizo-rmb-connect.php');
+            $mainFile = $zip->getFromName('shieldpass-connect/shieldpass-connect.php');
             if (is_string($mainFile) && preg_match('/^\s*\*\s*Version:\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)/m', $mainFile, $m)) {
                 $version = $m[1];
             }
             $zip->close();
         }
-        $relativePath = "plugins/releases/techvizo-rmb-connect-{$version}.zip";
+        $relativePath = "plugins/releases/shieldpass-connect-{$version}.zip";
         $targetPath = storage_path('app/'.$relativePath);
 
         File::ensureDirectoryExists(dirname($targetPath));

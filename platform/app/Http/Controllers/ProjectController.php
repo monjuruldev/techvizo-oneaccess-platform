@@ -102,7 +102,7 @@ class ProjectController extends Controller
             'companies' => $companies,
             'branches' => $branches,
             'allBranches' => $allBranches,
-            'projectTiers' => config('oneaccess.project_tiers'),
+            'projectTiers' => config('shieldpass.project_tiers'),
             'filters' => [
                 'search' => $search,
                 'status' => $status,
@@ -266,8 +266,8 @@ class ProjectController extends Controller
             'employees' => $allEmployees,
             'companies' => $companies,
             'branches' => $branches,
-            'wpRoles' => config('oneaccess.wp_roles'),
-            'projectTiers' => config('oneaccess.project_tiers'),
+            'wpRoles' => config('shieldpass.wp_roles'),
+            'projectTiers' => config('shieldpass.project_tiers'),
             'canEditProject' => $user->hasPermission('projects.manage'),
         ]);
     }

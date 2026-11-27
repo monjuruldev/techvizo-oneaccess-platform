@@ -115,7 +115,7 @@ export default function EmailSettingsIndex({
         available_variables: [
             { key: 'user_name', label: 'Recipient Name', sample: 'Alex Rivera' },
             { key: 'platform_name', label: 'Platform Name', sample: appName || 'ShieldPass' },
-            { key: 'action_url', label: 'Portal Link URL', sample: 'https://oneaccess.example.com' },
+            { key: 'action_url', label: 'Portal Link URL', sample: 'https://shieldpass.example.com' },
         ],
     });
 
@@ -907,7 +907,7 @@ export default function EmailSettingsIndex({
                                                 type="email"
                                                 value={settingsForm.data.mail_from_address}
                                                 onChange={(e) => settingsForm.setData('mail_from_address', e.target.value)}
-                                                placeholder="no-reply@techvizo.com"
+                                                placeholder="no-reply@shieldpass.app"
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>
@@ -929,7 +929,7 @@ export default function EmailSettingsIndex({
                                                 type="email"
                                                 value={settingsForm.data.mail_reply_to_address}
                                                 onChange={(e) => settingsForm.setData('mail_reply_to_address', e.target.value)}
-                                                placeholder="support@techvizo.com"
+                                                placeholder="support@shieldpass.app"
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>
@@ -951,7 +951,7 @@ export default function EmailSettingsIndex({
                                                 type="email"
                                                 value={settingsForm.data.support_email}
                                                 onChange={(e) => settingsForm.setData('support_email', e.target.value)}
-                                                placeholder="security@techvizo.com"
+                                                placeholder="security@shieldpass.app"
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>

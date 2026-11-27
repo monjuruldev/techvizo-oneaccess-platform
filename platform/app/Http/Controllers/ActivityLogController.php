@@ -143,7 +143,7 @@ class ActivityLogController extends Controller
 
         $filters = $this->extractFilters($request);
         $query = $this->buildFilteredQuery($user, $filters);
-        $filename = 'oneaccess-activity-logs-'.now()->format('Ymd-His').'.csv';
+        $filename = 'shieldpass-activity-logs-'.now()->format('Ymd-His').'.csv';
 
         return response()->streamDownload(function () use ($query): void {
             $out = fopen('php://output', 'w');

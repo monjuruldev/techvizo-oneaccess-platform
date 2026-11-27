@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 
 class PruneExpiredTokens extends Command
 {
-    protected $signature = 'oneaccess:prune-tokens';
+    protected $signature = 'shieldpass:prune-tokens';
 
     protected $description = 'Expire overdue unused login tokens and prune stale token records';
 

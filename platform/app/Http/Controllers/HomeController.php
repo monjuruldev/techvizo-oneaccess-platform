@@ -12,9 +12,9 @@ class HomeController extends Controller
 {
     public function index(Request $request): Response
     {
-        $platformName = SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'ShieldPass'));
+        $platformName = SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
 
-        $pluginVersion = (string) config('oneaccess.plugin_version', '1.2.6');
+        $pluginVersion = (string) config('shieldpass.plugin_version', '1.3.0');
         try {
             $activeRelease = PluginRelease::currentActive();
             if ($activeRelease && $activeRelease->version) {

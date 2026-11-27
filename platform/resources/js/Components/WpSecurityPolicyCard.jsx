@@ -562,7 +562,7 @@ export default function WpSecurityPolicyCard({
                                             disabled={readOnly}
                                             value={data.wp_block_login_platform_url || ''}
                                             onChange={(e) => setData('wp_block_login_platform_url', e.target.value)}
-                                            placeholder="https://oneaccess.yourcompany.com"
+                                            placeholder="https://shieldpass.yourcompany.com"
                                             className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white px-3 font-mono text-xs text-zinc-900"
                                         />
                                         <p className="text-[11px] text-zinc-500">
@@ -606,7 +606,7 @@ export default function WpSecurityPolicyCard({
                                     <p className="text-[11px] text-zinc-500">
                                         Emergency bypass: if needed, site owners with server access can define{' '}
                                         <code className="rounded bg-white px-1 py-0.5 font-mono text-[10px] ring-1 ring-zinc-200">
-                                            define(&apos;ONEACCESS_BYPASS_LOGIN_BLOCK&apos;, true);
+                                            define(&apos;SHIELDPASS_BYPASS_LOGIN_BLOCK&apos;, true);
                                         </code>{' '}
                                         in <code className="font-mono text-[10px]">wp-config.php</code>.
                                     </p>
@@ -636,7 +636,7 @@ export default function WpSecurityPolicyCard({
                                 <p className="rounded-xl border border-amber-200/70 bg-amber-50/50 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-950">
                                     ShieldPass&apos;s own role account provisioning and scheduled password rotation continue to operate securely. Emergency server bypass:{' '}
                                     <code className="rounded bg-white px-1 py-0.5 font-mono text-[10px] ring-1 ring-amber-200">
-                                        define(&apos;ONEACCESS_BYPASS_USER_LOCK&apos;, true);
+                                        define(&apos;SHIELDPASS_BYPASS_USER_LOCK&apos;, true);
                                     </code>{' '}
                                     in <code className="font-mono text-[10px]">wp-config.php</code>.
                                 </p>

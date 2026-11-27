@@ -45,7 +45,7 @@ class EmailTemplateService
                     ['key' => 'otp_code', 'label' => '6-Digit OTP Code', 'sample' => '482910'],
                     ['key' => 'expires_minutes', 'label' => 'Expiry (Minutes)', 'sample' => '10'],
                     ['key' => 'ip_address', 'label' => 'Client IP Address', 'sample' => '203.0.113.42'],
-                    ['key' => 'support_email', 'label' => 'Support Email', 'sample' => 'security@techvizo.com'],
+                    ['key' => 'support_email', 'label' => 'Support Email', 'sample' => 'security@shieldpass.app'],
                 ],
             ],
             'workspace_invitation' => [
@@ -65,7 +65,7 @@ class EmailTemplateService
                     ['key' => 'role_name', 'label' => 'Assigned Role', 'sample' => 'Employee'],
                     ['key' => 'inviter_name', 'label' => 'Inviting Admin Name', 'sample' => 'Sarah Jenkins'],
                     ['key' => 'note', 'label' => 'Admin Note', 'sample' => 'Q4 WooCommerce maintenance coverage'],
-                    ['key' => 'action_url', 'label' => 'Portal Dashboard URL', 'sample' => 'https://oneaccess.example.com/dashboard'],
+                    ['key' => 'action_url', 'label' => 'Portal Dashboard URL', 'sample' => 'https://shieldpass.example.com/dashboard'],
                     ['key' => 'expires_at', 'label' => 'Expiration Timestamp', 'sample' => '14 days'],
                     ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
@@ -86,7 +86,7 @@ class EmailTemplateService
                     ['key' => 'role_name', 'label' => 'Assigned Role', 'sample' => 'Employee'],
                     ['key' => 'company_name', 'label' => 'Company Name', 'sample' => 'Acme Digital Holdings'],
                     ['key' => 'branch_name', 'label' => 'Branch Name', 'sample' => 'Dhaka Operations'],
-                    ['key' => 'login_url', 'label' => 'Login URL', 'sample' => 'https://oneaccess.example.com/login'],
+                    ['key' => 'login_url', 'label' => 'Login URL', 'sample' => 'https://shieldpass.example.com/login'],
                     ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
@@ -108,7 +108,7 @@ class EmailTemplateService
                     ['key' => 'website_url', 'label' => 'Website URL', 'sample' => 'https://shop.acme.example.com'],
                     ['key' => 'wp_role', 'label' => 'Requested WP Role', 'sample' => 'editor'],
                     ['key' => 'reason', 'label' => 'Request Justification', 'sample' => 'Urgent checkout hotfix'],
-                    ['key' => 'action_url', 'label' => 'Access Requests URL', 'sample' => 'https://oneaccess.example.com/access-requests'],
+                    ['key' => 'action_url', 'label' => 'Access Requests URL', 'sample' => 'https://shieldpass.example.com/access-requests'],
                     ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
@@ -130,7 +130,7 @@ class EmailTemplateService
                     ['key' => 'wp_role', 'label' => 'WordPress Role', 'sample' => 'editor'],
                     ['key' => 'reviewer_name', 'label' => 'Reviewer Name', 'sample' => 'Sarah Jenkins'],
                     ['key' => 'review_notes', 'label' => 'Reviewer Notes', 'sample' => 'Approved for 7-day maintenance window'],
-                    ['key' => 'action_url', 'label' => 'Websites Portal URL', 'sample' => 'https://oneaccess.example.com/websites'],
+                    ['key' => 'action_url', 'label' => 'Websites Portal URL', 'sample' => 'https://shieldpass.example.com/websites'],
                     ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
@@ -152,7 +152,7 @@ class EmailTemplateService
                     ['key' => 'wp_role', 'label' => 'WP Role', 'sample' => 'administrator'],
                     ['key' => 'rotation_reason', 'label' => 'Rotation Trigger', 'sample' => 'scheduled_rotation'],
                     ['key' => 'rotated_at', 'label' => 'Rotation Timestamp', 'sample' => '2026-11-27 15:00 UTC'],
-                    ['key' => 'action_url', 'label' => 'Website Details URL', 'sample' => 'https://oneaccess.example.com/websites/1'],
+                    ['key' => 'action_url', 'label' => 'Website Details URL', 'sample' => 'https://shieldpass.example.com/websites/1'],
                     ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
@@ -173,7 +173,7 @@ class EmailTemplateService
                     ['key' => 'actor_name', 'label' => 'Triggered By', 'sample' => 'Super Administrator'],
                     ['key' => 'ip_address', 'label' => 'Source IP', 'sample' => '198.51.100.10'],
                     ['key' => 'occurred_at', 'label' => 'Occurred At', 'sample' => '2026-11-27 15:10 UTC'],
-                    ['key' => 'action_url', 'label' => 'Security Audit URL', 'sample' => 'https://oneaccess.example.com/security-audit'],
+                    ['key' => 'action_url', 'label' => 'Security Audit URL', 'sample' => 'https://shieldpass.example.com/security-audit'],
                     ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
@@ -188,12 +188,12 @@ class EmailTemplateService
                 'cta_url' => '{{action_url}}',
                 'footer_note' => 'Sent from ShieldPass Email & Templates Settings.',
                 'available_variables' => [
-                    ['key' => 'recipient_email', 'label' => 'Recipient Email', 'sample' => 'admin@techvizo.com'],
+                    ['key' => 'recipient_email', 'label' => 'Recipient Email', 'sample' => 'admin@shieldpass.app'],
                     ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                     ['key' => 'mailer', 'label' => 'Active Mail Driver', 'sample' => 'SMTP'],
                     ['key' => 'sent_at', 'label' => 'Sent Timestamp', 'sample' => '2026-11-27 15:30 UTC'],
                     ['key' => 'ip_address', 'label' => 'Client IP Address', 'sample' => '127.0.0.1'],
-                    ['key' => 'action_url', 'label' => 'Email Settings URL', 'sample' => 'https://oneaccess.example.com/email-settings'],
+                    ['key' => 'action_url', 'label' => 'Email Settings URL', 'sample' => 'https://shieldpass.example.com/email-settings'],
                 ],
             ],
         ];
@@ -233,7 +233,7 @@ class EmailTemplateService
      */
     public function settingsForUi(): array
     {
-        $platformName = (string) SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'ShieldPass'));
+        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
 
         return [
             'mail_mailer' => (string) SystemSetting::getValue('mail_mailer', 'env'),
@@ -347,10 +347,10 @@ class EmailTemplateService
      */
     public function render(EmailTemplate $template, array $variables = []): array
     {
-        $platformName = (string) SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'ShieldPass'));
+        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
         $defaults = [
             'platform_name' => $platformName,
-            'support_email' => (string) SystemSetting::getValue('support_email', 'support@oneaccess.local'),
+            'support_email' => (string) SystemSetting::getValue('support_email', 'support@shieldpass.local'),
             'action_url' => rtrim((string) config('app.url'), '/'),
             'login_url' => rtrim((string) config('app.url'), '/').'/login',
         ];

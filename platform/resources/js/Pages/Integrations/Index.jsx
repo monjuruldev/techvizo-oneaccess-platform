@@ -724,7 +724,7 @@ export default function IntegrationsIndex({
                 onClose={() => setShowRotateKey(false)}
                 postUrl="/integrations/registration-key/rotate"
                 title="Rotate Agency Connection API Key?"
-                description="Generates a new oa_reg_ registration API Key for connecting new WordPress sites."
+                description="Generates a new sp_reg_ registration API Key for connecting new WordPress sites."
                 safeNote="Your already-connected WordPress websites will stay connected cleanly—only new site installations will need the new API Key."
                 submitLabel="Rotate API Key"
             />

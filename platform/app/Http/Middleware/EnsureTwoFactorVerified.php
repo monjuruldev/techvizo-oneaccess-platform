@@ -26,7 +26,7 @@ class EnsureTwoFactorVerified
         }
 
         // If user has 2FA enabled, ensure they passed 2FA challenge in this session
-        if ($user->hasTwoFactorEnabled() && ! $request->session()->get('oneaccess_2fa_verified', false)) {
+        if ($user->hasTwoFactorEnabled() && ! $request->session()->get('shieldpass_2fa_verified', false)) {
             return redirect()->route('two-factor.challenge');
         }
 

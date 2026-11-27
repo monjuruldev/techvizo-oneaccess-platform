@@ -30,14 +30,14 @@ class WorkspaceMembershipController extends Controller
         $actor = $request->user();
 
         if ($actor->isServerScoped()) {
-            $request->session()->forget('oneaccess_active_workspace_id');
+            $request->session()->forget('shieldpass_active_workspace_id');
 
             return back();
         }
 
         $raw = (string) $request->input('workspace_id', 'all');
         if ($raw === '' || $raw === 'all') {
-            $request->session()->forget('oneaccess_active_workspace_id');
+            $request->session()->forget('shieldpass_active_workspace_id');
 
             return back()->with('success', 'Switched to All Assigned Workspaces.');
         }
@@ -55,7 +55,7 @@ class WorkspaceMembershipController extends Controller
             return back()->with('error', "Company '{$membership->company->name}' is currently suspended.");
         }
 
-        $request->session()->put('oneaccess_active_workspace_id', $membership->id);
+        $request->session()->put('shieldpass_active_workspace_id', $membership->id);
 
         $label = $membership->company?->name ?? 'Workspace';
         if ($membership->branch) {

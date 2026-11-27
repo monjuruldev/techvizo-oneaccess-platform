@@ -1,4 +1,4 @@
-name: OneAccess CI & cPanel Deploy
+name: ShieldPass CI & cPanel Deploy
 
 on:
   push:
@@ -26,7 +26,7 @@ jobs:
           cache-dependency-path: platform/package-lock.json
 
       - name: Lint WordPress Connector Plugin
-        run: find wp-plugin/techvizo-rmb-connect -name "*.php" -print0 | xargs -0 -n1 php -l
+        run: find wp-plugin/shieldpass-connect -name "*.php" -print0 | xargs -0 -n1 php -l
 
       - name: Install Laravel & Frontend Dependencies
         working-directory: platform
@@ -57,7 +57,7 @@ jobs:
           bash scripts/build-wp-plugin.sh
           cd platform && npm ci && npm run build
 
-      - name: Deploy to Techvizo/RMB cPanel Server via SSH
+      - name: Deploy to ShieldPass cPanel Server via SSH
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.CPANEL_SSH_HOST }}

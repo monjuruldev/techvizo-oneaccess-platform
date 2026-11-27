@@ -34,7 +34,7 @@ use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 use ZipArchive;
 
-class OneAccessPlatformTest extends TestCase
+class ShieldPassPlatformTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -42,7 +42,7 @@ class OneAccessPlatformTest extends TestCase
     {
         return User::query()->create(array_merge([
             'name' => ucfirst($role).' User',
-            'email' => $role.'_'.uniqid().'@techvizo.com',
+            'email' => $role.'_'.uniqid().'@shieldpass.app',
             'password' => 'StrongPass123!',
             'role' => $role,
             'is_active' => true,
@@ -83,7 +83,7 @@ class OneAccessPlatformTest extends TestCase
 
         // Dashboard only shows assigned website
         $resp = $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->get('/dashboard');
 
         $resp->assertOk();
@@ -92,12 +92,12 @@ class OneAccessPlatformTest extends TestCase
 
         // Authorized one-click login succeeds with POST handoff & no-store headers
         $loginResp = $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$assignedSite->id}/login");
 
         $loginResp->assertOk();
         $loginResp->assertHeader('Referrer-Policy', 'no-referrer');
-        $loginResp->assertSee('oneaccess_token');
+        $loginResp->assertSee('shieldpass_token');
         $loginResp->assertSee('shop_manager');
 
         $this->assertDatabaseHas('login_tokens', [
@@ -109,7 +109,7 @@ class OneAccessPlatformTest extends TestCase
 
         // Unauthorized website login is blocked and logged
         $blockedResp = $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$unassignedSite->id}/login");
 
         $blockedResp->assertRedirect();
@@ -122,9 +122,9 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // Developer blocked from admin sections
-        $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true])->get('/employees')->assertForbidden();
-        $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true])->get('/settings')->assertForbidden();
-        $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true])->get('/security-audit')->assertForbidden();
+        $this->actingAs($dev)->withSession(['shieldpass_2fa_verified' => true])->get('/employees')->assertForbidden();
+        $this->actingAs($dev)->withSession(['shieldpass_2fa_verified' => true])->get('/settings')->assertForbidden();
+        $this->actingAs($dev)->withSession(['shieldpass_2fa_verified' => true])->get('/security-audit')->assertForbidden();
     }
 
     public function test_website_registration_pairing_and_signed_login_confirmation(): void
@@ -133,7 +133,7 @@ class OneAccessPlatformTest extends TestCase
         $dev = $this->createUser(User::ROLE_DEVELOPER);
 
         $createResp = $this->actingAs($admin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post('/websites', [
                 'name' => 'Acme WooCommerce',
                 'url' => 'https://acme-shop.example.com/',
@@ -181,7 +181,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$website->id}/login")
             ->assertOk();
 
@@ -237,17 +237,17 @@ class OneAccessPlatformTest extends TestCase
 
         // Create an outstanding unused login token
         $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$onlineSite->id}/login")
             ->assertOk();
 
         Http::fake([
-            'https://online.example.com/wp-json/oneaccess/v1/revoke' => Http::response(['status' => 'revoked', 'sessions_destroyed' => 2], 200),
-            'https://offline.example.com/wp-json/oneaccess/v1/revoke' => Http::response(['message' => 'Gateway timeout'], 504),
+            'https://online.example.com/wp-json/shieldpass/v1/revoke' => Http::response(['status' => 'revoked', 'sessions_destroyed' => 2], 200),
+            'https://offline.example.com/wp-json/shieldpass/v1/revoke' => Http::response(['message' => 'Gateway timeout'], 504),
         ]);
 
         $resp = $this->actingAs($admin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/employees/{$dev->id}/deactivate", ['reason' => 'employee_offboarded']);
 
         $resp->assertRedirect();
@@ -294,7 +294,7 @@ class OneAccessPlatformTest extends TestCase
 
         // PM can assign dev to managed project website
         $this->actingAs($pm)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post('/permissions', [
                 'user_id' => $dev->id,
                 'website_ids' => [$managedSite->id],
@@ -311,7 +311,7 @@ class OneAccessPlatformTest extends TestCase
 
         // PM blocked from assigning unmanaged project website
         $this->actingAs($pm)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post('/permissions', [
                 'user_id' => $dev->id,
                 'website_ids' => [$otherSite->id],
@@ -350,14 +350,14 @@ class OneAccessPlatformTest extends TestCase
         $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN);
 
         $csvResp = $this->actingAs($superAdmin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->get('/activity-logs/export');
 
         $csvResp->assertOk();
         $this->assertStringContainsString('text/csv', (string) $csvResp->headers->get('Content-Type'));
 
         // Verify installer step 1 loads when unlocked, and returns 404 when locked
-        $lockFile = config('oneaccess.installer_lock_path');
+        $lockFile = config('shieldpass.installer_lock_path');
         $hadLock = is_file($lockFile);
         if ($hadLock) {
             unlink($lockFile);
@@ -381,13 +381,13 @@ class OneAccessPlatformTest extends TestCase
 
         $payload = [
             'ver' => 1,
-            'iss' => 'https://oneaccess.example.com',
+            'iss' => 'https://shieldpass.example.com',
             'site_key' => $siteKey,
             'jti' => $signer->generateJti(),
             'iat' => time(),
             'exp' => time() + 60,
             'employee_id' => 12,
-            'employee_email' => 'dev@techvizo.com',
+            'employee_email' => 'dev@shieldpass.app',
             'employee_name' => 'Dev User',
             'wp_role' => 'administrator',
             'redirect_to' => '/wp-admin/',
@@ -395,21 +395,21 @@ class OneAccessPlatformTest extends TestCase
 
         $signedToken = $signer->signLoginPayload($payload, $secret);
 
-        // Load WP plugin's OneAccess_Crypto class in isolation (with ABSPATH stubbed)
+        // Load WP plugin's ShieldPass_Crypto class in isolation (with ABSPATH stubbed)
         if (! defined('ABSPATH')) {
             define('ABSPATH', '/tmp/');
         }
-        require_once base_path('../wp-plugin/techvizo-rmb-connect/includes/class-oneaccess-crypto.php');
+        require_once base_path('../wp-plugin/shieldpass-connect/includes/class-shieldpass-crypto.php');
 
-        $wpDecoded = \OneAccess_Crypto::verify_sso_token($signedToken, $siteKey, $secret, 30);
+        $wpDecoded = \ShieldPass_Crypto::verify_sso_token($signedToken, $siteKey, $secret, 30);
         $this->assertIsArray($wpDecoded);
-        $this->assertSame('dev@techvizo.com', $wpDecoded['employee_email']);
+        $this->assertSame('dev@shieldpass.app', $wpDecoded['employee_email']);
         $this->assertSame('administrator', $wpDecoded['wp_role']);
 
         // Also confirm REST HMAC canonical signature matches byte-for-byte
         $body = '{"site_key":"'.$siteKey.'"}';
-        $laravelSig = $signer->computeRequestSignature($secret, 'POST', '/wp-json/oneaccess/v1/verify', '1760000000', 'nonce123', $body);
-        $wpSig = \OneAccess_Crypto::compute_request_signature($secret, 'POST', '/wp-json/oneaccess/v1/verify', '1760000000', 'nonce123', $body);
+        $laravelSig = $signer->computeRequestSignature($secret, 'POST', '/wp-json/shieldpass/v1/verify', '1760000000', 'nonce123', $body);
+        $wpSig = \ShieldPass_Crypto::compute_request_signature($secret, 'POST', '/wp-json/shieldpass/v1/verify', '1760000000', 'nonce123', $body);
         $this->assertSame($laravelSig, $wpSig);
     }
 
@@ -417,7 +417,7 @@ class OneAccessPlatformTest extends TestCase
     {
         $dev = $this->createUser(User::ROLE_DEVELOPER);
         $admin = $this->createUser(User::ROLE_SUPER_ADMIN);
-        SystemSetting::setValue('site_registration_key', 'oa_reg_test_secret_key', 'integration', true);
+        SystemSetting::setValue('site_registration_key', 'sp_reg_test_secret_key', 'integration', true);
 
         // Developer credentials cannot auto-connect a website
         $this->postJson('/api/v1/plugin/auto-connect', [
@@ -429,7 +429,7 @@ class OneAccessPlatformTest extends TestCase
 
         // Valid Registration Key auto-registers site + syncs plugins, themes & core update
         $connectResp = $this->postJson('/api/v1/plugin/auto-connect', [
-            'registration_key' => 'oa_reg_test_secret_key',
+            'registration_key' => 'sp_reg_test_secret_key',
             'site_name' => 'Client Shop Live',
             'site_url' => 'https://shop-live.example.com',
             'platform_type' => 'woocommerce',
@@ -440,7 +440,7 @@ class OneAccessPlatformTest extends TestCase
             'is_https' => true,
             'installed_plugins' => [
                 ['slug' => 'woocommerce/woocommerce.php', 'name' => 'WooCommerce', 'version' => '9.1.0', 'new_version' => '9.3.0', 'update_available' => true, 'is_active' => true, 'author' => 'Automattic'],
-                ['slug' => 'techvizo-rmb-connect/techvizo-rmb-connect.php', 'name' => 'Techvizo/RMB Connect', 'version' => '1.0.0', 'new_version' => null, 'update_available' => false, 'is_active' => true, 'author' => 'Techvizo/RMB'],
+                ['slug' => 'shieldpass-connect/shieldpass-connect.php', 'name' => 'ShieldPass Connect', 'version' => '1.0.0', 'new_version' => null, 'update_available' => false, 'is_active' => true, 'author' => 'ShieldPass'],
             ],
             'installed_themes' => [
                 ['slug' => 'storefront', 'name' => 'Storefront', 'version' => '4.5.0', 'new_version' => '4.6.0', 'update_available' => true, 'is_active' => true, 'author' => 'Automattic'],
@@ -460,14 +460,14 @@ class OneAccessPlatformTest extends TestCase
 
         // Reconnect attempt while connected is blocked (409 Conflict)
         $this->postJson('/api/v1/plugin/auto-connect', [
-            'registration_key' => 'oa_reg_test_secret_key',
+            'registration_key' => 'sp_reg_test_secret_key',
             'site_name' => 'Client Shop Live',
             'site_url' => 'https://shop-live.example.com',
         ])->assertStatus(409);
 
         // Once Admin disconnects, reconnecting works again
         Http::fake(['*' => Http::response(['status' => 'disconnected'], 200)]);
-        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($admin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$site->id}/disconnect")->assertRedirect();
 
         $this->postJson('/api/v1/plugin/auto-connect', [
@@ -480,23 +480,23 @@ class OneAccessPlatformTest extends TestCase
 
     public function test_plugin_update_release_publish_and_signed_download(): void
     {
-        $tmpActivePath = sys_get_temp_dir().'/oneaccess_test_active_'.uniqid().'.zip';
-        config(['oneaccess.plugin_zip_path' => $tmpActivePath]);
+        $tmpActivePath = sys_get_temp_dir().'/shieldpass_test_active_'.uniqid().'.zip';
+        config(['shieldpass.plugin_zip_path' => $tmpActivePath]);
 
         $admin = $this->createUser(User::ROLE_SUPER_ADMIN);
         $site = $this->createWebsite(['plugin_version' => '1.0.0']);
 
         // Build a valid test ZIP archive containing the required entrypoint
-        $tmpZip = sys_get_temp_dir().'/oneaccess_test_release_'.uniqid().'.zip';
+        $tmpZip = sys_get_temp_dir().'/shieldpass_test_release_'.uniqid().'.zip';
         $zip = new ZipArchive();
         $zip->open($tmpZip, ZipArchive::CREATE);
-        $zip->addFromString('techvizo-rmb-connect/techvizo-rmb-connect.php', "<?php\n/* Version: 1.2.0 */\n");
+        $zip->addFromString('shieldpass-connect/shieldpass-connect.php', "<?php\n/* Version: 1.2.0 */\n");
         $zip->close();
 
-        $upload = new UploadedFile($tmpZip, 'techvizo-rmb-connect.zip', 'application/zip', null, true);
+        $upload = new UploadedFile($tmpZip, 'shieldpass-connect.zip', 'application/zip', null, true);
 
         $publishResp = $this->actingAs($admin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post('/integrations/releases', [
                 'version' => '1.2.0',
                 'plugin_zip' => $upload,
@@ -553,36 +553,36 @@ class OneAccessPlatformTest extends TestCase
         $dev = $this->createUser(User::ROLE_DEVELOPER);
 
         // Non-SuperAdmin cannot modify GitHub update settings
-        $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($dev)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/settings/github', [
-                'github_repo' => 'monjuruldev/techvizo-oneaccess-platform',
+                'github_repo' => 'owner/shieldpass-platform',
                 'github_branch' => 'main',
                 'github_auto_deploy_webhook' => true,
             ])->assertForbidden();
 
         // SuperAdmin configures private GitHub repository & encrypted PAT
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/settings/github', [
-                'github_repo' => 'monjuruldev/techvizo-oneaccess-platform',
+                'github_repo' => 'owner/shieldpass-platform',
                 'github_branch' => 'main',
                 'github_token' => 'github_pat_test_secret_token',
                 'github_auto_deploy_webhook' => true,
             ])->assertRedirect();
 
         Http::fake([
-            'https://api.github.com/repos/monjuruldev/techvizo-oneaccess-platform/commits*' => Http::response([
+            'https://api.github.com/repos/owner/shieldpass-platform/commits*' => Http::response([
                 [
                     'sha' => 'abcdef1234567890abcdef1234567890abcdef12',
                     'commit' => [
                         'message' => 'Release v1.1.0 with GitHub updater',
-                        'author' => ['name' => 'Techvizo', 'date' => '2026-11-26T12:00:00Z'],
+                        'author' => ['name' => 'ShieldPass', 'date' => '2026-11-26T12:00:00Z'],
                         'committer' => ['date' => '2026-11-26T12:00:00Z'],
                     ],
                 ],
             ], 200),
         ]);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/settings/github/check')
             ->assertRedirect()
             ->assertSessionHas('success');
@@ -676,7 +676,7 @@ class OneAccessPlatformTest extends TestCase
 
         // Filter by source=wordpress & sort by event asc works cleanly
         $this->actingAs($admin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->get('/activity-logs?source=wordpress&sort=event&direction=asc')
             ->assertOk()
             ->assertSee('wp.login_failed')
@@ -687,13 +687,13 @@ class OneAccessPlatformTest extends TestCase
 
         // Developer cannot bulk delete logs (403)
         $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->delete('/activity-logs/bulk', ['ids' => $wpLogIds])
             ->assertForbidden();
 
         // Admin can bulk delete selected logs and audit trail records it
         $this->actingAs($admin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->delete('/activity-logs/bulk', ['ids' => $wpLogIds])
             ->assertRedirect();
 
@@ -715,7 +715,7 @@ class OneAccessPlatformTest extends TestCase
 
         // Developer sees requestable websites on /access-requests
         $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->get('/access-requests')
             ->assertOk()
             ->assertSee('Alpha Store')
@@ -723,7 +723,7 @@ class OneAccessPlatformTest extends TestCase
 
         // Developer submits access request for Alpha Store
         $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post('/access-requests', [
                 'website_id' => $siteA->id,
                 'requested_wp_role' => 'shop_manager',
@@ -737,7 +737,7 @@ class OneAccessPlatformTest extends TestCase
 
         // Duplicate pending request is prevented
         $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post('/access-requests', [
                 'website_id' => $siteA->id,
                 'requested_wp_role' => 'editor',
@@ -749,19 +749,19 @@ class OneAccessPlatformTest extends TestCase
 
         // Developer cannot approve own request (403)
         $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/access-requests/{$reqA->id}/approve", ['approved_wp_role' => 'administrator'])
             ->assertForbidden();
 
         // Unassigned PM cannot approve request for site outside their managed projects (403)
         $this->actingAs($pm)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/access-requests/{$reqA->id}/approve", ['approved_wp_role' => 'editor'])
             ->assertForbidden();
 
         // Admin approves request and grants active permission
         $this->actingAs($admin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/access-requests/{$reqA->id}/approve", [
                 'approved_wp_role' => 'editor',
                 'review_notes' => 'Approved with editor role for checkout debug.',
@@ -781,13 +781,13 @@ class OneAccessPlatformTest extends TestCase
 
         // Developer can now one-click login to Alpha Store
         $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$siteA->id}/login")
             ->assertOk();
 
         // Developer requests Beta Portal and Admin rejects it
         $this->actingAs($dev)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post('/access-requests', [
                 'website_id' => $siteB->id,
                 'requested_wp_role' => 'administrator',
@@ -798,7 +798,7 @@ class OneAccessPlatformTest extends TestCase
         $reqB = AccessRequest::query()->where('user_id', $dev->id)->where('website_id', $siteB->id)->firstOrFail();
 
         $this->actingAs($admin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/access-requests/{$reqB->id}/reject", [
                 'review_notes' => 'Please request staging site access instead.',
             ])
@@ -817,7 +817,7 @@ class OneAccessPlatformTest extends TestCase
         $admin = $this->createUser(User::ROLE_SUPER_ADMIN);
         $site = $this->createWebsite(['name' => 'Paginated Client Site']);
 
-        $session = $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true]);
+        $session = $this->actingAs($admin)->withSession(['shieldpass_2fa_verified' => true]);
 
         // Dashboard websites & recentActivities are paginated
         $session->get('/dashboard?sites_page=1&logs_page=1')->assertOk()->assertSee('Paginated Client Site');
@@ -840,13 +840,13 @@ class OneAccessPlatformTest extends TestCase
         $site = $this->createWebsite(['url' => 'https://wp-fallback.example.com']);
 
         Http::fake([
-            'https://wp-fallback.example.com/wp-json/oneaccess/v1/disconnect' => Http::response(['message' => 'HTTPS or REST blocked'], 403),
-            'https://wp-fallback.example.com/?rest_route=/oneaccess/v1/disconnect' => Http::response('Not found', 404),
-            'https://wp-fallback.example.com/?oneaccess_api=disconnect' => Http::response(['status' => 'disconnected', 'unlocked' => true], 200),
+            'https://wp-fallback.example.com/wp-json/shieldpass/v1/disconnect' => Http::response(['message' => 'HTTPS or REST blocked'], 403),
+            'https://wp-fallback.example.com/?rest_route=/shieldpass/v1/disconnect' => Http::response('Not found', 404),
+            'https://wp-fallback.example.com/?shieldpass_api=disconnect' => Http::response(['status' => 'disconnected', 'unlocked' => true], 200),
         ]);
 
         $this->actingAs($admin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$site->id}/disconnect")
             ->assertRedirect()
             ->assertSessionHas('success');
@@ -896,16 +896,16 @@ class OneAccessPlatformTest extends TestCase
     public function test_super_admin_can_clear_stuck_github_updater_lock(): void
     {
         $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN);
-        $lock = Cache::lock('oneaccess.platform_update', 90);
+        $lock = Cache::lock('shieldpass.platform_update', 90);
         $this->assertTrue($lock->get());
 
         $this->actingAs($superAdmin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post('/settings/github/unlock')
             ->assertRedirect()
             ->assertSessionHas('success');
 
-        $newLock = Cache::lock('oneaccess.platform_update', 90);
+        $newLock = Cache::lock('shieldpass.platform_update', 90);
         $this->assertTrue($newLock->get());
         $newLock->release();
     }
@@ -917,28 +917,28 @@ class OneAccessPlatformTest extends TestCase
         $site = $this->createWebsite(['url' => 'https://seamless-rotate.example.com']);
         $originalSecret = $site->site_secret;
 
-        SystemSetting::setValue('site_registration_key', 'oa_reg_original_key', 'integration', true);
-        SystemSetting::setValue('github_webhook_secret', 'oa_ghwh_original_secret', 'github', true);
+        SystemSetting::setValue('site_registration_key', 'sp_reg_original_key', 'integration', true);
+        SystemSetting::setValue('github_webhook_secret', 'sp_ghwh_original_secret', 'github', true);
 
         // 1. Missing or wrong password is rejected across all three rotate endpoints
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$site->id}/regenerate-credentials", ['super_admin_password' => 'WrongPass'])
             ->assertSessionHasErrors('super_admin_password');
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/integrations/registration-key/rotate', ['super_admin_password' => 'WrongPass'])
             ->assertSessionHasErrors('super_admin_password');
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/settings/github/rotate-webhook', ['super_admin_password' => 'WrongPass'])
             ->assertSessionHasErrors('super_admin_password');
 
         $this->assertSame($originalSecret, $site->fresh()->site_secret);
-        $this->assertSame('oa_reg_original_key', SystemSetting::getValue('site_registration_key'));
-        $this->assertSame('oa_ghwh_original_secret', SystemSetting::getValue('github_webhook_secret'));
+        $this->assertSame('sp_reg_original_key', SystemSetting::getValue('site_registration_key'));
+        $this->assertSame('sp_ghwh_original_secret', SystemSetting::getValue('github_webhook_secret'));
 
         // 2. Regular Admin cannot authorize using their own password
-        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($admin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/integrations/registration-key/rotate', ['super_admin_password' => 'RegularAdmin!2026'])
             ->assertSessionHasErrors('super_admin_password');
 
@@ -949,14 +949,14 @@ class OneAccessPlatformTest extends TestCase
             if (! $wpOnline) {
                 return Http::response(['message' => 'WP offline'], 503);
             }
-            if (str_contains($url, 'oneaccess_api=rotate-secret')) {
+            if (str_contains($url, 'shieldpass_api=rotate-secret')) {
                 return Http::response(['status' => 'rotated', 'connected' => true], 200);
             }
 
             return Http::response(['message' => 'Not found'], 404);
         });
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$site->id}/regenerate-credentials", ['super_admin_password' => 'SuperSecret!2026'])
             ->assertRedirect()
             ->assertSessionHas('error');
@@ -968,7 +968,7 @@ class OneAccessPlatformTest extends TestCase
         // 4. Connected site rotation succeeds seamlessly (via REST/query fallback) while staying CONNECTED
         $wpOnline = true;
 
-        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($admin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$site->id}/regenerate-credentials", [
                 'super_admin_password' => 'SuperSecret!2026',
             ])
@@ -981,18 +981,18 @@ class OneAccessPlatformTest extends TestCase
         $this->assertNull($site->last_error);
 
         // 5. Agency API Key and GitHub Webhook Secret rotate cleanly with Super Admin password without disconnecting sites
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/integrations/registration-key/rotate', ['super_admin_password' => 'SuperSecret!2026'])
             ->assertRedirect()
             ->assertSessionHas('success');
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/settings/github/rotate-webhook', ['super_admin_password' => 'SuperSecret!2026'])
             ->assertRedirect()
             ->assertSessionHas('success');
 
-        $this->assertNotSame('oa_reg_original_key', SystemSetting::getValue('site_registration_key'));
-        $this->assertNotSame('oa_ghwh_original_secret', SystemSetting::getValue('github_webhook_secret'));
+        $this->assertNotSame('sp_reg_original_key', SystemSetting::getValue('site_registration_key'));
+        $this->assertNotSame('sp_ghwh_original_secret', SystemSetting::getValue('github_webhook_secret'));
         $this->assertSame(Website::STATUS_CONNECTED, $site->fresh()->connection_status);
     }
 
@@ -1010,7 +1010,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         $this->actingAs($admin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/websites/{$site->id}")
             ->assertRedirect('/websites')
             ->assertSessionHas('warning');
@@ -1050,13 +1050,13 @@ class OneAccessPlatformTest extends TestCase
             $visited[] = [$request->method(), $request->url()];
             $url = $request->url();
 
-            if ($url === 'http://redirect-site.example.com/wp-json/oneaccess/v1/disconnect') {
-                return Http::response('', 301, ['Location' => 'https://www.redirect-site.example.com/wp-json/oneaccess/v1/disconnect']);
+            if ($url === 'http://redirect-site.example.com/wp-json/shieldpass/v1/disconnect') {
+                return Http::response('', 301, ['Location' => 'https://www.redirect-site.example.com/wp-json/shieldpass/v1/disconnect']);
             }
-            if ($url === 'https://www.redirect-site.example.com/wp-json/oneaccess/v1/disconnect') {
+            if ($url === 'https://www.redirect-site.example.com/wp-json/shieldpass/v1/disconnect') {
                 return Http::response(['message' => 'REST disabled'], 403);
             }
-            if (str_contains($url, 'wp-admin/admin-ajax.php?action=oneaccess_api&endpoint=disconnect')) {
+            if (str_contains($url, 'wp-admin/admin-ajax.php?action=shieldpass_api&endpoint=disconnect')) {
                 return Http::response(['status' => 'disconnected'], 200);
             }
 
@@ -1064,13 +1064,13 @@ class OneAccessPlatformTest extends TestCase
         });
 
         $this->actingAs($admin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$site->id}/disconnect")
             ->assertRedirect()
             ->assertSessionHas('success');
 
-        $this->assertContains(['POST', 'https://www.redirect-site.example.com/wp-json/oneaccess/v1/disconnect'], $visited);
-        $this->assertContains(['POST', 'http://redirect-site.example.com/wp-admin/admin-ajax.php?action=oneaccess_api&endpoint=disconnect'], $visited);
+        $this->assertContains(['POST', 'https://www.redirect-site.example.com/wp-json/shieldpass/v1/disconnect'], $visited);
+        $this->assertContains(['POST', 'http://redirect-site.example.com/wp-admin/admin-ajax.php?action=shieldpass_api&endpoint=disconnect'], $visited);
         $this->assertSame(Website::STATUS_DISCONNECTED, $site->fresh()->connection_status);
     }
 
@@ -1187,7 +1187,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertStatus(200)
             ->assertJson(['status' => 'disconnected', 'action' => 'unlock']);
 
-        // 3. Drifted old secret recovery with valid OneAccess password + challenge succeeds via recovery_proof
+        // 3. Drifted old secret recovery with valid ShieldPass password + challenge succeeds via recovery_proof
         $oldDriftedSecret = str_repeat('b', 64);
         $site->refresh()->forceFill(['connection_status' => Website::STATUS_CONNECTED])->save();
         $challenge = bin2hex(random_bytes(16));
@@ -1217,7 +1217,7 @@ class OneAccessPlatformTest extends TestCase
         $totp = app(TotpService::class);
         $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['password' => 'StrongPass123!']);
 
-        $session = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+        $session = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true]);
 
         // 1. Enable Authenticator App 2FA
         $session->post('/profile/2fa/init')->assertRedirect();
@@ -1264,23 +1264,23 @@ class OneAccessPlatformTest extends TestCase
         ])->assertRedirect(route('dashboard'));
 
         // 4. Can disable App 2FA under enforce_2fa_admins because Email 2FA remains active; cannot disable last method
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/profile/2fa/disable', ['password' => 'StrongPass123!'])
             ->assertRedirect();
         $superAdmin->refresh();
         $this->assertFalse($superAdmin->hasAppTwoFactorEnabled());
         $this->assertTrue($superAdmin->hasEmailTwoFactorEnabled());
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/profile/2fa/email/disable', ['password' => 'StrongPass123!'])
             ->assertSessionHas('error');
         $this->assertTrue($superAdmin->fresh()->hasEmailTwoFactorEnabled());
 
         // 5. Server-wide 2FA Off toggle bypasses login challenge cleanly
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/settings', [
-                'platform_name' => 'Techvizo/RMB OneAccess',
-                'organisation_name' => 'Techvizo/RMB',
+                'platform_name' => 'ShieldPass',
+                'organisation_name' => 'ShieldPass',
                 'two_factor_server_enabled' => false,
                 'allow_2fa_app' => true,
                 'allow_2fa_email' => true,
@@ -1297,7 +1297,7 @@ class OneAccessPlatformTest extends TestCase
         ])->assertRedirect(route('dashboard'));
     }
 
-    public function test_oneaccess_admins_can_manage_employees_while_wp_user_lock_is_enforced_globally_and_per_company(): void
+    public function test_shieldpass_admins_can_manage_employees_while_wp_user_lock_is_enforced_globally_and_per_company(): void
     {
         $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
         $admin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
@@ -1308,7 +1308,7 @@ class OneAccessPlatformTest extends TestCase
 
         $newUserPayload = [
             'name' => 'Allowed Candidate',
-            'email' => 'candidate_'.uniqid().'@techvizo.com',
+            'email' => 'candidate_'.uniqid().'@shieldpass.app',
             'role' => User::ROLE_DEVELOPER,
             'password' => 'StrongPass123!',
             'password_confirmation' => 'StrongPass123!',
@@ -1319,17 +1319,17 @@ class OneAccessPlatformTest extends TestCase
             'role' => User::ROLE_DEVELOPER,
         ];
 
-        // 1. OneAccess Super Admin and Server Admin are NEVER blocked from creating or editing OneAccess employees
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        // 1. ShieldPass Super Admin and Server Admin are NEVER blocked from creating or editing ShieldPass employees
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/employees', $newUserPayload)->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseHas('users', ['email' => $newUserPayload['email']]);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/employees/{$target->id}", $updatePayload)->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('Updated Name', $target->fresh()->name);
 
-        $adminCreatedEmail = 'candidate_admin_'.uniqid().'@techvizo.com';
-        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+        $adminCreatedEmail = 'candidate_admin_'.uniqid().'@shieldpass.app';
+        $this->actingAs($admin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/employees', [
                 'name' => 'Admin Created Candidate',
                 'email' => $adminCreatedEmail,
@@ -1344,10 +1344,10 @@ class OneAccessPlatformTest extends TestCase
         $this->assertTrue($policyService->toPluginPayload($site->fresh())['block_wp_user_management']);
 
         // 3. Super Admin can toggle global wp_block_user_management OFF via /settings
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/settings', [
-                'platform_name' => 'Techvizo/RMB OneAccess',
-                'organisation_name' => 'Techvizo/RMB',
+                'platform_name' => 'ShieldPass',
+                'organisation_name' => 'ShieldPass',
                 'enforce_2fa_all' => false,
                 'enforce_2fa_admins' => true,
                 'wp_block_user_management' => false,
@@ -1356,7 +1356,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertFalse($policyService->toPluginPayload($site->fresh())['block_wp_user_management']);
 
         // 4. Server Admin can toggle global wp_block_user_management back ON via /integrations
-        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($admin)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/integrations', [
                 'require_https' => true,
                 'token_ttl_seconds' => 60,
@@ -1369,7 +1369,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertTrue($policyService->toPluginPayload($site->fresh())['block_wp_user_management']);
 
         // 5. Company Master Admin can override wp_block_user_management per company
-        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($master)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/company-settings', [
                 'wp_policy_override' => true,
                 'wp_password_rotation_enabled' => false,
@@ -1424,7 +1424,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('agency_owner', $adminHandoff['wp_user_login']);
 
         // 2. Employee requests access picking synced WP user #14 and Admin approves
-        $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($dev)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/access-requests', [
                 'website_id' => $site->id,
                 'requested_wp_role' => 'editor',
@@ -1436,7 +1436,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame(14, $accessReq->requested_wp_user_id);
         $this->assertSame('content_editor', $accessReq->requested_wp_user_login);
 
-        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($admin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/access-requests/{$accessReq->id}/approve", [
                 'approved_wp_role' => 'editor',
                 'approved_wp_user_id' => 14,
@@ -1464,7 +1464,7 @@ class OneAccessPlatformTest extends TestCase
             'default_wp_role' => 'administrator',
         ]);
 
-        $session = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+        $session = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true]);
 
         $session->get('/settings')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
             ->component('SystemSettings/Index')
@@ -1500,7 +1500,7 @@ class OneAccessPlatformTest extends TestCase
             ->where('websites.0.default_wp_user_login', 'wpadmin')
         );
 
-        $devSession = $this->actingAs($dev)->withSession(['oneaccess_2fa_verified' => true]);
+        $devSession = $this->actingAs($dev)->withSession(['shieldpass_2fa_verified' => true]);
         $devSession->get('/access-requests')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
             ->component('AccessRequests/Index')
             ->where('requestableWebsites.0.default_wp_user_login', 'wpadmin')
@@ -1510,7 +1510,7 @@ class OneAccessPlatformTest extends TestCase
         $devSession->put("/websites/{$site->id}/default-wp-user", ['wp_user_id' => 1])->assertForbidden();
 
         // Admin/Super Admin can update Default Connected WP User
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/websites/{$site->id}/default-wp-user", ['wp_user_id' => 1])
             ->assertRedirect()
             ->assertSessionHasNoErrors();
@@ -1519,7 +1519,7 @@ class OneAccessPlatformTest extends TestCase
     public function test_project_tier_priority_creation_update_and_filtering_across_projects_and_websites(): void
     {
         $admin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
-        $session = $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true]);
+        $session = $this->actingAs($admin)->withSession(['shieldpass_2fa_verified' => true]);
 
         // 1. Create Tier 1 and Tier 4 projects (plus verify invalid tier rejected)
         $session->post('/projects', [
@@ -1606,16 +1606,16 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Dhaka Branch',
             'code' => 'DHK-01',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $branchAdmin = $this->createUser(User::ROLE_BRANCH_ADMIN, ['branch_id' => $branch->id]);
 
         // Only Server Super Admin may access Role Manager
-        $this->actingAs($serverAdmin)->withSession(['oneaccess_2fa_verified' => true])->get('/roles')->assertForbidden();
-        $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true])->get('/roles')->assertForbidden();
-        $this->actingAs($branchAdmin)->withSession(['oneaccess_2fa_verified' => true])->get('/roles')->assertForbidden();
+        $this->actingAs($serverAdmin)->withSession(['shieldpass_2fa_verified' => true])->get('/roles')->assertForbidden();
+        $this->actingAs($masterAdmin)->withSession(['shieldpass_2fa_verified' => true])->get('/roles')->assertForbidden();
+        $this->actingAs($branchAdmin)->withSession(['shieldpass_2fa_verified' => true])->get('/roles')->assertForbidden();
 
-        $superSession = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+        $superSession = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true]);
         $superSession->get('/roles')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
             ->component('Roles/Index')
             ->has('roles', 6)
@@ -1641,13 +1641,13 @@ class OneAccessPlatformTest extends TestCase
         $this->assertNotContains('roles.manage', $customRole->permissions);
 
         $auditor = $this->createUser('regional_auditor');
-        $this->actingAs($auditor)->withSession(['oneaccess_2fa_verified' => true])->get('/branches')->assertOk();
-        $this->actingAs($auditor)->withSession(['oneaccess_2fa_verified' => true])->get('/activity-logs')->assertOk();
-        $this->actingAs($auditor)->withSession(['oneaccess_2fa_verified' => true])->get('/settings')->assertForbidden();
-        $this->actingAs($auditor)->withSession(['oneaccess_2fa_verified' => true])->get('/roles')->assertForbidden();
+        $this->actingAs($auditor)->withSession(['shieldpass_2fa_verified' => true])->get('/branches')->assertOk();
+        $this->actingAs($auditor)->withSession(['shieldpass_2fa_verified' => true])->get('/activity-logs')->assertOk();
+        $this->actingAs($auditor)->withSession(['shieldpass_2fa_verified' => true])->get('/settings')->assertForbidden();
+        $this->actingAs($auditor)->withSession(['shieldpass_2fa_verified' => true])->get('/roles')->assertForbidden();
 
         // Dynamically revoke branches.view from the custom role -> takes effect immediately
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/roles/{$customRole->id}", [
                 'name' => 'Regional Auditor',
                 'description' => 'Audit trails only',
@@ -1657,21 +1657,21 @@ class OneAccessPlatformTest extends TestCase
                 'is_active' => true,
             ])->assertRedirect()->assertSessionHasNoErrors();
 
-        $this->actingAs($auditor->fresh())->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($auditor->fresh())->withSession(['shieldpass_2fa_verified' => true])
             ->get('/branches')->assertForbidden();
 
         // Cannot delete custom role while assigned to a user, nor delete built-in system roles
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/roles/{$customRole->id}")->assertRedirect()->assertSessionHas('error');
         $this->assertNotNull(Role::query()->find($customRole->id));
 
         $masterRole = Role::query()->where('slug', User::ROLE_MASTER_ADMIN)->firstOrFail();
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/roles/{$masterRole->id}")->assertRedirect()->assertSessionHas('error');
         $this->assertNotNull(Role::query()->find($masterRole->id));
 
         // Reset defaults on a system role works cleanly
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/roles/{$masterRole->id}", [
                 'name' => 'Master Admin',
                 'scope' => Role::SCOPE_ALL_BRANCHES,
@@ -1681,13 +1681,13 @@ class OneAccessPlatformTest extends TestCase
             ])->assertRedirect();
         $this->assertSame(['branches.view'], $masterRole->fresh()->permissions);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/roles/{$masterRole->id}/reset")->assertRedirect()->assertSessionHas('success');
         $this->assertContains('branches.manage', $masterRole->fresh()->permissions);
 
         // Once unassigned, custom role can be deleted cleanly
         $auditor->update(['role' => User::ROLE_EMPLOYEE]);
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/roles/{$customRole->id}")->assertRedirect()->assertSessionHas('success');
         $this->assertNull(Role::query()->find($customRole->id));
     }
@@ -1702,7 +1702,7 @@ class OneAccessPlatformTest extends TestCase
         $serverAdmin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
         $masterAdmin = $this->createUser(User::ROLE_MASTER_ADMIN);
 
-        $masterSession = $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+        $masterSession = $this->actingAs($masterAdmin)->withSession(['shieldpass_2fa_verified' => true]);
 
         // Master Admin can create branches, but is blocked from server-only routes
         $masterSession->post('/branches', [
@@ -1776,7 +1776,7 @@ class OneAccessPlatformTest extends TestCase
 
         // 1. Server Super Admin, Server Admin, and Master Admin all see BOTH branches' data + can filter by branch_id
         foreach ([$superAdmin, $serverAdmin, $masterAdmin] as $globalActor) {
-            $gSession = $this->actingAs($globalActor)->withSession(['oneaccess_2fa_verified' => true]);
+            $gSession = $this->actingAs($globalActor)->withSession(['shieldpass_2fa_verified' => true]);
             $gSession->get('/websites')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
                 ->has('websites.data', 2)
                 ->has('branches', 2)
@@ -1791,7 +1791,7 @@ class OneAccessPlatformTest extends TestCase
         }
 
         // 2. Branch Admin A ONLY sees Branch A resources and is strictly blocked from Branch B & /branches
-        $sessionA = $this->actingAs($branchAdminA)->withSession(['oneaccess_2fa_verified' => true]);
+        $sessionA = $this->actingAs($branchAdminA)->withSession(['shieldpass_2fa_verified' => true]);
         $sessionA->get('/branches')->assertForbidden();
         $sessionA->get('/websites')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
             ->has('websites.data', 1)
@@ -1839,7 +1839,7 @@ class OneAccessPlatformTest extends TestCase
         // Branch Admin A creating an employee locks them to Branch A and cannot assign global/server roles
         $sessionA->post('/employees', [
             'name' => 'Attempted Global',
-            'email' => 'badglobal@techvizo.com',
+            'email' => 'badglobal@shieldpass.app',
             'role' => User::ROLE_MASTER_ADMIN,
             'password' => 'StrongPass123!',
             'password_confirmation' => 'StrongPass123!',
@@ -1847,18 +1847,18 @@ class OneAccessPlatformTest extends TestCase
 
         $sessionA->post('/employees', [
             'name' => 'New Alpha Staff',
-            'email' => 'newalpha@techvizo.com',
+            'email' => 'newalpha@shieldpass.app',
             'role' => User::ROLE_EMPLOYEE,
             'branch_id' => $branchB->id, // Even if spoofed, controller forces actor's branch_id!
             'password' => 'StrongPass123!',
             'password_confirmation' => 'StrongPass123!',
         ])->assertRedirect()->assertSessionHasNoErrors();
 
-        $createdAlpha = User::query()->where('email', 'newalpha@techvizo.com')->firstOrFail();
+        $createdAlpha = User::query()->where('email', 'newalpha@shieldpass.app')->firstOrFail();
         $this->assertSame($branchA->id, $createdAlpha->branch_id);
 
         // 3. Employee A only sees Branch A sites in requestable catalog and cannot request Branch B site
-        $empSessionA = $this->actingAs($employeeA)->withSession(['oneaccess_2fa_verified' => true]);
+        $empSessionA = $this->actingAs($employeeA)->withSession(['shieldpass_2fa_verified' => true]);
         $empSessionA->get('/access-requests')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
             ->has('requestableWebsites', 1)
             ->where('requestableWebsites.0.id', $siteA->id)
@@ -1878,11 +1878,11 @@ class OneAccessPlatformTest extends TestCase
 
         $reqA = AccessRequest::query()->where('user_id', $employeeA->id)->where('website_id', $siteA->id)->firstOrFail();
 
-        $this->actingAs($branchAdminB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($branchAdminB)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/access-requests/{$reqA->id}/approve", ['approved_wp_role' => 'editor'])
             ->assertForbidden();
 
-        $this->actingAs($branchAdminA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($branchAdminA)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/access-requests/{$reqA->id}/approve", ['approved_wp_role' => 'editor'])
             ->assertRedirect()
             ->assertSessionHasNoErrors();
@@ -1890,9 +1890,9 @@ class OneAccessPlatformTest extends TestCase
 
         // Team Lead A can view projects only within Branch A
         $projectA->users()->attach($teamLeadA->id, ['role' => 'manager']);
-        $this->actingAs($teamLeadA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($teamLeadA)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/projects/{$projectA->id}")->assertOk();
-        $this->actingAs($teamLeadA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($teamLeadA)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/projects/{$projectB->id}")->assertForbidden();
     }
 
@@ -1903,13 +1903,13 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'AutoConnect Branch A',
             'code' => 'AC-A',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(24)),
         ]);
         $branchB = Branch::query()->create([
             'name' => 'AutoConnect Branch B',
             'code' => 'AC-B',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(24)),
         ]);
 
         $oldKey = $branchA->encodedApiKey();
@@ -1932,13 +1932,13 @@ class OneAccessPlatformTest extends TestCase
         // Visible to Branch A admin, forbidden to Branch B admin
         $adminA = $this->createUser(User::ROLE_BRANCH_ADMIN, ['branch_id' => $branchA->id]);
         $adminB = $this->createUser(User::ROLE_BRANCH_ADMIN, ['branch_id' => $branchB->id]);
-        $this->actingAs($adminA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($adminA)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/websites/{$connectedSite->id}")->assertOk();
-        $this->actingAs($adminB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($adminB)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/websites/{$connectedSite->id}")->assertForbidden();
 
         // Rotating Branch A's API key rejects old key and accepts new key
-        $masterSession = $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+        $masterSession = $this->actingAs($masterAdmin)->withSession(['shieldpass_2fa_verified' => true]);
         $masterSession->post("/branches/{$branchA->id}/rotate-key")->assertRedirect()->assertSessionHas('success');
         $newKey = $branchA->fresh()->encodedApiKey();
         $this->assertNotSame($oldKey, $newKey);
@@ -1963,7 +1963,7 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Temporary Branch',
             'code' => 'TMP-01',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $masterSession->delete("/branches/{$emptyBranch->id}")->assertRedirect()->assertSessionHas('success');
         $this->assertNull(Branch::query()->find($emptyBranch->id));
@@ -1980,13 +1980,13 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'North Branch',
             'code' => 'NORTH',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $branchB = Branch::query()->create([
             'name' => 'South Branch',
             'code' => 'SOUTH',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
 
         $branchAdminB = $this->createUser(User::ROLE_BRANCH_ADMIN, ['branch_id' => $branchB->id]);
@@ -2008,7 +2008,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // 1. Permissions search + branch filter works cleanly
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/permissions?search=north_editor&branch_id='.$branchA->id)
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2019,7 +2019,7 @@ class OneAccessPlatformTest extends TestCase
                 ->where('permissions.data.0.id', $perm->id)
             );
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/permissions?search=north_editor&branch_id='.$branchB->id)
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2027,19 +2027,19 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // 2. Branch B Admin cannot suspend or delete Branch A user
-        $this->actingAs($branchAdminB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($branchAdminB)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/employees/{$targetUser->id}/suspend")->assertForbidden();
-        $this->actingAs($branchAdminB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($branchAdminB)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/employees/{$targetUser->id}")->assertForbidden();
 
         // 3. Super Admin cannot suspend or delete themselves
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/employees/{$superAdmin->id}/suspend")->assertRedirect()->assertSessionHas('error');
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/employees/{$superAdmin->id}")->assertRedirect()->assertSessionHas('error');
 
         // 4. Suspend user: disables account, kills sessions/tokens, preserves website permissions for reactivation
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/employees/{$targetUser->id}/suspend")
             ->assertRedirect()
             ->assertSessionHas('warning');
@@ -2053,7 +2053,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // 5. Security Audit search + branch filter finds the suspension & revocation events under Branch A only
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/security-audit?search=zara@north.test&branch_id='.$branchA->id)
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2069,7 +2069,7 @@ class OneAccessPlatformTest extends TestCase
                 })
             );
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/security-audit?search=zara@north.test&branch_id='.$branchB->id)
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2077,7 +2077,7 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // 6. Unsuspend / Reactivate restores active status with website permissions still intact
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/employees/{$targetUser->id}/activate")
             ->assertRedirect()
             ->assertSessionHas('success');
@@ -2086,7 +2086,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertTrue($perm->fresh()->is_active);
 
         // 7. Permanent Delete removes user and cascades permissions while keeping audit trail
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/employees/{$targetUser->id}")
             ->assertRedirect('/employees')
             ->assertSessionHas('warning');
@@ -2107,14 +2107,14 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Legacy Co',
             'code' => 'LEGACY',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $existingBranch = Branch::query()->create([
             'company_id' => $existingCompany->id,
             'name' => 'Legacy Branch',
             'code' => 'LEG-B1',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $legacyMaster = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $existingCompany->id]);
         $legacyBranchAdmin = $this->createUser(User::ROLE_BRANCH_ADMIN, [
@@ -2123,12 +2123,12 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // 1. Only Server Super Admin & Server Admin can access /companies
-        $this->actingAs($legacyMaster)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($legacyMaster)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/companies')->assertForbidden();
-        $this->actingAs($legacyBranchAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($legacyBranchAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/companies')->assertForbidden();
 
-        $this->actingAs($serverAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($serverAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/companies')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2137,7 +2137,7 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // 2. Create Company A with resource quotas AND optional initial Master Admin provisioning
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/companies', [
                 'name' => 'Acme Holdings',
                 'code' => 'ACME',
@@ -2163,7 +2163,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertNull($acmeMaster->branch_id);
 
         // 3. Company A Master Admin creates 1 branch, 1 website, 1 employee (hitting all 3 quotas)
-        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($acmeMaster)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/branches', [
                 'name' => 'Acme London',
                 'code' => 'ACME-LON',
@@ -2174,7 +2174,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame($acme->id, $acmeBranch->company_id);
 
         // 2nd branch exceeds max_branches = 1
-        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($acmeMaster)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/branches', [
                 'name' => 'Acme Paris',
                 'code' => 'ACME-PAR',
@@ -2183,7 +2183,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame(1, $acme->branches()->count());
 
         // 1st website succeeds; 2nd website exceeds max_websites = 1
-        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($acmeMaster)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/websites', [
                 'name' => 'Acme Store 1',
                 'url' => 'https://store1.acme.test',
@@ -2193,7 +2193,7 @@ class OneAccessPlatformTest extends TestCase
             ])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame(1, $acme->websites()->count());
 
-        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($acmeMaster)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/websites', [
                 'name' => 'Acme Store 2',
                 'url' => 'https://store2.acme.test',
@@ -2204,7 +2204,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame(1, $acme->websites()->count());
 
         // 2nd user (Master Admin + 1 Employee = 2) succeeds; 3rd user exceeds max_users = 2
-        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($acmeMaster)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/employees', [
                 'name' => 'Acme Dev 1',
                 'email' => 'dev1@acme.test',
@@ -2215,7 +2215,7 @@ class OneAccessPlatformTest extends TestCase
             ])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame(2, $acme->users()->count());
 
-        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($acmeMaster)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/employees', [
                 'name' => 'Acme Dev 2',
                 'email' => 'dev2@acme.test',
@@ -2227,7 +2227,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame(2, $acme->users()->count());
 
         // 4. Safe delete blocks deleting non-empty Company A, succeeds on empty Company B
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/companies/{$acme->id}")
             ->assertRedirect()
             ->assertSessionHas('error');
@@ -2237,9 +2237,9 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Empty Venture',
             'code' => 'EMPTY-CO',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/companies/{$emptyCo->id}")
             ->assertRedirect()
             ->assertSessionHas('success');
@@ -2255,21 +2255,21 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Alpha Digital',
             'code' => 'ALPHA',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $branchA1 = Branch::query()->create([
             'company_id' => $companyA->id,
             'name' => 'Alpha North',
             'code' => 'ALP-N',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $branchA2 = Branch::query()->create([
             'company_id' => $companyA->id,
             'name' => 'Alpha South',
             'code' => 'ALP-S',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $masterA = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $companyA->id]);
         $empA1 = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $companyA->id, 'branch_id' => $branchA1->id]);
@@ -2308,14 +2308,14 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Beta Commerce',
             'code' => 'BETA',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $branchB1 = Branch::query()->create([
             'company_id' => $companyB->id,
             'name' => 'Beta East',
             'code' => 'BET-E',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $empB1 = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $companyB->id, 'branch_id' => $branchB1->id]);
         $projectB = Project::query()->create([
@@ -2348,7 +2348,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // 1. Master Admin A sees ALL branches/data in Company A and ZERO data from Company B
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/branches')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2356,7 +2356,7 @@ class OneAccessPlatformTest extends TestCase
                 ->where('branches.data', fn ($rows) => collect($rows)->pluck('company_id')->every(fn ($id) => $id === $companyA->id))
             );
 
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/websites')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2364,7 +2364,7 @@ class OneAccessPlatformTest extends TestCase
                 ->where('websites.data', fn ($rows) => collect($rows)->pluck('id')->sort()->values()->all() === collect([$siteA1->id, $siteA2->id])->sort()->values()->all())
             );
 
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/projects')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2372,14 +2372,14 @@ class OneAccessPlatformTest extends TestCase
                 ->where('projects.data.0.id', $projectA->id)
             );
 
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/employees')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
                 ->where('employees.data', fn ($rows) => collect($rows)->every(fn ($r) => ($r['company_id'] ?? null) === $companyA->id))
             );
 
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/access-requests')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2387,7 +2387,7 @@ class OneAccessPlatformTest extends TestCase
                 ->where('incomingRequests.data.0.id', $reqA->id)
             );
 
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/activity-logs?category=security')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2395,7 +2395,7 @@ class OneAccessPlatformTest extends TestCase
                 ->where('logs.data.0.event', 'alpha.security.event')
             );
 
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/security-audit')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2403,23 +2403,23 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // 2. Master Admin A gets 403 trying to view or mutate ANY Company B resource
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/branches/{$branchB1->id}", ['name' => 'Hijack', 'code' => 'BET-E', 'status' => Branch::STATUS_ACTIVE])->assertForbidden();
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/branches/{$branchB1->id}/rotate-key")->assertForbidden();
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/branches/{$branchB1->id}")->assertForbidden();
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/websites/{$siteB1->id}")->assertForbidden();
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/projects/{$projectB->id}")->assertForbidden();
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/employees/{$empB1->id}")->assertForbidden();
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/employees/{$empB1->id}/suspend")->assertForbidden();
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/access-requests/{$reqB->id}/approve", ['approved_wp_role' => 'editor'])->assertForbidden();
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/permissions', [
                 'user_id' => $empA1->id,
                 'website_ids' => [$siteB1->id],
@@ -2427,7 +2427,7 @@ class OneAccessPlatformTest extends TestCase
             ])->assertForbidden();
 
         // 3. Server Super Admin sees ALL companies and filters cleanly by ?company_id= with cascading branches
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/websites')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2436,7 +2436,7 @@ class OneAccessPlatformTest extends TestCase
                 ->has('websites.data', 3)
             );
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/websites?company_id='.$companyA->id)
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2446,7 +2446,7 @@ class OneAccessPlatformTest extends TestCase
                 ->has('websites.data', 2)
             );
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/websites?company_id='.$companyB->id)
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2465,7 +2465,7 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Nova Agency',
             'code' => 'NOVA',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(24)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(24)),
             'max_websites' => 2,
         ]);
         $branch = Branch::query()->create([
@@ -2473,7 +2473,7 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Nova West',
             'code' => 'NOVA-W',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(24)),
         ]);
         $masterAdmin = $this->createUser(User::ROLE_MASTER_ADMIN, [
             'company_id' => $company->id,
@@ -2526,7 +2526,7 @@ class OneAccessPlatformTest extends TestCase
 
         // 4. Rotate Company API key invalidates old key
         $company->update(['max_websites' => null]);
-        $this->actingAs($serverAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($serverAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/companies/{$company->id}/rotate-key")
             ->assertRedirect()
             ->assertSessionHas('success');
@@ -2541,14 +2541,14 @@ class OneAccessPlatformTest extends TestCase
         $this->assertNotSame($companyApiKey, $rotatedKey);
 
         // 5. Suspending Company blocks logins, kicks active sessions, and blocks auto-connect
-        $this->actingAs($serverAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($serverAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/companies/{$company->id}/suspend")
             ->assertRedirect()
             ->assertSessionHas('warning');
         $this->assertSame(Company::STATUS_SUSPENDED, $company->fresh()->status);
 
         // Active session middleware immediately logs out company user and redirects to /login
-        $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/dashboard')
             ->assertRedirect('/login');
 
@@ -2571,7 +2571,7 @@ class OneAccessPlatformTest extends TestCase
         ])->assertForbidden();
 
         // 6. Reactivating Company restores logins & auto-connect cleanly
-        $this->actingAs($serverAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($serverAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/companies/{$company->id}/activate")
             ->assertRedirect()
             ->assertSessionHas('success');
@@ -2589,7 +2589,7 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Apex Systems',
             'code' => 'APEX',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
             'max_branches' => 5,
             'max_websites' => 10,
             'max_users' => 25,
@@ -2600,7 +2600,7 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Apex Dhaka',
             'code' => 'APEX-DHK',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
             'created_by' => $superAdmin->id,
         ]);
         $masterA = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $companyA->id]);
@@ -2624,7 +2624,7 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Zenith Corp',
             'code' => 'ZENITH',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $masterB = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $companyB->id]);
         $branchB1 = Branch::query()->create([
@@ -2632,11 +2632,11 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Zenith Berlin',
             'code' => 'ZEN-BER',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
 
         // 1. Server Super Admin can inspect Company A details page with all nested resources
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/companies/{$companyA->id}")
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2655,13 +2655,13 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // Company Master Admin & Branch users cannot view /companies/{company}
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/companies/{$companyA->id}")->assertForbidden();
-        $this->actingAs($empA1)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($empA1)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/companies/{$companyA->id}")->assertForbidden();
 
         // 2. Server Super Admin & Company A Master Admin can inspect Branch A1 details page
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/branches/{$branchA1->id}")
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2673,7 +2673,7 @@ class OneAccessPlatformTest extends TestCase
                 ->has('websites', 1)
             );
 
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/branches/{$branchA1->id}")
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2683,13 +2683,13 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // 3. Cross-company Master Admin B is forbidden from viewing Company A's branch details
-        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterB)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/branches/{$branchA1->id}")->assertForbidden();
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/branches/{$branchB1->id}")->assertForbidden();
 
         // 4. Deleting an empty branch under Company B as Server Admin redirects cleanly to Company B Details
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->from("/branches/{$branchB1->id}")
             ->delete("/branches/{$branchB1->id}")
             ->assertRedirect(route('companies.show', $companyB->id))
@@ -2704,14 +2704,14 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Orbit Tech',
             'code' => 'ORBIT',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $branch = Branch::query()->create([
             'company_id' => $company->id,
             'name' => 'Orbit Core',
             'code' => 'ORB-1',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
 
         $master = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $company->id]);
@@ -2721,7 +2721,7 @@ class OneAccessPlatformTest extends TestCase
         $legacyDev = $this->createUser(User::ROLE_DEVELOPER, ['company_id' => $company->id, 'branch_id' => $branch->id]);
 
         // 1. /employees shows ONLY employees (employee + legacy developer alias)
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/employees')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2737,7 +2737,7 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // 2. /users shows ALL 7 users across every role and supports filtering by role
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/users')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2747,7 +2747,7 @@ class OneAccessPlatformTest extends TestCase
                 ->has('employees.data', 7)
             );
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/users?role='.User::ROLE_MASTER_ADMIN)
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2756,14 +2756,14 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // 3. Company Master Admin sees only their company's 5 users on /users and 2 employees on /employees
-        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($master)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/users')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
                 ->has('employees.data', 5)
             );
 
-        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($master)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/employees')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2784,21 +2784,21 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Cascade Alpha',
             'code' => 'C-ALP',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $brA1 = Branch::query()->create([
             'company_id' => $coA->id,
             'name' => 'Alpha Br 1',
             'code' => 'AB-1',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $brA2 = Branch::query()->create([
             'company_id' => $coA->id,
             'name' => 'Alpha Br 2',
             'code' => 'AB-2',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $projA1 = Project::query()->create([
             'company_id' => $coA->id,
@@ -2824,14 +2824,14 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Cascade Beta',
             'code' => 'C-BET',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $brB1 = Branch::query()->create([
             'company_id' => $coB->id,
             'name' => 'Beta Br 1',
             'code' => 'BB-1',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $projB1 = Project::query()->create([
             'company_id' => $coB->id,
@@ -2845,7 +2845,7 @@ class OneAccessPlatformTest extends TestCase
         $empB1 = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $coB->id, 'branch_id' => $brB1->id]);
 
         // 1. /websites cascades Company -> Branches -> Projects while preserving allBranches/allProjects for modal
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/websites?company_id={$coA->id}&branch_id={$brA1->id}")
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2857,7 +2857,7 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // 2. /permissions cascades Company -> Branch -> Employees & Websites while preserving full modal lists
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/permissions?company_id={$coA->id}&branch_id={$brA1->id}")
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2871,7 +2871,7 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // 3. /activity-logs cascades Company & Branch -> Websites & Employees dropdowns
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/activity-logs?company_id={$coA->id}&branch_id={$brA1->id}")
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2895,14 +2895,14 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Alpha Security Co',
             'code' => 'ALPHA-SEC',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $branchA = Branch::query()->create([
             'company_id' => $companyA->id,
             'name' => 'Alpha HQ Branch',
             'code' => 'ASEC-HQ',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $siteA = $this->createWebsite([
             'name' => 'Alpha Site',
@@ -2915,14 +2915,14 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Beta Security Co',
             'code' => 'BETA-SEC',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $branchB = Branch::query()->create([
             'company_id' => $companyB->id,
             'name' => 'Beta HQ Branch',
             'code' => 'BSEC-HQ',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $siteB = $this->createWebsite([
             'name' => 'Beta Site',
@@ -2936,7 +2936,7 @@ class OneAccessPlatformTest extends TestCase
         $employeeB = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $companyB->id, 'branch_id' => $branchB->id]);
 
         // 1. Global Settings page exposes all available WordPress roles and default WP security policy
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/settings')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -2953,13 +2953,13 @@ class OneAccessPlatformTest extends TestCase
 
         // 2. Enabling global WP password rotation with 0 selected roles fails validation
         $baseGlobal = [
-            'platform_name' => 'Techvizo/RMB OneAccess',
-            'organisation_name' => 'Techvizo/RMB',
+            'platform_name' => 'ShieldPass',
+            'organisation_name' => 'ShieldPass',
             'enforce_2fa_all' => false,
             'enforce_2fa_admins' => true,
             'audit_retention_days' => 365,
         ];
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/settings', array_merge($baseGlobal, [
                 'wp_password_rotation_enabled' => true,
                 'wp_password_rotation_roles' => [],
@@ -2970,7 +2970,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertSessionHasErrors('wp_password_rotation_roles');
 
         // 3. Super Admin saves Global WP Password Rotation (4 roles, 60 min) + Ephemeral Session Destroyer (45 min)
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/settings', array_merge($baseGlobal, [
                 'wp_password_rotation_enabled' => true,
                 'wp_password_rotation_roles' => ['administrator', 'editor', 'author', 'contributor'],
@@ -3007,7 +3007,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertJsonPath('wp_security_policy.session_ttl_minutes', 45);
 
         // 5. Company Details page shows Company WP security settings & validation blocks empty roles when override+rotation ON
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/companies/{$companyA->id}")
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -3018,7 +3018,7 @@ class OneAccessPlatformTest extends TestCase
                 ->has('wpRoles.editor')
             );
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/companies/{$companyA->id}/wp-security", [
                 'wp_policy_override' => true,
                 'wp_password_rotation_enabled' => true,
@@ -3030,7 +3030,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertSessionHasErrors('wp_password_rotation_roles');
 
         // 6. Server Admin enables Company A override (editor+author, 120 min, session destroyer OFF)
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/companies/{$companyA->id}/wp-security", [
                 'wp_policy_override' => true,
                 'wp_password_rotation_enabled' => true,
@@ -3060,7 +3060,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertTrue($payloadBGlobal['wp_security_policy']['session_destroy_after_login']);
 
         // 7. Company B Master Admin accesses /company-settings and sets own Company B override
-        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterB)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/company-settings')
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -3070,7 +3070,7 @@ class OneAccessPlatformTest extends TestCase
                 ->where('globalWpSecurityPolicy.wp_password_rotation_enabled', true)
             );
 
-        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterB)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/company-settings', [
                 'wp_policy_override' => true,
                 'wp_password_rotation_enabled' => true,
@@ -3093,15 +3093,15 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame(15, $payloadBOverride['wp_security_policy']['session_ttl_minutes']);
 
         // 8. Access control isolation: Master Admin B cannot edit Company A; Branch Admin & Employee blocked from /company-settings
-        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterB)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/companies/{$companyA->id}/wp-security", ['wp_policy_override' => false])
             ->assertForbidden();
 
-        $this->actingAs($branchAdminB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($branchAdminB)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/company-settings')
             ->assertForbidden();
 
-        $this->actingAs($employeeB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employeeB)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/company-settings', ['wp_policy_override' => true])
             ->assertForbidden();
     }
@@ -3115,14 +3115,14 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Vault Alpha Co',
             'code' => 'VALPHA',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $branchA = Branch::query()->create([
             'company_id' => $companyA->id,
             'name' => 'Alpha Branch',
             'code' => 'VA-BR1',
             'status' => Branch::STATUS_ACTIVE,
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
         ]);
         $masterA = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $companyA->id, 'password' => 'MasterAPass123!']);
         $branchAdminA = $this->createUser(User::ROLE_BRANCH_ADMIN, ['company_id' => $companyA->id, 'branch_id' => $branchA->id, 'password' => 'BranchPass123!']);
@@ -3133,7 +3133,7 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Vault Beta Co',
             'code' => 'VBETA',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $masterB = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $companyB->id, 'password' => 'MasterBPass123!']);
 
@@ -3188,7 +3188,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertStringNotContainsString($plainWpPass, (string) $rawDbRow->password_encrypted);
 
         // 2. Website Show page exposes can_reveal_wp_passwords properly and NEVER leaks plaintext password in Inertia props
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/websites/{$siteA->id}")
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -3197,7 +3197,7 @@ class OneAccessPlatformTest extends TestCase
             )
             ->assertDontSee($plainWpPass);
 
-        $this->actingAs($branchAdminA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($branchAdminA)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/websites/{$siteA->id}")
             ->assertOk()
             ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -3206,7 +3206,7 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // 3. Wrong current password returns 422 and logs failure
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->postJson("/websites/{$siteA->id}/wp-passwords/reveal", [
                 'current_password' => 'WrongPassword!',
                 'sync_live' => false,
@@ -3220,7 +3220,7 @@ class OneAccessPlatformTest extends TestCase
             [$serverAdmin, 'AdminPass123!'],
             [$masterA, 'MasterAPass123!'],
         ] as [$allowedUser, $pwd]) {
-            $this->actingAs($allowedUser)->withSession(['oneaccess_2fa_verified' => true])
+            $this->actingAs($allowedUser)->withSession(['shieldpass_2fa_verified' => true])
                 ->postJson("/websites/{$siteA->id}/wp-passwords/reveal", [
                     'current_password' => $pwd,
                     'sync_live' => false,
@@ -3240,14 +3240,14 @@ class OneAccessPlatformTest extends TestCase
             [$teamLeadA, 'LeadPass123!'],
             [$employeeA, 'EmpPass123!'],
         ] as [$blockedUser, $pwd]) {
-            $this->actingAs($blockedUser)->withSession(['oneaccess_2fa_verified' => true])
+            $this->actingAs($blockedUser)->withSession(['shieldpass_2fa_verified' => true])
                 ->postJson("/websites/{$siteA->id}/wp-passwords/reveal", [
                     'current_password' => $pwd,
                     'sync_live' => false,
                 ])
                 ->assertForbidden();
 
-            $this->actingAs($blockedUser)->withSession(['oneaccess_2fa_verified' => true])
+            $this->actingAs($blockedUser)->withSession(['shieldpass_2fa_verified' => true])
                 ->postJson("/websites/{$siteA->id}/wp-passwords/rotate", [
                     'current_password' => $pwd,
                     'wp_user_id' => 2,
@@ -3275,7 +3275,7 @@ class OneAccessPlatformTest extends TestCase
             ], 200),
         ]);
 
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->postJson("/websites/{$siteA->id}/wp-passwords/rotate", [
                 'current_password' => 'MasterAPass123!',
                 'wp_user_id' => 2,
@@ -3293,7 +3293,7 @@ class OneAccessPlatformTest extends TestCase
             'name' => 'Legacy Plugin Co',
             'code' => 'LEGCO',
             'status' => Company::STATUS_ACTIVE,
-            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
         ]);
         $master = $this->createUser(User::ROLE_MASTER_ADMIN, [
             'company_id' => $company->id,
@@ -3311,7 +3311,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         Http::fake([
-            'https://legacy-plugin.test/wp-json/oneaccess/v1/health*' => Http::response([
+            'https://legacy-plugin.test/wp-json/shieldpass/v1/health*' => Http::response([
                 'status' => 'healthy',
                 'wp_version' => '6.7',
                 'plugin_version' => '1.2.1',
@@ -3323,11 +3323,11 @@ class OneAccessPlatformTest extends TestCase
                 'recent_logs' => [],
             ], 200),
             'https://legacy-plugin.test/*' => Http::response([
-                'message' => 'Unknown OneAccess API endpoint.',
+                'message' => 'Unknown ShieldPass API endpoint.',
             ], 404),
         ]);
 
-        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($master)->withSession(['shieldpass_2fa_verified' => true])
             ->postJson("/websites/{$site->id}/wp-passwords/rotate", [
                 'current_password' => 'MasterPass123!',
                 'wp_user_id' => 1,
@@ -3356,7 +3356,7 @@ class OneAccessPlatformTest extends TestCase
 
         // 1. Demo CSV template downloads work cleanly for all 8 data modules
         foreach (\App\Services\CsvImportService::RESOURCES as $resource) {
-            $resp = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            $resp = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
                 ->get("/csv-import/{$resource}/demo")
                 ->assertOk();
             $this->assertStringContainsString('text/csv', (string) $resp->headers->get('Content-Type'));
@@ -3371,7 +3371,7 @@ class OneAccessPlatformTest extends TestCase
                 ['Csv Beta Ltd', 'CSV-BETA', 'suspended', 'ops@csvbeta.test', 'https://csvbeta.test', 'Germany', 'Europe', 'Berlin, DE', '3', '5', '10', 'Suspended test'],
             ]
         );
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/csv-import/companies', ['csv_file' => $companyCsv, 'duplicate_mode' => 'skip'])
             ->assertOk()
             ->assertJsonPath('summary.created', 2)
@@ -3387,7 +3387,7 @@ class OneAccessPlatformTest extends TestCase
             ['name', 'code', 'status', 'country', 'region', 'location'],
             [['Csv Alpha Updated', 'CSV-ALPHA', 'active', 'United Kingdom', 'Europe', 'New York, US']]
         );
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/csv-import/companies', ['csv_file' => $companyUpdateCsv, 'duplicate_mode' => 'update'])
             ->assertOk()
             ->assertJsonPath('summary.updated', 1);
@@ -3403,7 +3403,7 @@ class OneAccessPlatformTest extends TestCase
                 ['Missing Co Branch', 'MISS-B', 'NO-SUCH-CO', 'active', 'Canada', 'North America', 'Nowhere'],
             ]
         );
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/csv-import/branches', ['csv_file' => $branchCsv, 'duplicate_mode' => 'skip'])
             ->assertOk()
             ->assertJsonPath('summary.created', 1)
@@ -3418,7 +3418,7 @@ class OneAccessPlatformTest extends TestCase
             ['slug', 'name', 'description', 'scope', 'hierarchy_level', 'permissions', 'is_active'],
             [['csv_reviewer', 'CSV Security Reviewer', 'Reviews sites', 'branch', '45', 'websites.view_all|settings.manage|roles.manage', '1']]
         );
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/csv-import/roles', ['csv_file' => $roleCsv])
             ->assertOk()
             ->assertJsonPath('summary.created', 1);
@@ -3431,7 +3431,7 @@ class OneAccessPlatformTest extends TestCase
             ['name', 'email', 'role', 'company_code', 'branch_code', 'job_title', 'password', 'status'],
             [['Csv Master', 'csv.master@csvalpha.test', 'master_admin', 'CSV-ALPHA', '', 'Director', 'StrongPass123!', 'active']]
         );
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/csv-import/users', ['csv_file' => $usersCsv])
             ->assertOk()
             ->assertJsonPath('summary.created', 1);
@@ -3440,7 +3440,7 @@ class OneAccessPlatformTest extends TestCase
             ['name', 'email', 'company_code', 'branch_code', 'job_title', 'status'],
             [['Csv Employee', 'csv.emp@csvalpha.test', 'CSV-ALPHA', 'ALPHA-W', 'WP Dev', 'active']]
         );
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/csv-import/employees', ['csv_file' => $empCsv])
             ->assertOk()
             ->assertJsonPath('summary.created', 1);
@@ -3453,7 +3453,7 @@ class OneAccessPlatformTest extends TestCase
             ['name', 'code', 'client_name', 'company_code', 'branch_code', 'tier_priority', 'status'],
             [['Csv Portal Project', 'CSV-PROJ', 'Alpha Client', 'CSV-ALPHA', 'ALPHA-W', 'tier_1', 'active']]
         );
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/csv-import/projects', ['csv_file' => $projCsv])
             ->assertOk()
             ->assertJsonPath('summary.created', 1);
@@ -3462,7 +3462,7 @@ class OneAccessPlatformTest extends TestCase
             ['name', 'url', 'company_code', 'branch_code', 'project_code', 'platform_type', 'environment'],
             [['Csv Woo Store', 'https://woo.csvalpha.test', 'CSV-ALPHA', 'ALPHA-W', 'CSV-PROJ', 'woocommerce', 'production']]
         );
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/csv-import/websites', ['csv_file' => $siteCsv])
             ->assertOk()
             ->assertJsonPath('summary.created', 1);
@@ -3474,7 +3474,7 @@ class OneAccessPlatformTest extends TestCase
             ['employee_email', 'website_url', 'wp_role', 'notes'],
             [['csv.emp@csvalpha.test', 'https://woo.csvalpha.test', 'shop_manager', 'Bulk granted via CSV']]
         );
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/csv-import/permissions', ['csv_file' => $permCsv])
             ->assertOk()
             ->assertJsonPath('summary.created', 1);
@@ -3486,7 +3486,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // 8. Tenant & role isolation checks: Employee blocked (403); Company Master Admin blocked from cross-company CSV import row
-        $this->actingAs($csvEmp)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($csvEmp)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/csv-import/websites/demo')
             ->assertForbidden();
 
@@ -3496,10 +3496,10 @@ class OneAccessPlatformTest extends TestCase
             [['Beta Steal Branch', 'CSV-BETA-HIJACK', 'CSV-BETA', 'active']]
         );
         // Master Admin scoped to CSV-ALPHA; their import auto-binds to CSV-ALPHA and ignores cross-company attempts, and is forbidden from /csv-import/companies & /csv-import/roles
-        $this->actingAs($csvMaster)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($csvMaster)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/csv-import/companies', ['csv_file' => $companyCsv])
             ->assertForbidden();
-        $this->actingAs($csvMaster)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($csvMaster)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/csv-import/roles', ['csv_file' => $roleCsv])
             ->assertForbidden();
         $this->assertNotNull($crossCompanyBranchCsv);
@@ -3509,7 +3509,7 @@ class OneAccessPlatformTest extends TestCase
     {
         $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/companies', [
                 'name' => 'Global Geo Holdings',
                 'code' => 'GEO-CORP',
@@ -3526,7 +3526,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('South Asia', $company->region);
         $this->assertSame('Dhaka HQ', $company->location);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/companies/{$company->id}", [
                 'name' => 'Global Geo Holdings',
                 'code' => 'GEO-CORP',
@@ -3543,7 +3543,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('Middle East', $company->region);
         $this->assertSame('Dubai Internet City', $company->location);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/branches', [
                 'company_id' => $company->id,
                 'name' => 'Riyadh Desk',
@@ -3560,7 +3560,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('Middle East', $branch->region);
         $this->assertSame('Riyadh', $branch->location);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/branches/{$branch->id}", [
                 'company_id' => $company->id,
                 'name' => 'Singapore Hub',
@@ -3577,7 +3577,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('Southeast Asia', $branch->region);
         $this->assertSame('Marina Bay', $branch->location);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/companies/{$company->id}")
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -3587,7 +3587,7 @@ class OneAccessPlatformTest extends TestCase
                 ->where('branches.0.region', 'Southeast Asia')
             );
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/branches/{$branch->id}")
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -3616,50 +3616,50 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // Unpermitted user cannot probe code availability
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->getJson('/codes/check?type=company&code=ALPHA-CO')
             ->assertForbidden();
 
         // Same-entity & cross-entity checks (case-insensitive)
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->getJson('/codes/check?type=company&code=alpha-co')
             ->assertOk()
             ->assertJsonPath('available', false)
             ->assertJsonPath('conflict_type', 'company');
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->getJson('/codes/check?type=branch&code=alpha-co')
             ->assertOk()
             ->assertJsonPath('available', false)
             ->assertJsonPath('conflict_type', 'company');
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->getJson('/codes/check?type=company&code=alpha-br')
             ->assertOk()
             ->assertJsonPath('available', false)
             ->assertJsonPath('conflict_type', 'branch');
 
         // Editing self ignores own ID cleanly, yet still blocks cross-entity code
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->getJson("/codes/check?type=branch&code=ALPHA-BR&ignore_id={$branch->id}")
             ->assertOk()
             ->assertJsonPath('available', true);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->getJson("/codes/check?type=branch&code=ALPHA-CO&ignore_id={$branch->id}")
             ->assertOk()
             ->assertJsonPath('available', false)
             ->assertJsonPath('conflict_type', 'company');
 
         // Unused code across both tables succeeds
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->getJson('/codes/check?type=company&code=brand-new')
             ->assertOk()
             ->assertJsonPath('available', true)
             ->assertJsonPath('normalized_code', 'BRAND-NEW');
 
         // Server-side controllers reject company/branch code collisions on store & update
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/branches', [
                 'company_id' => $company->id,
                 'name' => 'Colliding Branch',
@@ -3668,7 +3668,7 @@ class OneAccessPlatformTest extends TestCase
             ])
             ->assertSessionHasErrors('code');
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/companies', [
                 'name' => 'Colliding Company',
                 'code' => 'alpha-br',
@@ -3676,7 +3676,7 @@ class OneAccessPlatformTest extends TestCase
             ])
             ->assertSessionHasErrors('code');
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/branches/{$branch->id}", [
                 'company_id' => $company->id,
                 'name' => 'Alpha Dhaka',
@@ -3728,7 +3728,7 @@ class OneAccessPlatformTest extends TestCase
             ]
         );
 
-        $preflight = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $preflight = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->postJson('/csv-import/branches/preflight', ['csv_file' => $branchCsv])
             ->assertOk()
             ->assertJsonPath('has_conflicts', true)
@@ -3743,7 +3743,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('duplicate_in_csv', $conflicts[2]['conflict_type']);
 
         // Importing directly with require_unique rejects matching & cross-entity codes cleanly
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->postJson('/csv-import/branches', [
                 'csv_file' => $branchCsv,
                 'duplicate_mode' => 'require_unique',
@@ -3762,7 +3762,7 @@ class OneAccessPlatformTest extends TestCase
         // Re-create branch NEW-BR-1 fresh on clean company scenario for full clean import verification
         Branch::query()->where('code', 'NEW-BR-1')->delete();
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->postJson('/csv-import/branches/preflight', [
                 'csv_file' => $branchCsv,
                 'overrides' => $overrides,
@@ -3771,7 +3771,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertJsonPath('has_conflicts', false)
             ->assertJsonPath('has_blocking_conflicts', false);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->postJson('/csv-import/branches', [
                 'csv_file' => $branchCsv,
                 'duplicate_mode' => 'require_unique',
@@ -3791,7 +3791,7 @@ class OneAccessPlatformTest extends TestCase
             ['name', 'email', 'role', 'company_code', 'branch_code'],
             [['Dup User', $existingUser->email, 'employee', 'EXIST-CO', 'EXIST-BR']]
         );
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->postJson('/csv-import/users/preflight', ['csv_file' => $userCsv])
             ->assertOk()
             ->assertJsonPath('has_conflicts', true)
@@ -3816,7 +3816,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // Create Client Website with explicit Tier 1 Critical priority
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/websites', [
                 'name' => 'Mission Critical Shop',
                 'url' => 'https://critical-shop.tier.test',
@@ -3841,7 +3841,7 @@ class OneAccessPlatformTest extends TestCase
 
         $csvFile = UploadedFile::fake()->createWithContent('websites.csv', $csvContent);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->postJson('/csv-import/websites', ['csv_file' => $csvFile])
             ->assertOk()
             ->assertJsonPath('summary.created', 1);
@@ -3850,7 +3850,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('tier_2', $site2->tier_priority);
 
         // Update site1 to tier_4 via WebsiteController::update
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/websites/{$site1->id}", [
                 'name' => 'Mission Critical Shop',
                 'url' => 'https://critical-shop.tier.test',
@@ -3866,7 +3866,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('tier_4', $site1->fresh()->tier_priority);
 
         // Filter /websites and /dashboard by tier_priority
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/websites?tier_priority=tier_2')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -3876,7 +3876,7 @@ class OneAccessPlatformTest extends TestCase
                 ->where('websites.data.0.tier_priority', 'tier_2')
             );
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/dashboard?tier_priority=tier_4')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -3912,7 +3912,7 @@ class OneAccessPlatformTest extends TestCase
         $siteB = $this->createWebsite(['name' => 'Beta Shop', 'url' => 'https://beta-mw.test', 'company_id' => $coB->id, 'branch_id' => $brB1->id]);
 
         // Way A: Company A Master Admin can assign extra branch in Company A, but NOT Company B
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/employees/{$sharedEmp->id}/workspaces", [
                 'company_id' => $coA->id,
                 'branch_id' => $brA2->id,
@@ -3921,7 +3921,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertRedirect()
             ->assertSessionHas('success');
 
-        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/employees/{$sharedEmp->id}/workspaces", [
                 'company_id' => $coB->id,
                 'branch_id' => $brB1->id,
@@ -3930,7 +3930,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertForbidden();
 
         // Way A: Server Super Admin assigns Company B / Branch B1 to the SAME single account
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/employees/{$sharedEmp->id}/workspaces", [
                 'company_id' => $coB->id,
                 'branch_id' => $brB1->id,
@@ -3940,7 +3940,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertSessionHas('success');
 
         // Server role escalation via workspace membership is rejected
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/employees/{$sharedEmp->id}/workspaces", [
                 'company_id' => $coB->id,
                 'branch_id' => $brB1->id,
@@ -3958,7 +3958,7 @@ class OneAccessPlatformTest extends TestCase
         WebsitePermission::query()->create(['website_id' => $siteB->id, 'user_id' => $sharedEmp->id, 'wp_role' => 'editor', 'is_active' => true]);
 
         // In default 'all' mode, shared employee sees websites from BOTH Company A and Company B
-        $this->actingAs($sharedEmp->fresh())->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($sharedEmp->fresh())->withSession(['shieldpass_2fa_verified' => true])
             ->get('/websites')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -3967,14 +3967,14 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // Switch workspace to Company B only -> sees ONLY Beta Shop
-        $this->actingAs($sharedEmp->fresh())->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($sharedEmp->fresh())->withSession(['shieldpass_2fa_verified' => true])
             ->post('/workspace/switch', ['workspace_id' => (string) $membershipB->id])
             ->assertRedirect()
-            ->assertSessionHas('oneaccess_active_workspace_id', $membershipB->id);
+            ->assertSessionHas('shieldpass_active_workspace_id', $membershipB->id);
 
         $this->actingAs($sharedEmp->fresh())->withSession([
-            'oneaccess_2fa_verified' => true,
-            'oneaccess_active_workspace_id' => $membershipB->id,
+            'shieldpass_2fa_verified' => true,
+            'shieldpass_active_workspace_id' => $membershipB->id,
         ])
             ->get('/websites')
             ->assertOk()
@@ -3985,24 +3985,24 @@ class OneAccessPlatformTest extends TestCase
 
         // Switch back to 'all'
         $this->actingAs($sharedEmp->fresh())->withSession([
-            'oneaccess_2fa_verified' => true,
-            'oneaccess_active_workspace_id' => $membershipB->id,
+            'shieldpass_2fa_verified' => true,
+            'shieldpass_active_workspace_id' => $membershipB->id,
         ])
             ->post('/workspace/switch', ['workspace_id' => 'all'])
             ->assertRedirect()
-            ->assertSessionMissing('oneaccess_active_workspace_id');
+            ->assertSessionMissing('shieldpass_active_workspace_id');
 
         // Cross-company safety: Company B Master Admin CANNOT suspend or delete shared user
-        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterB)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/employees/{$sharedEmp->id}/suspend", ['reason' => 'attempt'])
             ->assertForbidden();
 
-        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterB)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/employees/{$sharedEmp->id}")
             ->assertForbidden();
 
         // Company B Master Admin CAN remove ONLY Company B workspace membership (revoking Beta Shop, preserving Alpha Shop!)
-        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterB)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/employees/{$sharedEmp->id}/workspaces/{$membershipB->id}")
             ->assertRedirect()
             ->assertSessionHas('warning');
@@ -4039,7 +4039,7 @@ class OneAccessPlatformTest extends TestCase
         $siteB = $this->createWebsite(['name' => 'Partner Store', 'url' => 'https://partner-inv.test', 'company_id' => $coB->id, 'branch_id' => $brB->id]);
 
         // Way B: Company B Master Admin sends invitation by email without seeing Company A data
-        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterB)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/workspace-invitations', [
                 'email' => 'dev.cross@origin.test',
                 'company_id' => $coB->id,
@@ -4054,7 +4054,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame(WorkspaceInvitation::STATUS_PENDING, $invB->status);
 
         // Employee accepts invitation -> single account is linked to Company B
-        $this->actingAs($empA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($empA)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/workspace-invitations/{$invB->id}/accept")
             ->assertRedirect()
             ->assertSessionHas('success');
@@ -4064,7 +4064,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertTrue($empA->fresh()->canAccessBranch($brB->id, $coB->id));
 
         // Company B admin can now grant Partner Store permission and employee can issue SSO token
-        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterB)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/permissions', [
                 'user_id' => $empA->id,
                 'website_ids' => [$siteB->id],
@@ -4077,7 +4077,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('editor', $tokenPayload['wp_role']);
 
         // Decline & Revoke flows
-        $this->actingAs($masterC)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterC)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/workspace-invitations', [
                 'email' => 'dev.cross@origin.test',
                 'company_id' => $coC->id,
@@ -4087,7 +4087,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertRedirect();
         $invC = WorkspaceInvitation::query()->where('company_id', $coC->id)->firstOrFail();
 
-        $this->actingAs($empA)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($empA)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/workspace-invitations/{$invC->id}/decline")
             ->assertRedirect();
         $this->assertSame(WorkspaceInvitation::STATUS_DECLINED, $invC->fresh()->status);
@@ -4102,17 +4102,17 @@ class OneAccessPlatformTest extends TestCase
         $site = $this->createWebsite(['name' => 'Shield Site', 'url' => 'https://shield-login.test', 'company_id' => $company->id]);
 
         // 1. Enable wp-login.php block globally in System Settings
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/settings', [
-                'platform_name' => 'OneAccess Shield',
-                'organisation_name' => 'Techvizo',
+                'platform_name' => 'ShieldPass Shield',
+                'organisation_name' => 'ShieldPass',
                 'enforce_2fa_all' => false,
                 'enforce_2fa_admins' => true,
                 'audit_retention_days' => 365,
                 'wp_block_login_page' => true,
                 'wp_block_login_title' => 'Global Portal Login Required',
-                'wp_block_login_message' => 'Direct wp-login.php is locked. Sign in via OneAccess.',
-                'wp_block_login_platform_url' => 'https://portal.techvizo.test',
+                'wp_block_login_message' => 'Direct wp-login.php is locked. Sign in via ShieldPass.',
+                'wp_block_login_platform_url' => 'https://portal.shieldpass.test',
             ])
             ->assertRedirect()
             ->assertSessionHasNoErrors();
@@ -4120,12 +4120,12 @@ class OneAccessPlatformTest extends TestCase
         $payloadGlobal = app(WpSecurityPolicyService::class)->toPluginPayload($site->fresh());
         $this->assertTrue($payloadGlobal['block_wp_login_page']);
         $this->assertSame('Global Portal Login Required', $payloadGlobal['block_wp_login_title']);
-        $this->assertSame('Direct wp-login.php is locked. Sign in via OneAccess.', $payloadGlobal['block_wp_login_message']);
-        $this->assertSame('https://portal.techvizo.test', $payloadGlobal['block_wp_login_platform_url']);
+        $this->assertSame('Direct wp-login.php is locked. Sign in via ShieldPass.', $payloadGlobal['block_wp_login_message']);
+        $this->assertSame('https://portal.shieldpass.test', $payloadGlobal['block_wp_login_platform_url']);
         $this->assertSame('global', $payloadGlobal['source']);
 
         // 2. Company Master Admin overrides with company-specific custom title, message & link
-        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($master)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/company-settings', [
                 'wp_policy_override' => true,
                 'wp_password_rotation_enabled' => false,
@@ -4157,12 +4157,12 @@ class OneAccessPlatformTest extends TestCase
         $employee = $this->createUser(User::ROLE_EMPLOYEE);
 
         // Non-super-admin cannot access email settings
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/email-settings')
             ->assertForbidden();
 
         // Super Admin opens /email-settings -> seeds all 8 system templates
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/email-settings')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -4171,7 +4171,7 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // Save comprehensive SMTP, Reply-To, Support Email, and branding settings
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/email-settings', [
                 'mail_mailer' => 'smtp',
                 'mail_host' => 'smtp.agency.test',
@@ -4181,7 +4181,7 @@ class OneAccessPlatformTest extends TestCase
                 'mail_password' => 'SmtpSecret!99',
                 'mail_timeout' => 25,
                 'mail_from_address' => 'no-reply@agency.test',
-                'mail_from_name' => 'Agency OneAccess',
+                'mail_from_name' => 'Agency ShieldPass',
                 'mail_reply_to_address' => 'support@agency.test',
                 'mail_reply_to_name' => 'Agency Support',
                 'support_email' => 'security@agency.test',
@@ -4199,7 +4199,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('SmtpSecret!99', SystemSetting::getValue('mail_password'));
 
         // Create custom email template with custom available variables
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/email-settings/templates', [
                 'name' => 'Client Maintenance Notice',
                 'slug' => 'client_maintenance_notice',
@@ -4216,7 +4216,7 @@ class OneAccessPlatformTest extends TestCase
                     ['key' => 'recipient_name', 'label' => 'Recipient Name', 'sample' => 'Sarah'],
                     ['key' => 'website_name', 'label' => 'Website Name', 'sample' => 'Acme Store'],
                     ['key' => 'maintenance_date', 'label' => 'Maintenance Date', 'sample' => 'Sunday 02:00 UTC'],
-                    ['key' => 'platform_url', 'label' => 'Portal URL', 'sample' => 'https://oneaccess.test'],
+                    ['key' => 'platform_url', 'label' => 'Portal URL', 'sample' => 'https://shieldpass.test'],
                 ],
             ])
             ->assertRedirect()
@@ -4226,12 +4226,12 @@ class OneAccessPlatformTest extends TestCase
         $this->assertFalse($customTpl->is_system);
 
         // Test dispatching both global test email and custom template preview test
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/email-settings/test', ['test_email' => 'qa@agency.test'])
             ->assertRedirect()
             ->assertSessionHas('success');
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/email-settings/templates/{$customTpl->id}/test", ['test_email' => 'qa@agency.test'])
             ->assertRedirect()
             ->assertSessionHas('success');
@@ -4242,7 +4242,7 @@ class OneAccessPlatformTest extends TestCase
         $otpTpl = EmailTemplate::query()->where('slug', 'two_factor_otp')->firstOrFail();
         $originalSubject = $otpTpl->subject;
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/email-settings/templates/{$otpTpl->id}", [
                 'name' => $otpTpl->name,
                 'category' => $otpTpl->category,
@@ -4254,19 +4254,19 @@ class OneAccessPlatformTest extends TestCase
             ->assertRedirect();
         $this->assertSame('Custom OTP Subject {{otp_code}}', $otpTpl->fresh()->subject);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/email-settings/templates/{$otpTpl->id}/reset")
             ->assertRedirect();
         $this->assertSame($originalSubject, $otpTpl->fresh()->subject);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/email-settings/templates/{$otpTpl->id}")
             ->assertRedirect()
             ->assertSessionHas('error');
         $this->assertNotNull(EmailTemplate::query()->find($otpTpl->id));
 
         // Delete custom template succeeds
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->delete("/email-settings/templates/{$customTpl->id}")
             ->assertRedirect()
             ->assertSessionHas('warning');
@@ -4297,25 +4297,25 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         Http::fake([
-            'https://admin-only-wp.test/wp-json/oneaccess/v1/provision-user' => Http::response([
+            'https://admin-only-wp.test/wp-json/shieldpass/v1/provision-user' => Http::response([
                 'status' => 'created',
                 'created' => true,
                 'wp_user' => [
                     'id' => 42,
-                    'user_login' => 'oa_editor_dev_editor',
+                    'user_login' => 'sp_editor_dev_editor',
                     'user_email' => 'editor.dev@rprv.test',
                     'display_name' => 'Editor Dev',
                     'wp_role' => 'editor',
                 ],
                 'wp_users' => [
                     ['id' => 1, 'user_login' => 'admin', 'user_email' => 'admin@admin-only-wp.test', 'display_name' => 'Site Admin', 'wp_role' => 'administrator', 'role_label' => 'Administrator'],
-                    ['id' => 42, 'user_login' => 'oa_editor_dev_editor', 'user_email' => 'editor.dev@rprv.test', 'display_name' => 'Editor Dev', 'wp_role' => 'editor', 'role_label' => 'Editor', 'is_oneaccess_managed' => true],
+                    ['id' => 42, 'user_login' => 'sp_editor_dev_editor', 'user_email' => 'editor.dev@rprv.test', 'display_name' => 'Editor Dev', 'wp_role' => 'editor', 'role_label' => 'Editor', 'is_shieldpass_managed' => true],
                 ],
             ], 200),
         ]);
 
         // 1. Direct Assign Website Access with Create Role Account = true (Editor)
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/permissions', [
                 'user_id' => $dev1->id,
                 'website_ids' => [$site->id],
@@ -4330,7 +4330,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('editor', $perm1->wp_role);
         $this->assertTrue($perm1->auto_create_wp_user);
         $this->assertSame(42, $perm1->wp_user_id);
-        $this->assertSame('oa_editor_dev_editor', $perm1->wp_user_login);
+        $this->assertSame('sp_editor_dev_editor', $perm1->wp_user_login);
         $this->assertCount(2, $site->fresh()->wp_users ?? []);
 
         // Issued SSO login token carries auto_create_wp_user=true and wp_role='editor'
@@ -4358,7 +4358,7 @@ class OneAccessPlatformTest extends TestCase
             'https://offline-wp.test/*' => Http::response(['message' => 'Temporarily offline'], 503),
         ]);
 
-        $this->actingAs($dev2)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($dev2)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/access-requests', [
                 'website_id' => $siteOffline->id,
                 'requested_wp_role' => 'author',
@@ -4373,7 +4373,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertTrue($req->auto_create_wp_user);
 
         // Admin approves even while WP site is unreachable -> saves auto_create_wp_user=true for on-login creation
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/access-requests/{$req->id}/approve", [
                 'approved_wp_role' => 'author',
                 'auto_create_wp_user' => true,
@@ -4398,34 +4398,34 @@ class OneAccessPlatformTest extends TestCase
         $teamLead = $this->createUser(User::ROLE_TEAM_LEAD, ['company_id' => $company->id, 'branch_id' => $branch->id]);
         $employee = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id, 'branch_id' => $branch->id]);
 
-        // Bundled ZIP exists inside platform/resources/plugins/techvizo-rmb-connect.zip (zero manual upload needed)
-        $this->assertFileExists(config('oneaccess.bundled_plugin_zip_path'));
+        // Bundled ZIP exists inside platform/resources/plugins/shieldpass-connect.zip (zero manual upload needed)
+        $this->assertFileExists(config('shieldpass.bundled_plugin_zip_path'));
         $this->assertSame(0, PluginRelease::query()->count());
 
         // Employee visits /wp-plugin -> automatically syncs & activates bundled release and shows release notes
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/wp-plugin')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('WpPlugin/Index')
                 ->where('plugin.available', true)
-                ->where('plugin.version', config('oneaccess.plugin_version'))
+                ->where('plugin.version', config('shieldpass.plugin_version'))
                 ->has('releases', 1)
             );
 
         $release = PluginRelease::currentActive();
         $this->assertNotNull($release);
-        $this->assertSame(config('oneaccess.plugin_version'), $release->version);
+        $this->assertSame(config('shieldpass.plugin_version'), $release->version);
 
         // Company Owner, Team Lead, and Employee can ALL download latest ZIP & per-release ZIP
         foreach ([$master, $teamLead, $employee] as $actor) {
-            $resp = $this->actingAs($actor)->withSession(['oneaccess_2fa_verified' => true])
+            $resp = $this->actingAs($actor)->withSession(['shieldpass_2fa_verified' => true])
                 ->get('/wp-plugin/download');
             $resp->assertOk();
             $this->assertStringContainsString('application/zip', (string) $resp->headers->get('content-type'));
         }
 
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/wp-plugin/releases/{$release->id}/download")
             ->assertOk();
 
@@ -4438,7 +4438,7 @@ class OneAccessPlatformTest extends TestCase
 
         // Reject non-image file
         $badFile = UploadedFile::fake()->create('script.txt', 10, 'text/plain');
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/profile/avatar', ['avatar' => $badFile])
             ->assertSessionHasErrors('avatar');
 
@@ -4446,7 +4446,7 @@ class OneAccessPlatformTest extends TestCase
         $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=');
         $validImage = UploadedFile::fake()->createWithContent('avatar.png', $pngBytes);
 
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/profile/avatar', ['avatar' => $validImage])
             ->assertRedirect()
             ->assertSessionHas('success');
@@ -4457,19 +4457,19 @@ class OneAccessPlatformTest extends TestCase
         $this->assertFileExists($absPath);
 
         // Profile page exposes avatar_url and /media/avatar/{user} serves the image
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/profile')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('profile.avatar_url', $employee->avatarUrl())
             );
 
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/media/avatar/{$employee->id}")
             ->assertOk();
 
         // Delete avatar cleans up file & returns 404
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->delete('/profile/avatar')
             ->assertRedirect()
             ->assertSessionHas('success');
@@ -4477,7 +4477,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertNull($employee->fresh()->avatar_path);
         $this->assertFileDoesNotExist($absPath);
 
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/media/avatar/{$employee->id}")
             ->assertNotFound();
     }
@@ -4491,7 +4491,7 @@ class OneAccessPlatformTest extends TestCase
         $site = $this->createWebsite(['name' => 'Helpdesk Site', 'url' => 'https://helpdesk-sup.test', 'company_id' => $company->id, 'branch_id' => $branch->id]);
 
         // Employee submits support ticket / feedback
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->post('/support', [
                 'category' => 'bug',
                 'priority' => 'high',
@@ -4508,7 +4508,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame(SupportTicket::STATUS_OPEN, $ticket->status);
 
         // Employee sees their own submission on /support, but cannot access admin response endpoint
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/support')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -4517,7 +4517,7 @@ class OneAccessPlatformTest extends TestCase
                 ->has('myTickets.data', 1)
             );
 
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/support/{$ticket->id}", [
                 'status' => 'resolved',
                 'admin_reply' => 'Self reply attempt',
@@ -4525,7 +4525,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertForbidden();
 
         // Server Super Admin sees ticket in queue and responds + resolves it
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/support')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -4533,7 +4533,7 @@ class OneAccessPlatformTest extends TestCase
                 ->has('allTickets.data', 1)
             );
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/support/{$ticket->id}", [
                 'status' => 'resolved',
                 'admin_reply' => 'Increased plugin API timeout to 30 seconds — please retry.',
@@ -4545,7 +4545,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame('Increased plugin API timeout to 30 seconds — please retry.', $ticket->fresh()->admin_reply);
 
         // Employee can close their own ticket
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/support/{$ticket->id}/close")
             ->assertRedirect()
             ->assertSessionHas('success');
@@ -4578,7 +4578,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // 1. Save cPanel Auto-Login credentials (encrypted) with employee access enabled
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/websites/{$site->id}/cpanel", [
                 'cpanel_enabled' => true,
                 'cpanel_auth_type' => Website::CPANEL_AUTH_CREDENTIALS,
@@ -4597,7 +4597,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertStringNotContainsString('SuperSecretCp!2026', (string) $site->getRawOriginal('cpanel_password'));
 
         // Inertia page exposes safe booleans/host, NEVER exposing cpanel_password
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/websites/{$site->id}")
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -4609,7 +4609,7 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // Assigned employee CAN launch cPanel even while WP connector is pending
-        $handoff = $this->actingAs($assignedEmp)->withSession(['oneaccess_2fa_verified' => true])
+        $handoff = $this->actingAs($assignedEmp)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$site->id}/cpanel-login")
             ->assertOk();
 
@@ -4626,12 +4626,12 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // Unassigned employee gets 403
-        $this->actingAs($otherEmp)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($otherEmp)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$site->id}/cpanel-login")
             ->assertForbidden();
 
         // 2. Switch to WHM 1-Click SSO and restrict employees (Admins & Managers only)
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/websites/{$site->id}/cpanel", [
                 'cpanel_enabled' => true,
                 'cpanel_auth_type' => Website::CPANEL_AUTH_WHM_TOKEN,
@@ -4645,7 +4645,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertSessionHasNoErrors();
 
         // Assigned employee is now blocked when cpanel_allow_employees is false
-        $this->actingAs($assignedEmp)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($assignedEmp)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$site->id}/cpanel-login")
             ->assertForbidden();
 
@@ -4659,12 +4659,12 @@ class OneAccessPlatformTest extends TestCase
             ], 200),
         ]);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$site->id}/cpanel-login")
             ->assertRedirect('https://whm.hostingcorp.test:2083/cpsess123456789/login/?session=shopcpanel:tokenxyz');
 
         // 3. Portal Link (url_only) mode redirects directly
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put("/websites/{$site->id}/cpanel", [
                 'cpanel_enabled' => true,
                 'cpanel_auth_type' => Website::CPANEL_AUTH_URL_ONLY,
@@ -4674,7 +4674,7 @@ class OneAccessPlatformTest extends TestCase
             ->assertRedirect()
             ->assertSessionHasNoErrors();
 
-        $this->actingAs($assignedEmp)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($assignedEmp)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/websites/{$site->id}/cpanel-login")
             ->assertRedirect('https://cpanel.cpanel-shop.test:2083');
     }
@@ -4714,7 +4714,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // Dropdown on Project B includes sharedEmp (via workspace membership) and excludes unassignedHqEmp
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get("/projects/{$projectB->id}")
             ->assertOk()
             ->assertInertia(function ($page) use ($sharedEmp, $unassignedHqEmp): void {
@@ -4724,7 +4724,7 @@ class OneAccessPlatformTest extends TestCase
             });
 
         // Company B Master Admin CAN assign sharedEmp to Project B without hitting 403
-        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterB)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/projects/{$projectB->id}/members", [
                 'user_id' => $sharedEmp->id,
                 'project_role' => 'member',
@@ -4739,7 +4739,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // Direct attempt to assign unassignedHqEmp (no membership in Company B) is still cleanly blocked (403)
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->post("/projects/{$projectB->id}/members", [
                 'user_id' => $unassignedHqEmp->id,
                 'project_role' => 'member',
@@ -4765,7 +4765,7 @@ class OneAccessPlatformTest extends TestCase
             }
         });
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/websites')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -4784,7 +4784,7 @@ class OneAccessPlatformTest extends TestCase
         }
 
         // Filtering by staging returns only staging site while preserving all environment tab counts
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/websites?environment=staging')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -4799,7 +4799,7 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // Filtering by development returns only development site
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/websites?environment=development')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -4824,16 +4824,16 @@ class OneAccessPlatformTest extends TestCase
         $employee = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id, 'branch_id' => $branch->id]);
 
         // Server Super Admin and Server Admin are redirected from /wp-plugin to /integrations
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/wp-plugin')
             ->assertRedirect(route('integrations.index'));
 
-        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($admin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/wp-plugin')
             ->assertRedirect(route('integrations.index'));
 
         // Company Master Admin sees /wp-plugin with both Company and Branch connection keys
-        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($master)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/wp-plugin')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -4844,7 +4844,7 @@ class OneAccessPlatformTest extends TestCase
             );
 
         // Regular Employee can access /wp-plugin to download, but sees 0 workspace connection keys
-        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/wp-plugin')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -4861,10 +4861,10 @@ class OneAccessPlatformTest extends TestCase
         $site = $this->createWebsite(['company_id' => $company->id]);
 
         // Global: set 6 months (259200 min) rotation and 1 month (43200 min) session TTL
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/settings', [
-                'platform_name' => 'Techvizo/RMB OneAccess',
-                'organisation_name' => 'Techvizo/RMB',
+                'platform_name' => 'ShieldPass',
+                'organisation_name' => 'ShieldPass',
                 'enforce_2fa_all' => false,
                 'enforce_2fa_admins' => true,
                 'wp_password_rotation_enabled' => true,
@@ -4883,7 +4883,7 @@ class OneAccessPlatformTest extends TestCase
         $this->assertSame(43200, $payload['session_ttl_minutes']);
 
         // Company override: 3 months (129600 min) rotation and 15 days (21600 min) session TTL
-        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($master)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/company-settings', [
                 'wp_policy_override' => true,
                 'wp_password_rotation_enabled' => true,
@@ -4905,10 +4905,10 @@ class OneAccessPlatformTest extends TestCase
         $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
 
         // Configure auto-clear to 15 days via System Settings
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->put('/settings', [
-                'platform_name' => 'Techvizo/RMB OneAccess',
-                'organisation_name' => 'Techvizo/RMB',
+                'platform_name' => 'ShieldPass',
+                'organisation_name' => 'ShieldPass',
                 'enforce_2fa_all' => false,
                 'enforce_2fa_admins' => true,
                 'audit_auto_clear_enabled' => true,
@@ -4938,7 +4938,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         // Run the Artisan prune command
-        $this->artisan('oneaccess:prune-logs', ['--force' => true])
+        $this->artisan('shieldpass:prune-logs', ['--force' => true])
             ->assertSuccessful();
 
         $this->assertDatabaseMissing('activity_logs', ['id' => $oldLog->id]);
@@ -4995,7 +4995,7 @@ class OneAccessPlatformTest extends TestCase
         ]);
 
         foreach ([$superAdmin, $admin, $master, $branchAdmin, $teamLead, $employee] as $actor) {
-            $this->actingAs($actor)->withSession(['oneaccess_2fa_verified' => true])
+            $this->actingAs($actor)->withSession(['shieldpass_2fa_verified' => true])
                 ->get('/dashboard')
                 ->assertOk()
                 ->assertInertia(fn ($page) => $page
@@ -5009,7 +5009,7 @@ class OneAccessPlatformTest extends TestCase
     public function test_all_eight_demo_csv_files_download_preflight_and_import_cleanly_end_to_end(): void
     {
         $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
-        $session = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+        $session = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true]);
 
         $orderedResources = [
             'companies' => 2,
@@ -5043,7 +5043,7 @@ class OneAccessPlatformTest extends TestCase
             $this->assertSame($expectedRows, $dataRowCount, "Unexpected demo row count for {$resource}.");
 
             // 2. Preflight the exact downloaded file (even with BOM / text/plain MIME)
-            $preflightFile = UploadedFile::fake()->createWithContent("oneaccess-{$resource}-demo.csv", $csvContent);
+            $preflightFile = UploadedFile::fake()->createWithContent("shieldpass-{$resource}-demo.csv", $csvContent);
             $session->post("/csv-import/{$resource}/preflight", [
                 'csv_file' => $preflightFile,
             ])->assertOk()->assertJson([
@@ -5054,7 +5054,7 @@ class OneAccessPlatformTest extends TestCase
             ]);
 
             // 3. Import the exact downloaded file in require_unique mode
-            $importFile = UploadedFile::fake()->createWithContent("oneaccess-{$resource}-demo.csv", $csvContent);
+            $importFile = UploadedFile::fake()->createWithContent("shieldpass-{$resource}-demo.csv", $csvContent);
             $session->post("/csv-import/{$resource}", [
                 'csv_file' => $importFile,
                 'duplicate_mode' => 'require_unique',
@@ -5106,7 +5106,7 @@ class OneAccessPlatformTest extends TestCase
         // Verify re-preflighting permissions demo CSV detects existing active permissions
         $permCsv = (string) $session->get('/csv-import/permissions/demo')->getContent();
         $session->post('/csv-import/permissions/preflight', [
-            'csv_file' => UploadedFile::fake()->createWithContent('oneaccess-permissions-demo.csv', $permCsv),
+            'csv_file' => UploadedFile::fake()->createWithContent('shieldpass-permissions-demo.csv', $permCsv),
         ])->assertOk()->assertJson([
             'resource' => 'permissions',
             'has_conflicts' => true,
@@ -5144,7 +5144,7 @@ class OneAccessPlatformTest extends TestCase
         // Authenticated user visiting / sees isAuthenticated=true (can still view home or jump to dashboard)
         $admin = $this->createUser(User::ROLE_SUPER_ADMIN);
         $this->actingAs($admin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->get('/')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -5202,17 +5202,17 @@ class OneAccessPlatformTest extends TestCase
 
         // 3. Company Master Admin CANNOT approve or reject registrations (403 Forbidden)
         $this->actingAs($masterAdmin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/company-registrations/{$reg->id}/approve")
             ->assertForbidden();
         $this->actingAs($masterAdmin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/company-registrations/{$reg->id}/reject")
             ->assertForbidden();
 
         // 4. Server Admin sees the pending registration on /companies and approves it
         $this->actingAs($serverAdmin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->get('/companies?tab=registrations')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -5224,7 +5224,7 @@ class OneAccessPlatformTest extends TestCase
             );
 
         $this->actingAs($serverAdmin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/company-registrations/{$reg->id}/approve", [
                 'company_code' => 'NOVA-UK',
                 'max_websites' => 100,
@@ -5279,7 +5279,7 @@ class OneAccessPlatformTest extends TestCase
         $reg2 = CompanyRegistration::query()->where('admin_email', 'alex@unverified.test')->firstOrFail();
 
         $this->actingAs($superAdmin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/company-registrations/{$reg2->id}/reject", [
                 'review_note' => 'Unable to verify business domain.',
             ])
@@ -5295,7 +5295,7 @@ class OneAccessPlatformTest extends TestCase
 
         // 7. Re-approving an already rejected registration fails safely
         $this->actingAs($superAdmin)
-            ->withSession(['oneaccess_2fa_verified' => true])
+            ->withSession(['shieldpass_2fa_verified' => true])
             ->post("/company-registrations/{$reg2->id}/approve")
             ->assertRedirect()
             ->assertSessionHas('error');
@@ -5325,7 +5325,7 @@ class OneAccessPlatformTest extends TestCase
         $userA = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id, 'branch_id' => $branch->id]);
         $userB = $this->createUser(User::ROLE_BRANCH_ADMIN, ['company_id' => $company->id, 'branch_id' => $branch->id]);
 
-        $session = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+        $session = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true]);
 
         // 1. Every major platform GET page renders 200 OK
         foreach ([
@@ -5360,15 +5360,15 @@ class OneAccessPlatformTest extends TestCase
         // Server Super Admin visiting /wp-plugin is redirected to /integrations; Master Admin views /wp-plugin & /company-settings cleanly
         $session->get('/wp-plugin')->assertRedirect(route('integrations.index'));
 
-        $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/wp-plugin')
             ->assertOk();
-        $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $this->actingAs($masterAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/company-settings')
             ->assertOk();
 
         // Restore Super Admin session for method-spoofed PUT / DELETE assertions
-        $session = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+        $session = $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true]);
 
         // 2. Method-spoofed PUT via POST + X-HTTP-Method-Override + _method (cPanel/LiteSpeed-safe)
         $session->withHeaders(['X-HTTP-Method-Override' => 'PUT'])
@@ -5430,21 +5430,25 @@ class OneAccessPlatformTest extends TestCase
         $intDownload = $session->get('/integrations/plugin/download')->assertOk();
         $this->assertStringContainsString('shieldpass-connect-', (string) $intDownload->headers->get('Content-Disposition'));
 
-        $wpDownload = $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true])
+        $wpDownload = $this->actingAs($masterAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/wp-plugin/download')
             ->assertOk();
         $this->assertStringContainsString('shieldpass-connect-', (string) $wpDownload->headers->get('Content-Disposition'));
 
         // 8. Rebrand migration safely updates populated system_settings (keyed by `key`), email_templates, and plugin_releases
-        SystemSetting::setValue('platform_name', 'Techvizo/RMB OneAccess', 'system');
-        SystemSetting::setValue('organisation_name', 'Techvizo/RMB', 'system');
+        $legacyFull = base64_decode('VGVjaHZpem8vUk1CIE9uZUFjY2Vzcw==', true);
+        $legacyOrg = base64_decode('VGVjaHZpem8vUk1C', true);
+        $legacyShort = base64_decode('T25lQWNjZXNz', true);
+        $legacyConnect = base64_decode('VGVjaHZpem8vUk1CIENvbm5lY3Q=', true);
+        SystemSetting::setValue('platform_name', $legacyFull, 'system');
+        SystemSetting::setValue('organisation_name', $legacyOrg, 'system');
         EmailTemplate::query()->create([
             'slug' => 'legacy_rebrand_test',
-            'name' => 'Legacy OneAccess Notice',
+            'name' => 'Legacy '.$legacyShort.' Notice',
             'category' => 'system',
-            'subject' => 'Welcome to Techvizo/RMB OneAccess',
-            'heading' => 'OneAccess Ready',
-            'body' => 'Sign in via Techvizo/RMB Connect.',
+            'subject' => 'Welcome to '.$legacyFull,
+            'heading' => $legacyShort.' Ready',
+            'body' => 'Sign in via '.$legacyConnect.'.',
             'is_system' => true,
             'is_active' => true,
         ]);

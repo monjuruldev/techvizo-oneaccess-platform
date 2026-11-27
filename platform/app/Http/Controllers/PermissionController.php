@@ -191,7 +191,7 @@ class PermissionController extends Controller
             'companies' => $companies,
             'branches' => $branches,
             'allBranches' => $allBranches,
-            'wpRoles' => config('oneaccess.wp_roles'),
+            'wpRoles' => config('shieldpass.wp_roles'),
             'filters' => [
                 'search' => $search,
                 'website_id' => $websiteId,
@@ -215,7 +215,7 @@ class PermissionController extends Controller
             'website_ids' => ['required_without:project_id', 'array'],
             'website_ids.*' => ['integer', 'exists:websites,id'],
             'project_id' => ['nullable', 'exists:projects,id'],
-            'wp_role' => ['required', Rule::in(array_keys(config('oneaccess.wp_roles')))],
+            'wp_role' => ['required', Rule::in(array_keys(config('shieldpass.wp_roles')))],
             'wp_user_id' => ['nullable', 'integer', 'min:1'],
             'use_default_wp_user' => ['sometimes', 'boolean'],
             'auto_create_wp_user' => ['sometimes', 'boolean'],
@@ -260,7 +260,7 @@ class PermissionController extends Controller
             }
         }
 
-        $allowedWpRoleKeys = array_keys(config('oneaccess.wp_roles'));
+        $allowedWpRoleKeys = array_keys(config('shieldpass.wp_roles'));
         $autoCreateWpUser = (bool) ($validated['auto_create_wp_user'] ?? false);
         $assignedCount = 0;
         $provisionedCount = 0;

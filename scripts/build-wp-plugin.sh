@@ -2,11 +2,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PLUGIN_DIR="$ROOT_DIR/wp-plugin/techvizo-rmb-connect"
+PLUGIN_DIR="$ROOT_DIR/wp-plugin/shieldpass-connect"
 DIST_DIR="$ROOT_DIR/dist"
 LARAVEL_PLUGIN_DIR="$ROOT_DIR/platform/storage/app/plugins"
 LARAVEL_BUNDLED_DIR="$ROOT_DIR/platform/resources/plugins"
-ZIP_NAME="techvizo-rmb-connect.zip"
+ZIP_NAME="shieldpass-connect.zip"
 
 echo "==> Lint-checking WordPress plugin PHP files..."
 find "$PLUGIN_DIR" -name "*.php" -print0 | xargs -0 -n1 php -l
@@ -17,7 +17,7 @@ rm -f "$DIST_DIR/$ZIP_NAME"
 echo "==> Packaging $ZIP_NAME..."
 (
     cd "$ROOT_DIR/wp-plugin"
-    zip -rq "$DIST_DIR/$ZIP_NAME" "techvizo-rmb-connect" -x "*.DS_Store" "*__MACOSX*"
+    zip -rq "$DIST_DIR/$ZIP_NAME" "shieldpass-connect" -x "*.DS_Store" "*__MACOSX*"
 )
 
 cp "$DIST_DIR/$ZIP_NAME" "$LARAVEL_PLUGIN_DIR/$ZIP_NAME"

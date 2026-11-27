@@ -31,7 +31,7 @@ class WpSecurityPolicyService
      */
     public function availableRoles(): array
     {
-        return config('oneaccess.wp_roles', [
+        return config('shieldpass.wp_roles', [
             'administrator' => 'Administrator',
             'shop_manager' => 'Shop Manager (WooCommerce)',
             'editor' => 'Editor',

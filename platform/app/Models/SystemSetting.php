@@ -37,7 +37,7 @@ class SystemSetting extends Model
                 return $default;
             }
 
-            $record = Cache::remember("oneaccess.setting.{$key}", 300, function () use ($key): ?array {
+            $record = Cache::remember("shieldpass.setting.{$key}", 300, function () use ($key): ?array {
                 $row = static::query()->find($key);
                 if (! $row) {
                     return null;
@@ -100,6 +100,6 @@ class SystemSetting extends Model
             ]
         );
 
-        Cache::forget("oneaccess.setting.{$key}");
+        Cache::forget("shieldpass.setting.{$key}");
     }
 }

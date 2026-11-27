@@ -19,7 +19,7 @@ class GitHubPlatformUpdater
     {
         $webhookSecret = (string) SystemSetting::getValue('github_webhook_secret', '');
         if ($webhookSecret === '') {
-            $webhookSecret = 'oa_ghwh_'.bin2hex(random_bytes(24));
+            $webhookSecret = 'sp_ghwh_'.bin2hex(random_bytes(24));
             SystemSetting::setValue('github_webhook_secret', $webhookSecret, 'github', true);
         }
 
@@ -93,7 +93,7 @@ class GitHubPlatformUpdater
     public function isUpdateLocked(): bool
     {
         try {
-            $probe = Cache::lock('oneaccess.platform_update', 5);
+            $probe = Cache::lock('shieldpass.platform_update', 5);
             if ($probe->get()) {
                 $probe->release();
 
@@ -111,7 +111,7 @@ class GitHubPlatformUpdater
      */
     public function releaseStaleLock(): void
     {
-        Cache::lock('oneaccess.platform_update')->forceRelease();
+        Cache::lock('shieldpass.platform_update')->forceRelease();
     }
 
     /**
@@ -206,7 +206,7 @@ class GitHubPlatformUpdater
             $this->releaseStaleLock();
         }
 
-        $lock = Cache::lock('oneaccess.platform_update', 90);
+        $lock = Cache::lock('shieldpass.platform_update', 90);
         if (! $lock->get()) {
             return [
                 'ok' => false,
@@ -522,15 +522,15 @@ class GitHubPlatformUpdater
             }
 
             // Also sync bundled WP plugin source and prebuilt ZIP so Integration Settings always serves the latest version
-            $wpSrc = $repoExtractRoot.'/wp-plugin/techvizo-rmb-connect';
-            $wpDst = dirname(base_path()).'/wp-plugin/techvizo-rmb-connect';
+            $wpSrc = $repoExtractRoot.'/wp-plugin/shieldpass-connect';
+            $wpDst = dirname(base_path()).'/wp-plugin/shieldpass-connect';
             if (is_dir($wpSrc) && is_writable(dirname(base_path()))) {
                 File::ensureDirectoryExists(dirname($wpDst));
                 File::copyDirectory($wpSrc, $wpDst);
             }
-            $distPluginZip = $repoExtractRoot.'/dist/techvizo-rmb-connect.zip';
+            $distPluginZip = $repoExtractRoot.'/dist/shieldpass-connect.zip';
             if (is_file($distPluginZip)) {
-                $targetZip = config('oneaccess.plugin_zip_path');
+                $targetZip = config('shieldpass.plugin_zip_path');
                 File::ensureDirectoryExists(dirname($targetZip));
                 File::copy($distPluginZip, $targetZip);
             }
@@ -547,12 +547,12 @@ class GitHubPlatformUpdater
 
     private function repackageWordPressPlugin(): bool
     {
-        $pluginDir = dirname(base_path()).'/wp-plugin/techvizo-rmb-connect';
+        $pluginDir = dirname(base_path()).'/wp-plugin/shieldpass-connect';
         if (! is_dir($pluginDir) || ! class_exists(ZipArchive::class)) {
             return false;
         }
 
-        $targetZip = config('oneaccess.plugin_zip_path');
+        $targetZip = config('shieldpass.plugin_zip_path');
         File::ensureDirectoryExists(dirname($targetZip));
 
         $zip = new ZipArchive();
@@ -562,7 +562,7 @@ class GitHubPlatformUpdater
 
         $files = File::allFiles($pluginDir);
         foreach ($files as $file) {
-            $relPath = 'techvizo-rmb-connect/'.str_replace('\\', '/', $file->getRelativePathname());
+            $relPath = 'shieldpass-connect/'.str_replace('\\', '/', $file->getRelativePathname());
             $zip->addFile($file->getPathname(), $relPath);
         }
         $zip->close();

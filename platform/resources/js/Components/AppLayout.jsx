@@ -34,7 +34,7 @@ import {
 import BrandLogo, { BrandMark } from '@/Components/BrandLogo';
 import UserAvatar from '@/Components/UserAvatar';
 
-const SIDEBAR_STORAGE_KEY = 'oneaccess_sidebar_collapsed';
+const SIDEBAR_STORAGE_KEY = 'shieldpass_sidebar_collapsed';
 
 function readInitialSidebarCollapsed() {
     if (typeof window === 'undefined') return false;

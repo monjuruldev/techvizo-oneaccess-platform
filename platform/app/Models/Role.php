@@ -22,7 +22,7 @@ class Role extends Model
         self::SCOPE_BRANCH,
     ];
 
-    public const CACHE_KEY = 'oneaccess.roles.catalog';
+    public const CACHE_KEY = 'shieldpass.roles.catalog';
 
     protected $fillable = [
         'slug',
@@ -100,7 +100,7 @@ class Role extends Model
         $catalog = self::allCached()->where('is_active', true);
 
         if ($catalog->isEmpty()) {
-            return config('oneaccess.roles', []);
+            return config('shieldpass.roles', []);
         }
 
         if ($actor->isSuperAdmin()) {
@@ -144,7 +144,7 @@ class Role extends Model
     {
         $catalog = self::allCached();
         if ($catalog->isEmpty()) {
-            return config('oneaccess.roles', []);
+            return config('shieldpass.roles', []);
         }
 
         return $catalog->mapWithKeys(fn (self $r) => [$r->slug => $r->name])->all();
@@ -158,7 +158,7 @@ class Role extends Model
     public static function defaultSystemPermissions(): array
     {
         return [
-            User::ROLE_SUPER_ADMIN => array_keys(config('oneaccess.permissions_catalog', [])),
+            User::ROLE_SUPER_ADMIN => array_keys(config('shieldpass.permissions_catalog', [])),
             User::ROLE_ADMIN => [
                 'companies.view',
                 'companies.manage',

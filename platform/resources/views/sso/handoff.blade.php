@@ -75,15 +75,15 @@
         <p>Establishing a single-use, signed WordPress session as <strong>{{ ! empty($wpUserLogin) ? $wpUserLogin . ' (' . $wpRole . ')' : $wpRole }}</strong>. Token expires in {{ $ttl }}s.</p>
         <div class="meta">{{ $websiteUrl }}</div>
 
-        <form id="oneaccess-sso-form" method="POST" action="{{ $callbackUrl }}">
-            <input type="hidden" name="oneaccess_token" value="{{ $token }}">
-            <input type="hidden" name="oneaccess_site_key" value="{{ $siteKey }}">
+        <form id="shieldpass-sso-form" method="POST" action="{{ $callbackUrl }}">
+            <input type="hidden" name="shieldpass_token" value="{{ $token }}">
+            <input type="hidden" name="shieldpass_site_key" value="{{ $siteKey }}">
             <button type="submit">Continue to WordPress Admin</button>
         </form>
     </main>
     <script>
         (function () {
-            var form = document.getElementById('oneaccess-sso-form');
+            var form = document.getElementById('shieldpass-sso-form');
             if (form) {
                 form.submit();
             }

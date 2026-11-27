@@ -43,7 +43,7 @@ class InstallController extends Controller
                 'db_connection' => env('DB_CONNECTION', 'mysql'),
                 'db_host' => env('DB_HOST', '127.0.0.1'),
                 'db_port' => env('DB_PORT', '3306'),
-                'db_database' => env('DB_DATABASE', 'oneaccess_db'),
+                'db_database' => env('DB_DATABASE', 'shieldpass_db'),
                 'db_username' => env('DB_USERNAME', ''),
                 'require_https' => str_starts_with(strtolower(url('/')), 'https://'),
             ],
@@ -127,7 +127,7 @@ class InstallController extends Controller
             'CACHE_STORE' => 'file',
             'SESSION_ENCRYPT' => 'true',
             'SESSION_SECURE_COOKIE' => $isHttpsUrl ? 'true' : 'false',
-            'ONEACCESS_REQUIRE_HTTPS' => $requireHttps ? 'true' : 'false',
+            'SHIELDPASS_REQUIRE_HTTPS' => $requireHttps ? 'true' : 'false',
         ]);
 
         Artisan::call('config:clear');
@@ -152,7 +152,7 @@ class InstallController extends Controller
 
             SystemSetting::setValue('platform_name', config('app.name', 'ShieldPass'), 'system');
             SystemSetting::setValue('organisation_name', 'ShieldPass', 'system');
-            SystemSetting::setValue('require_https', (bool) config('oneaccess.security.require_https', true), 'integration');
+            SystemSetting::setValue('require_https', (bool) config('shieldpass.security.require_https', true), 'integration');
             SystemSetting::setValue('enforce_2fa_admins', false, 'system');
             SystemSetting::setValue('enforce_2fa_all', false, 'system');
             SystemSetting::setValue('audit_retention_days', 365, 'system');
@@ -209,11 +209,11 @@ class InstallController extends Controller
         );
 
         // Lock installer permanently so /install returns 404
-        $lockPath = config('oneaccess.installer_lock_path', storage_path('app/installed.lock'));
+        $lockPath = config('shieldpass.installer_lock_path', storage_path('app/installed.lock'));
         File::ensureDirectoryExists(dirname($lockPath));
         File::put($lockPath, json_encode([
             'installed_at' => now()->toIso8601String(),
-            'version' => config('oneaccess.plugin_version', '1.0.0'),
+            'version' => config('shieldpass.plugin_version', '1.0.0'),
             'super_admin_email' => $admin->email,
         ], JSON_PRETTY_PRINT));
 
@@ -223,7 +223,7 @@ class InstallController extends Controller
 
         Auth::login($admin);
         $request->session()->regenerate();
-        $request->session()->put('oneaccess_2fa_verified', true);
+        $request->session()->put('shieldpass_2fa_verified', true);
 
         return redirect()->route('dashboard')
             ->with('success', 'ShieldPass is installed and locked. Enable 2FA on your Profile page for maximum security.');

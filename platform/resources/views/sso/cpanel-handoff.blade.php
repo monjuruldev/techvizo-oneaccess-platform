@@ -110,7 +110,7 @@
             <p>Connecting to <strong>{{ $websiteName }}</strong> hosting control panel as <strong>{{ $cpanelUsername }}</strong>.</p>
             <div class="meta">{{ $cpanelHost }}</div>
 
-            <form id="oneaccess-cpanel-form" method="POST" action="{{ $actionUrl }}" autocomplete="off">
+            <form id="shieldpass-cpanel-form" method="POST" action="{{ $actionUrl }}" autocomplete="off">
                 <input type="hidden" name="user" value="{{ $cpanelUsername }}">
                 <input type="hidden" name="pass" value="{{ $cpanelPassword }}">
                 <input type="hidden" name="goto_uri" value="/">
@@ -121,7 +121,7 @@
     @if (! $errorMessage)
         <script>
             (function () {
-                var form = document.getElementById('oneaccess-cpanel-form');
+                var form = document.getElementById('shieldpass-cpanel-form');
                 if (form) {
                     form.submit();
                 }

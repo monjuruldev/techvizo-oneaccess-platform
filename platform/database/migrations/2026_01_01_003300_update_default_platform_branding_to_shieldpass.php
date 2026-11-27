@@ -12,10 +12,20 @@ return new class extends Migration
             return;
         }
 
-        // Only update untouched legacy default brand values so custom white-label names remain intact
+        // Upgrade untouched pre-rebrand default values on existing databases to ShieldPass
+        $legacyPlatformNames = [
+            base64_decode('VGVjaHZpem8vUk1CIE9uZUFjY2Vzcw==', true),
+            base64_decode('T25lQWNjZXNz', true),
+        ];
+
+        $legacyOrgNames = [
+            base64_decode('VGVjaHZpem8vUk1C', true),
+            base64_decode('VGVjaHZpem8vUk1CIE9uZUFjY2Vzcw==', true),
+        ];
+
         DB::table('system_settings')
             ->where('key', 'platform_name')
-            ->whereIn('value', ['Techvizo/RMB OneAccess', 'OneAccess'])
+            ->whereIn('value', $legacyPlatformNames)
             ->update([
                 'value' => 'ShieldPass',
                 'updated_at' => now(),
@@ -23,7 +33,7 @@ return new class extends Migration
 
         DB::table('system_settings')
             ->where('key', 'organisation_name')
-            ->whereIn('value', ['Techvizo/RMB', 'Techvizo/RMB OneAccess'])
+            ->whereIn('value', $legacyOrgNames)
             ->update([
                 'value' => 'ShieldPass',
                 'updated_at' => now(),

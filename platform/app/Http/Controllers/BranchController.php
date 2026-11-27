@@ -274,7 +274,7 @@ class BranchController extends Controller
             'name' => trim($validated['name']),
             'code' => $code,
             'status' => $validated['status'],
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(24)),
             'location' => $validated['location'] ?? null,
             'country' => ($validated['country'] ?? '') !== '' ? trim((string) $validated['country']) : null,
             'region' => ($validated['region'] ?? '') !== '' ? trim((string) $validated['region']) : null,
@@ -359,7 +359,7 @@ class BranchController extends Controller
         );
 
         $branch->forceFill([
-            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(24)),
         ])->save();
 
         $this->audit->log('security', 'branch.api_key_rotated', "Rotated WordPress Auto-Connect API key for branch {$branch->name}.", [

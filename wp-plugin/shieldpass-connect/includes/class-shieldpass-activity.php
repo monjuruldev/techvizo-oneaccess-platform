@@ -8,7 +8,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Captures key WordPress site activities and syncs all local audit logs
  * securely to the central ShieldPass platform over HMAC-signed HTTPS.
  */
-class OneAccess_Activity {
+class ShieldPass_Activity {
 
     /**
      * Whether new local logs were recorded during this request and need syncing on shutdown.
@@ -111,15 +111,15 @@ class OneAccess_Activity {
             return false;
         }
 
-        $settings = OneAccess_Storage::get_settings();
-        $secret   = OneAccess_Storage::get_site_secret();
+        $settings = ShieldPass_Storage::get_settings();
+        $secret   = ShieldPass_Storage::get_site_secret();
 
         if ( empty( $settings['connected'] ) || empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || $secret === '' ) {
             return false;
         }
 
         $after_id = isset( $settings['last_synced_log_id'] ) ? absint( $settings['last_synced_log_id'] ) : 0;
-        $logs     = OneAccess_Storage::unsynced_logs( $after_id, 50 );
+        $logs     = ShieldPass_Storage::unsynced_logs( $after_id, 50 );
 
         if ( empty( $logs ) ) {
             self::$dirty = false;
@@ -131,7 +131,7 @@ class OneAccess_Activity {
         $path     = '/api/v1/plugin/sync-logs';
         $endpoint = rtrim( $settings['platform_url'], '/' ) . $path;
         $raw_body = wp_json_encode( array( 'logs' => $logs ) );
-        $headers  = OneAccess_Crypto::build_request_headers(
+        $headers  = ShieldPass_Crypto::build_request_headers(
             $settings['site_key'],
             $secret,
             'POST',
@@ -144,7 +144,7 @@ class OneAccess_Activity {
             array(
                 'timeout'   => 4,
                 'blocking'  => true,
-                'sslverify' => OneAccess_Updater::platform_sslverify( $settings ),
+                'sslverify' => ShieldPass_Updater::platform_sslverify( $settings ),
                 'headers'   => $headers,
                 'body'      => $raw_body,
             )
@@ -163,16 +163,16 @@ class OneAccess_Activity {
                 $settings['last_error']    = '';
                 $settings['last_error_at'] = '';
             }
-            OneAccess_Storage::save_settings( $settings );
+            ShieldPass_Storage::save_settings( $settings );
             self::$dirty = false;
             $ok          = true;
-        } elseif ( ! is_wp_error( $response ) && OneAccess_Updater::handle_remote_unlock_response( $settings, $secret, json_decode( wp_remote_retrieve_body( $response ), true ) ) ) {
+        } elseif ( ! is_wp_error( $response ) && ShieldPass_Updater::handle_remote_unlock_response( $settings, $secret, json_decode( wp_remote_retrieve_body( $response ), true ) ) ) {
             self::$dirty = false;
         } else {
             $err_msg = is_wp_error( $response )
                 ? $response->get_error_message()
                 : ( 'HTTP ' . (int) wp_remote_retrieve_response_code( $response ) );
-            OneAccess_Storage::set_last_error( 'Activity log sync failed: ' . $err_msg );
+            ShieldPass_Storage::set_last_error( 'Activity log sync failed: ' . $err_msg );
         }
 
         self::$syncing = false;
@@ -180,12 +180,12 @@ class OneAccess_Activity {
     }
 
     public function on_wp_login( $user_login, $user ) {
-        if ( class_exists( 'OneAccess_SSO' ) && OneAccess_SSO::$in_sso_login ) {
+        if ( class_exists( 'ShieldPass_SSO' ) && ShieldPass_SSO::$in_sso_login ) {
             return;
         }
 
         $ctx = self::user_context( $user instanceof WP_User ? $user : null );
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'wp.user_login',
             'success',
             'Native WordPress login by user ' . sanitize_text_field( (string) $user_login ) . '.',
@@ -196,7 +196,7 @@ class OneAccess_Activity {
     public function on_wp_login_failed( $username, $error = null ) {
         $reason = ( is_wp_error( $error ) && $error->get_error_code() ) ? ' (' . $error->get_error_code() . ')' : '';
         $uname  = sanitize_text_field( (string) $username );
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'wp.login_failed',
             'failure',
             'Failed WordPress login attempt for "' . $uname . '"' . $reason . '.',
@@ -211,7 +211,7 @@ class OneAccess_Activity {
         $ctx  = self::user_context( $user instanceof WP_User && $user->ID > 0 ? $user : null );
         $name = ( $user instanceof WP_User && $user->ID > 0 ) ? $user->user_login : 'unknown';
 
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'wp.user_logout',
             'success',
             'WordPress user ' . $name . ' signed out.',
@@ -221,7 +221,7 @@ class OneAccess_Activity {
 
     public function on_plugin_activated( $plugin, $network_wide = false ) {
         $label = self::plugin_label( $plugin );
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'wp.plugin_activated',
             'success',
             'Activated WordPress plugin: ' . $label . ( $network_wide ? ' (network-wide)' : '' ) . '.',
@@ -231,7 +231,7 @@ class OneAccess_Activity {
 
     public function on_plugin_deactivated( $plugin, $network_wide = false ) {
         $label = self::plugin_label( $plugin );
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'wp.plugin_deactivated',
             'success',
             'Deactivated WordPress plugin: ' . $label . ( $network_wide ? ' (network-wide)' : '' ) . '.',
@@ -245,7 +245,7 @@ class OneAccess_Activity {
             ? 'Switched WordPress theme from "' . $old_name . '" to "' . $new_name . '".'
             : 'Switched WordPress theme to "' . $new_name . '".';
 
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'wp.theme_switched',
             'success',
             $msg,
@@ -275,16 +275,16 @@ class OneAccess_Activity {
             $event = $action === 'install' ? 'wp.plugin_installed' : 'wp.plugin_updated';
             $verb  = $action === 'install' ? 'Installed' : 'Updated';
 
-            OneAccess_Storage::log_event( $event, 'success', $verb . ' WordPress plugin(s): ' . $list . '.', $ctx );
+            ShieldPass_Storage::log_event( $event, 'success', $verb . ' WordPress plugin(s): ' . $list . '.', $ctx );
         } elseif ( $type === 'theme' ) {
             $themes = ! empty( $options['themes'] ) && is_array( $options['themes'] ) ? implode( ', ', array_slice( $options['themes'], 0, 10 ) ) : 'theme';
             $event  = $action === 'install' ? 'wp.theme_installed' : 'wp.theme_updated';
             $verb   = $action === 'install' ? 'Installed' : 'Updated';
 
-            OneAccess_Storage::log_event( $event, 'success', $verb . ' WordPress theme(s): ' . $themes . '.', $ctx );
+            ShieldPass_Storage::log_event( $event, 'success', $verb . ' WordPress theme(s): ' . $themes . '.', $ctx );
         } elseif ( $type === 'core' ) {
             global $wp_version;
-            OneAccess_Storage::log_event(
+            ShieldPass_Storage::log_event(
                 'wp.core_updated',
                 'success',
                 'Updated WordPress core (current version: ' . $wp_version . ').',
@@ -294,7 +294,7 @@ class OneAccess_Activity {
     }
 
     public function on_user_register( $user_id ) {
-        if ( class_exists( 'OneAccess_SSO' ) && OneAccess_SSO::$in_sso_login ) {
+        if ( class_exists( 'ShieldPass_SSO' ) && ShieldPass_SSO::$in_sso_login ) {
             return;
         }
 
@@ -302,7 +302,7 @@ class OneAccess_Activity {
         $label   = $created ? ( $created->user_login . ' <' . $created->user_email . '>' ) : ( 'User #' . absint( $user_id ) );
         $roles   = ( $created && is_array( $created->roles ) ) ? implode( ', ', $created->roles ) : 'none';
 
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'wp.user_created',
             'success',
             'Created WordPress user ' . $label . ' (role: ' . $roles . ').',
@@ -315,7 +315,7 @@ class OneAccess_Activity {
             ? ( $user->user_login . ' <' . $user->user_email . '>' )
             : ( 'User #' . absint( $user_id ) );
 
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'wp.user_deleted',
             'success',
             'Deleted WordPress user ' . $label . '.',
@@ -324,7 +324,7 @@ class OneAccess_Activity {
     }
 
     public function on_set_user_role( $user_id, $role, $old_roles ) {
-        if ( class_exists( 'OneAccess_SSO' ) && OneAccess_SSO::$in_sso_login ) {
+        if ( class_exists( 'ShieldPass_SSO' ) && ShieldPass_SSO::$in_sso_login ) {
             return;
         }
         // Ignore initial role assignment during brand-new user creation or internal revocation
@@ -336,7 +336,7 @@ class OneAccess_Activity {
         $label    = $target ? $target->user_login : ( 'User #' . absint( $user_id ) );
         $previous = is_array( $old_roles ) ? implode( ', ', $old_roles ) : 'none';
 
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'wp.user_role_changed',
             'success',
             'Changed WordPress role for ' . $label . ' from "' . $previous . '" to "' . sanitize_key( (string) $role ) . '".',
@@ -364,28 +364,28 @@ class OneAccess_Activity {
         $ctx       = self::current_actor_context();
 
         if ( $new_status === 'publish' && $old_status !== 'publish' ) {
-            OneAccess_Storage::log_event(
+            ShieldPass_Storage::log_event(
                 'wp.post_published',
                 'success',
                 'Published ' . $type_name . ': "' . $title . '" (ID #' . $post->ID . ').',
                 $ctx
             );
         } elseif ( $new_status === 'publish' && $old_status === 'publish' ) {
-            OneAccess_Storage::log_event(
+            ShieldPass_Storage::log_event(
                 'wp.post_updated',
                 'success',
                 'Updated published ' . $type_name . ': "' . $title . '" (ID #' . $post->ID . ').',
                 $ctx
             );
         } elseif ( $new_status === 'trash' && $old_status !== 'trash' ) {
-            OneAccess_Storage::log_event(
+            ShieldPass_Storage::log_event(
                 'wp.post_trashed',
                 'success',
                 'Moved ' . $type_name . ' to trash: "' . $title . '" (ID #' . $post->ID . ').',
                 $ctx
             );
         } elseif ( $old_status === 'publish' && $new_status !== 'publish' ) {
-            OneAccess_Storage::log_event(
+            ShieldPass_Storage::log_event(
                 'wp.post_unpublished',
                 'success',
                 'Unpublished ' . $type_name . ': "' . $title . '" (' . $old_status . ' -> ' . $new_status . ').',
@@ -403,7 +403,7 @@ class OneAccess_Activity {
         }
 
         $new_display = is_scalar( $value ) ? (string) $value : wp_json_encode( $value );
-        OneAccess_Storage::log_event(
+        ShieldPass_Storage::log_event(
             'wp.settings_changed',
             'success',
             'Updated WordPress setting "' . sanitize_key( (string) $option ) . '" to "' . substr( $new_display, 0, 120 ) . '".',
@@ -434,7 +434,7 @@ class OneAccess_Activity {
             return array();
         }
 
-        $emp_id = get_user_meta( $user->ID, '_oneaccess_employee_id', true );
+        $emp_id = get_user_meta( $user->ID, '_shieldpass_employee_id', true );
         $role   = ( is_array( $user->roles ) && ! empty( $user->roles ) ) ? (string) reset( $user->roles ) : null;
 
         $ctx = array(
