@@ -2,7 +2,7 @@
 
 return [
     'platform_name' => env('APP_NAME', 'Techvizo/RMB OneAccess'),
-    'plugin_version' => '1.1.9',
+    'plugin_version' => '1.2.0',
     'plugin_zip_path' => storage_path('app/plugins/techvizo-rmb-connect.zip'),
     'installer_lock_path' => storage_path('app/installed.lock'),
 

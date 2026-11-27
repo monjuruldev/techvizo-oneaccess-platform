@@ -135,6 +135,7 @@ class HandleInertiaRequests extends Middleware
                     'permissions' => $user->resolvedPermissions(),
                     'can_view_companies' => $user->hasPermission('companies.view') && $user->hasGlobalCompanyScope(),
                     'can_manage_companies' => $user->hasPermission('companies.manage') && $user->hasGlobalCompanyScope(),
+                    'can_manage_company_settings' => $user->isCompanyScoped() && $user->company_id !== null,
                     'can_view_branches' => $user->hasPermission('branches.view') && $user->hasGlobalBranchScope(),
                     'can_manage_branches' => $user->hasPermission('branches.manage') && $user->hasGlobalBranchScope(),
                     'can_manage_employees' => $user->hasPermission('employees.view') || $user->hasPermission('employees.manage'),

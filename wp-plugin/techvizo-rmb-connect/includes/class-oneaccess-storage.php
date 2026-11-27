@@ -342,10 +342,17 @@ class OneAccess_Storage {
             'last_heartbeat_at'         => '',
             'last_heartbeat_latency_ms' => null,
             'last_update_check_at'      => '',
-            'last_synced_log_id'        => 0,
-            'installed_plugin_version'  => '',
-            'last_error'                => '',
-            'last_error_at'             => '',
+            'last_synced_log_id'                    => 0,
+            'installed_plugin_version'              => '',
+            'last_error'                            => '',
+            'last_error_at'                         => '',
+            'wp_policy_source'                      => 'global',
+            'wp_password_rotation_enabled'          => false,
+            'wp_password_rotation_roles'            => array( 'administrator', 'editor', 'author', 'contributor' ),
+            'wp_password_rotation_interval_minutes' => 60,
+            'wp_session_destroy_after_login'        => false,
+            'wp_session_ttl_minutes'                => 60,
+            'last_password_rotation_at'             => 0,
         );
 
         $saved = get_option( ONEACCESS_CONNECT_OPTION_KEY, array() );
@@ -358,6 +365,79 @@ class OneAccess_Storage {
 
     public static function save_settings( array $settings ) {
         update_option( ONEACCESS_CONNECT_OPTION_KEY, $settings, false );
+    }
+
+    /**
+     * Return the normalized WordPress password rotation & ephemeral session policy synced from OneAccess.
+     *
+     * @return array<string, mixed>
+     */
+    public static function get_security_policy() {
+        $settings = self::get_settings();
+        $roles    = isset( $settings['wp_password_rotation_roles'] ) && is_array( $settings['wp_password_rotation_roles'] )
+            ? array_values( array_unique( array_filter( array_map( 'sanitize_key', $settings['wp_password_rotation_roles'] ) ) ) )
+            : array();
+
+        return array(
+            'source'                             => ( isset( $settings['wp_policy_source'] ) && $settings['wp_policy_source'] === 'company' ) ? 'company' : 'global',
+            'password_rotation_enabled'          => ! empty( $settings['wp_password_rotation_enabled'] ),
+            'password_rotation_roles'            => $roles,
+            'password_rotation_interval_minutes' => max( 15, min( 10080, isset( $settings['wp_password_rotation_interval_minutes'] ) ? (int) $settings['wp_password_rotation_interval_minutes'] : 60 ) ),
+            'session_destroy_after_login'        => ! empty( $settings['wp_session_destroy_after_login'] ),
+            'session_ttl_minutes'                => max( 5, min( 1440, isset( $settings['wp_session_ttl_minutes'] ) ? (int) $settings['wp_session_ttl_minutes'] : 60 ) ),
+            'last_password_rotation_at'          => isset( $settings['last_password_rotation_at'] ) ? (int) $settings['last_password_rotation_at'] : 0,
+        );
+    }
+
+    /**
+     * Persist a synced WP security policy payload received from OneAccess and update WP-Cron schedule accordingly.
+     *
+     * @param array<string, mixed> $policy
+     * @return array<string, mixed>
+     */
+    public static function apply_security_policy( array $policy ) {
+        $settings = self::get_settings();
+
+        $allowed = is_array( $settings['allowed_roles'] ) ? $settings['allowed_roles'] : array( 'administrator', 'shop_manager', 'editor', 'author', 'contributor', 'subscriber' );
+        $raw_roles = isset( $policy['password_rotation_roles'] ) && is_array( $policy['password_rotation_roles'] )
+            ? $policy['password_rotation_roles']
+            : array();
+        $clean_roles = array();
+        foreach ( $raw_roles as $slug ) {
+            $key = sanitize_key( (string) $slug );
+            if ( $key !== '' && in_array( $key, $allowed, true ) && ! in_array( $key, $clean_roles, true ) ) {
+                $clean_roles[] = $key;
+            }
+        }
+
+        $rotation_enabled = ! empty( $policy['password_rotation_enabled'] ) && ! empty( $clean_roles );
+        $interval         = isset( $policy['password_rotation_interval_minutes'] )
+            ? max( 15, min( 10080, (int) $policy['password_rotation_interval_minutes'] ) )
+            : 60;
+        $session_destroy  = ! empty( $policy['session_destroy_after_login'] );
+        $session_ttl      = isset( $policy['session_ttl_minutes'] )
+            ? max( 5, min( 1440, (int) $policy['session_ttl_minutes'] ) )
+            : 60;
+        $source           = ( isset( $policy['source'] ) && $policy['source'] === 'company' ) ? 'company' : 'global';
+
+        $settings['wp_policy_source']                      = $source;
+        $settings['wp_password_rotation_enabled']          = $rotation_enabled;
+        $settings['wp_password_rotation_roles']            = $clean_roles;
+        $settings['wp_password_rotation_interval_minutes'] = $interval;
+        $settings['wp_session_destroy_after_login']        = $session_destroy;
+        $settings['wp_session_ttl_minutes']                = $session_ttl;
+
+        self::save_settings( $settings );
+
+        if ( $rotation_enabled ) {
+            if ( ! wp_next_scheduled( 'oneaccess_connect_rotate_passwords' ) ) {
+                wp_schedule_event( time() + 60, 'oneaccess_15min', 'oneaccess_connect_rotate_passwords' );
+            }
+        } else {
+            wp_clear_scheduled_hook( 'oneaccess_connect_rotate_passwords' );
+        }
+
+        return self::get_security_policy();
     }
 
     public static function get_site_secret() {

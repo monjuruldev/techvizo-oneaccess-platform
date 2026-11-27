@@ -8,8 +8,10 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\GitHubPlatformUpdater;
 use App\Services\SuperAdminAuthorizer;
+use App\Services\WpSecurityPolicyService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -38,6 +40,7 @@ class SystemSettingsController extends Controller
         private readonly AuditLogger $audit,
         private readonly GitHubPlatformUpdater $githubUpdater,
         private readonly SuperAdminAuthorizer $superAdminAuth,
+        private readonly WpSecurityPolicyService $wpSecurity,
     ) {}
 
     public function index(Request $request): Response
@@ -45,6 +48,8 @@ class SystemSettingsController extends Controller
         /** @var User $actor */
         $actor = $request->user();
         abort_unless($actor->isSuperAdmin(), 403);
+
+        $wpGlobal = $this->wpSecurity->globalPolicy();
 
         return Inertia::render('SystemSettings/Index', [
             'settings' => [
@@ -67,7 +72,13 @@ class SystemSettingsController extends Controller
                 'mail_password_set' => SystemSetting::getValue('mail_password', '') !== '',
                 'mail_from_address' => SystemSetting::getValue('mail_from_address', ''),
                 'mail_from_name' => SystemSetting::getValue('mail_from_name', ''),
+                'wp_password_rotation_enabled' => $wpGlobal['wp_password_rotation_enabled'],
+                'wp_password_rotation_roles' => $wpGlobal['wp_password_rotation_roles'],
+                'wp_password_rotation_interval_minutes' => $wpGlobal['wp_password_rotation_interval_minutes'],
+                'wp_session_destroy_after_login' => $wpGlobal['wp_session_destroy_after_login'],
+                'wp_session_ttl_minutes' => $wpGlobal['wp_session_ttl_minutes'],
             ],
+            'wpRoles' => $this->wpSecurity->availableRoles(),
             'github' => $this->githubUpdater->getConfig(),
             'githubStatus' => $this->githubUpdater->currentStatus(),
             'diagnostics' => [
@@ -92,6 +103,8 @@ class SystemSettingsController extends Controller
         $actor = $request->user();
         abort_unless($actor->isSuperAdmin(), 403);
 
+        $validWpRoles = array_keys($this->wpSecurity->availableRoles());
+
         $validated = $request->validate([
             'platform_name' => ['required', 'string', 'max:120'],
             'organisation_name' => ['required', 'string', 'max:120'],
@@ -113,7 +126,47 @@ class SystemSettingsController extends Controller
             'clear_mail_password' => ['sometimes', 'boolean'],
             'mail_from_address' => ['nullable', 'email', 'max:190'],
             'mail_from_name' => ['nullable', 'string', 'max:120'],
+            'wp_password_rotation_enabled' => ['sometimes', 'boolean'],
+            'wp_password_rotation_roles' => ['sometimes', 'array'],
+            'wp_password_rotation_roles.*' => ['string', Rule::in($validWpRoles)],
+            'wp_password_rotation_interval_minutes' => ['sometimes', 'integer', 'min:15', 'max:10080'],
+            'wp_session_destroy_after_login' => ['sometimes', 'boolean'],
+            'wp_session_ttl_minutes' => ['sometimes', 'integer', 'min:5', 'max:1440'],
         ]);
+
+        $wpKeys = [
+            'wp_password_rotation_enabled',
+            'wp_password_rotation_roles',
+            'wp_password_rotation_interval_minutes',
+            'wp_session_destroy_after_login',
+            'wp_session_ttl_minutes',
+        ];
+        $hasWpUpdate = collect($wpKeys)->contains(fn (string $k) => array_key_exists($k, $validated));
+        if ($hasWpUpdate) {
+            $currentWp = $this->wpSecurity->globalPolicy();
+            $nextRotationOn = array_key_exists('wp_password_rotation_enabled', $validated)
+                ? (bool) $validated['wp_password_rotation_enabled']
+                : $currentWp['wp_password_rotation_enabled'];
+            $nextRoles = array_key_exists('wp_password_rotation_roles', $validated)
+                ? $this->wpSecurity->sanitizeRoles($validated['wp_password_rotation_roles'], false)
+                : $currentWp['wp_password_rotation_roles'];
+
+            if ($nextRotationOn && $nextRoles === []) {
+                return back()->withErrors([
+                    'wp_password_rotation_roles' => 'Select at least one WordPress role when Password Rotation is enabled.',
+                ]);
+            }
+
+            $this->wpSecurity->saveGlobalPolicy([
+                'wp_password_rotation_enabled' => $nextRotationOn,
+                'wp_password_rotation_roles' => $nextRoles,
+                'wp_password_rotation_interval_minutes' => $validated['wp_password_rotation_interval_minutes'] ?? $currentWp['wp_password_rotation_interval_minutes'],
+                'wp_session_destroy_after_login' => array_key_exists('wp_session_destroy_after_login', $validated)
+                    ? (bool) $validated['wp_session_destroy_after_login']
+                    : $currentWp['wp_session_destroy_after_login'],
+                'wp_session_ttl_minutes' => $validated['wp_session_ttl_minutes'] ?? $currentWp['wp_session_ttl_minutes'],
+            ], $actor->id);
+        }
 
         $serverEnabled = array_key_exists('two_factor_server_enabled', $validated)
             ? (bool) $validated['two_factor_server_enabled']
@@ -159,6 +212,9 @@ class SystemSettingsController extends Controller
         }
 
         foreach ($validated as $key => $value) {
+            if (in_array($key, $wpKeys, true) || is_array($value)) {
+                continue;
+            }
             SystemSetting::setValue($key, $value, 'system', false, $actor->id);
         }
 

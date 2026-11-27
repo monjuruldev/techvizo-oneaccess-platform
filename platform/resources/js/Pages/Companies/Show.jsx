@@ -20,6 +20,7 @@ import {
     MapPin,
     Plus,
     RefreshCw,
+    Save,
     Search,
     Server,
     ShieldCheck,
@@ -37,6 +38,7 @@ import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
+import WpSecurityPolicyCard from '@/Components/WpSecurityPolicyCard';
 
 function QuotaBar({ count, limit, tone = 'bg-zinc-900' }) {
     if (!limit) {
@@ -63,6 +65,9 @@ export default function CompaniesShow({
     projects = [],
     websites = [],
     recentLogs = [],
+    wpSecurityPolicy = null,
+    globalWpSecurityPolicy = null,
+    wpRoles = {},
     canManageCompanies = false,
     canManageBranches = false,
 }) {
@@ -116,6 +121,24 @@ export default function CompaniesShow({
         contact_email: '',
         notes: '',
     });
+
+    const wpSecurityForm = useForm({
+        wp_policy_override: Boolean(wpSecurityPolicy?.wp_policy_override ?? false),
+        wp_password_rotation_enabled: Boolean(wpSecurityPolicy?.wp_password_rotation_enabled ?? false),
+        wp_password_rotation_roles: Array.isArray(wpSecurityPolicy?.wp_password_rotation_roles)
+            ? wpSecurityPolicy.wp_password_rotation_roles
+            : ['administrator', 'editor', 'author', 'contributor'],
+        wp_password_rotation_interval_minutes: wpSecurityPolicy?.wp_password_rotation_interval_minutes ?? 60,
+        wp_session_destroy_after_login: Boolean(wpSecurityPolicy?.wp_session_destroy_after_login ?? false),
+        wp_session_ttl_minutes: wpSecurityPolicy?.wp_session_ttl_minutes ?? 60,
+    });
+
+    const handleSaveWpSecurity = (e) => {
+        e.preventDefault();
+        wpSecurityForm.put(`/companies/${company.id}/wp-security`, {
+            preserveScroll: true,
+        });
+    };
 
     const openEditBranch = (branch) => {
         setEditingBranch(branch);
@@ -762,6 +785,44 @@ export default function CompaniesShow({
                         onPageChange={logsPage.setPage}
                     />
                 </div>
+            ),
+        },
+        {
+            id: 'wp-security',
+            label: 'WP Security Settings',
+            icon: KeyRound,
+            content: (
+                <form onSubmit={handleSaveWpSecurity} className="space-y-4">
+                    <WpSecurityPolicyCard
+                        idPrefix={`co-${company.id}-wp-sec`}
+                        title={`${company.name} — WordPress Password Rotation & Ephemeral Login Sessions`}
+                        subtitle="Inherit the server-wide Global policy or toggle Override On to enforce company-specific role rotation, interval duration, and post-login session destruction."
+                        data={wpSecurityForm.data}
+                        setData={wpSecurityForm.setData}
+                        errors={wpSecurityForm.errors}
+                        wpRoles={wpRoles}
+                        isCompanyOverride
+                        globalPolicy={globalWpSecurityPolicy}
+                        readOnly={!canManageCompanies}
+                        footer={
+                            canManageCompanies ? (
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <p className="text-xs text-zinc-500">
+                                        Applied automatically to all websites in {company.name} on SSO login, verify, and health sync.
+                                    </p>
+                                    <button
+                                        type="submit"
+                                        disabled={wpSecurityForm.processing}
+                                        className="inline-flex min-h-[38px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                                    >
+                                        <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>{wpSecurityForm.processing ? 'Saving…' : 'Save Company WP Security'}</span>
+                                    </button>
+                                </div>
+                            ) : null
+                        }
+                    />
+                </form>
             ),
         },
     ];

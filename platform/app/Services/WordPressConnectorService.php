@@ -16,6 +16,7 @@ class WordPressConnectorService
     public function __construct(
         private readonly SigningService $signer,
         private readonly AuditLogger $audit,
+        private readonly WpSecurityPolicyService $wpSecurity,
     ) {}
 
     /**
@@ -70,6 +71,8 @@ class WordPressConnectorService
         $expiresAt = $now + $ttl;
         $jti = $this->signer->generateJti();
 
+        $wpSecurityPolicy = $this->wpSecurity->toPluginPayload($website);
+
         $payload = [
             'ver' => 1,
             'iss' => rtrim((string) config('app.url'), '/'),
@@ -84,6 +87,7 @@ class WordPressConnectorService
             'wp_user_id' => $wpUserId,
             'wp_user_login' => $wpUserLogin,
             'redirect_to' => $website->admin_path ?: '/wp-admin/',
+            'wp_security_policy' => $wpSecurityPolicy,
         ];
 
         $signedToken = $this->signer->signLoginPayload($payload, $website->site_secret);
@@ -138,6 +142,7 @@ class WordPressConnectorService
             'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
             'site_key' => $website->site_key,
             'callback_confirm_url' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
+            'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
         ];
 
         $result = $this->sendSignedPost($website, $path, $payload);
@@ -211,6 +216,7 @@ class WordPressConnectorService
             'site_key' => $website->site_key,
             'checked_at' => now()->toIso8601String(),
             'force_refresh' => $forceRefreshUpdates,
+            'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
         ]);
 
         if ($result['ok']) {

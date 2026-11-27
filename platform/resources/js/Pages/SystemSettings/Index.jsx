@@ -24,8 +24,9 @@ import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import PasswordInput from '@/Components/PasswordInput';
 import ToggleSwitch from '@/Components/ToggleSwitch';
+import WpSecurityPolicyCard from '@/Components/WpSecurityPolicyCard';
 
-export default function SystemSettingsIndex({ settings, github, githubStatus, diagnostics }) {
+export default function SystemSettingsIndex({ settings, wpRoles = {}, github, githubStatus, diagnostics }) {
     const { auth } = usePage().props;
     const [showWebhookModal, setShowWebhookModal] = useState(false);
     const [copiedWebhook, setCopiedWebhook] = useState(false);
@@ -42,6 +43,13 @@ export default function SystemSettingsIndex({ settings, github, githubStatus, di
         enforce_2fa_all: Boolean(settings?.enforce_2fa_all ?? false),
         block_user_mgmt_admin: Boolean(settings?.block_user_mgmt_admin ?? true),
         block_user_mgmt_super_admin: Boolean(settings?.block_user_mgmt_super_admin ?? true),
+        wp_password_rotation_enabled: Boolean(settings?.wp_password_rotation_enabled ?? false),
+        wp_password_rotation_roles: Array.isArray(settings?.wp_password_rotation_roles)
+            ? settings.wp_password_rotation_roles
+            : ['administrator', 'editor', 'author', 'contributor'],
+        wp_password_rotation_interval_minutes: settings?.wp_password_rotation_interval_minutes ?? 60,
+        wp_session_destroy_after_login: Boolean(settings?.wp_session_destroy_after_login ?? false),
+        wp_session_ttl_minutes: settings?.wp_session_ttl_minutes ?? 60,
         mail_mailer: settings?.mail_mailer || 'env',
         mail_host: settings?.mail_host || '',
         mail_port: settings?.mail_port ?? 587,
@@ -362,6 +370,17 @@ export default function SystemSettingsIndex({ settings, github, githubStatus, di
                         </section>
                     </div>
                 </div>
+
+                {/* SECTION 1B: GLOBAL WORDPRESS PASSWORD ROTATION & EPHEMERAL SESSION DESTROYER */}
+                <WpSecurityPolicyCard
+                    idPrefix="global-wp-sec"
+                    title="Global WordPress Password Rotation & Ephemeral Login Sessions"
+                    subtitle="Default server-wide security policy for connected WordPress sites. Individual companies can override these rules in Company Settings."
+                    data={policyForm.data}
+                    setData={policyForm.setData}
+                    errors={policyForm.errors}
+                    wpRoles={wpRoles}
+                />
 
                 {/* SECTION 2: OUTBOUND EMAIL DELIVERY FOR EMAIL OTP */}
                 <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white">

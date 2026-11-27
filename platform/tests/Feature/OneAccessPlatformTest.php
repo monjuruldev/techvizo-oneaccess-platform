@@ -2853,4 +2853,223 @@ class OneAccessPlatformTest extends TestCase
         $this->assertNotNull($siteB1);
         $this->assertNotNull($empB1);
     }
+
+    public function test_wp_password_rotation_and_ephemeral_session_policy_global_and_company_override(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+
+        $companyA = Company::query()->create([
+            'name' => 'Alpha Security Co',
+            'code' => 'ALPHA-SEC',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $branchA = Branch::query()->create([
+            'company_id' => $companyA->id,
+            'name' => 'Alpha HQ Branch',
+            'code' => 'ASEC-HQ',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $siteA = $this->createWebsite([
+            'name' => 'Alpha Site',
+            'company_id' => $companyA->id,
+            'branch_id' => $branchA->id,
+            'connection_status' => Website::STATUS_CONNECTED,
+        ]);
+
+        $companyB = Company::query()->create([
+            'name' => 'Beta Security Co',
+            'code' => 'BETA-SEC',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $branchB = Branch::query()->create([
+            'company_id' => $companyB->id,
+            'name' => 'Beta HQ Branch',
+            'code' => 'BSEC-HQ',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $siteB = $this->createWebsite([
+            'name' => 'Beta Site',
+            'company_id' => $companyB->id,
+            'branch_id' => $branchB->id,
+            'connection_status' => Website::STATUS_CONNECTED,
+        ]);
+
+        $masterB = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $companyB->id]);
+        $branchAdminB = $this->createUser(User::ROLE_BRANCH_ADMIN, ['company_id' => $companyB->id, 'branch_id' => $branchB->id]);
+        $employeeB = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $companyB->id, 'branch_id' => $branchB->id]);
+
+        // 1. Global Settings page exposes all available WordPress roles and default WP security policy
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/settings')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('SystemSettings/Index')
+                ->where('settings.wp_password_rotation_enabled', false)
+                ->where('settings.wp_session_destroy_after_login', false)
+                ->has('wpRoles.administrator')
+                ->has('wpRoles.editor')
+                ->has('wpRoles.author')
+                ->has('wpRoles.contributor')
+                ->has('wpRoles.shop_manager')
+                ->has('wpRoles.subscriber')
+            );
+
+        // 2. Enabling global WP password rotation with 0 selected roles fails validation
+        $baseGlobal = [
+            'platform_name' => 'Techvizo/RMB OneAccess',
+            'organisation_name' => 'Techvizo/RMB',
+            'enforce_2fa_all' => false,
+            'enforce_2fa_admins' => true,
+            'audit_retention_days' => 365,
+        ];
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/settings', array_merge($baseGlobal, [
+                'wp_password_rotation_enabled' => true,
+                'wp_password_rotation_roles' => [],
+                'wp_password_rotation_interval_minutes' => 60,
+                'wp_session_destroy_after_login' => true,
+                'wp_session_ttl_minutes' => 45,
+            ]))
+            ->assertSessionHasErrors('wp_password_rotation_roles');
+
+        // 3. Super Admin saves Global WP Password Rotation (4 roles, 60 min) + Ephemeral Session Destroyer (45 min)
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/settings', array_merge($baseGlobal, [
+                'wp_password_rotation_enabled' => true,
+                'wp_password_rotation_roles' => ['administrator', 'editor', 'author', 'contributor'],
+                'wp_password_rotation_interval_minutes' => 60,
+                'wp_session_destroy_after_login' => true,
+                'wp_session_ttl_minutes' => 45,
+            ]))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success');
+
+        // 4. Company A (override = false) inherits Global policy inside signed SSO token & auto-connect response
+        $connector = app(\App\Services\WordPressConnectorService::class);
+        $signer = app(SigningService::class);
+
+        $issuedA = $connector->issueLoginToken($superAdmin, $siteA);
+        $payloadA = $signer->verifyLoginToken($issuedA['token'], $siteA->site_secret);
+        $this->assertIsArray($payloadA);
+        $this->assertSame('global', $payloadA['wp_security_policy']['source']);
+        $this->assertTrue($payloadA['wp_security_policy']['password_rotation_enabled']);
+        $this->assertSame(['administrator', 'editor', 'author', 'contributor'], $payloadA['wp_security_policy']['password_rotation_roles']);
+        $this->assertSame(60, $payloadA['wp_security_policy']['password_rotation_interval_minutes']);
+        $this->assertTrue($payloadA['wp_security_policy']['session_destroy_after_login']);
+        $this->assertSame(45, $payloadA['wp_security_policy']['session_ttl_minutes']);
+
+        // Auto-connect for Company A also receives the synced Global policy
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => $companyA->encodedApiKey(),
+            'site_name' => 'Alpha Auto Sync',
+            'site_url' => 'https://autosync.alpha-sec.test',
+        ])->assertOk()->assertJsonPath('wp_security_policy.source', 'global')
+            ->assertJsonPath('wp_security_policy.password_rotation_enabled', true)
+            ->assertJsonPath('wp_security_policy.session_destroy_after_login', true)
+            ->assertJsonPath('wp_security_policy.session_ttl_minutes', 45);
+
+        // 5. Company Details page shows Company WP security settings & validation blocks empty roles when override+rotation ON
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/companies/{$companyA->id}")
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Companies/Show')
+                ->where('wpSecurityPolicy.wp_policy_override', false)
+                ->where('globalWpSecurityPolicy.wp_password_rotation_enabled', true)
+                ->where('effectiveWpSecurityPolicy.source', 'global')
+                ->has('wpRoles.editor')
+            );
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/companies/{$companyA->id}/wp-security", [
+                'wp_policy_override' => true,
+                'wp_password_rotation_enabled' => true,
+                'wp_password_rotation_roles' => [],
+                'wp_password_rotation_interval_minutes' => 120,
+                'wp_session_destroy_after_login' => false,
+                'wp_session_ttl_minutes' => 30,
+            ])
+            ->assertSessionHasErrors('wp_password_rotation_roles');
+
+        // 6. Server Admin enables Company A override (editor+author, 120 min, session destroyer OFF)
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/companies/{$companyA->id}/wp-security", [
+                'wp_policy_override' => true,
+                'wp_password_rotation_enabled' => true,
+                'wp_password_rotation_roles' => ['editor', 'author'],
+                'wp_password_rotation_interval_minutes' => 120,
+                'wp_session_destroy_after_login' => false,
+                'wp_session_ttl_minutes' => 30,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success');
+
+        $siteA->refresh();
+        $issuedAOverride = $connector->issueLoginToken($superAdmin, $siteA);
+        $payloadAOverride = $signer->verifyLoginToken($issuedAOverride['token'], $siteA->site_secret);
+        $this->assertSame('company', $payloadAOverride['wp_security_policy']['source']);
+        $this->assertTrue($payloadAOverride['wp_security_policy']['password_rotation_enabled']);
+        $this->assertSame(['editor', 'author'], $payloadAOverride['wp_security_policy']['password_rotation_roles']);
+        $this->assertSame(120, $payloadAOverride['wp_security_policy']['password_rotation_interval_minutes']);
+        $this->assertFalse($payloadAOverride['wp_security_policy']['session_destroy_after_login']);
+
+        // Company B (override still OFF) continues inheriting Global policy
+        $issuedBGlobal = $connector->issueLoginToken($superAdmin, $siteB);
+        $payloadBGlobal = $signer->verifyLoginToken($issuedBGlobal['token'], $siteB->site_secret);
+        $this->assertSame('global', $payloadBGlobal['wp_security_policy']['source']);
+        $this->assertSame(60, $payloadBGlobal['wp_security_policy']['password_rotation_interval_minutes']);
+        $this->assertTrue($payloadBGlobal['wp_security_policy']['session_destroy_after_login']);
+
+        // 7. Company B Master Admin accesses /company-settings and sets own Company B override
+        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/company-settings')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Companies/Settings')
+                ->where('company.id', $companyB->id)
+                ->where('wpSecurityPolicy.wp_policy_override', false)
+                ->where('globalWpSecurityPolicy.wp_password_rotation_enabled', true)
+            );
+
+        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/company-settings', [
+                'wp_policy_override' => true,
+                'wp_password_rotation_enabled' => true,
+                'wp_password_rotation_roles' => ['administrator', 'contributor'],
+                'wp_password_rotation_interval_minutes' => 30,
+                'wp_session_destroy_after_login' => true,
+                'wp_session_ttl_minutes' => 15,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success');
+
+        $siteB->refresh();
+        $issuedBOverride = $connector->issueLoginToken($superAdmin, $siteB);
+        $payloadBOverride = $signer->verifyLoginToken($issuedBOverride['token'], $siteB->site_secret);
+        $this->assertSame('company', $payloadBOverride['wp_security_policy']['source']);
+        $this->assertSame(['administrator', 'contributor'], $payloadBOverride['wp_security_policy']['password_rotation_roles']);
+        $this->assertSame(30, $payloadBOverride['wp_security_policy']['password_rotation_interval_minutes']);
+        $this->assertTrue($payloadBOverride['wp_security_policy']['session_destroy_after_login']);
+        $this->assertSame(15, $payloadBOverride['wp_security_policy']['session_ttl_minutes']);
+
+        // 8. Access control isolation: Master Admin B cannot edit Company A; Branch Admin & Employee blocked from /company-settings
+        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/companies/{$companyA->id}/wp-security", ['wp_policy_override' => false])
+            ->assertForbidden();
+
+        $this->actingAs($branchAdminB)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/company-settings')
+            ->assertForbidden();
+
+        $this->actingAs($employeeB)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/company-settings', ['wp_policy_override' => true])
+            ->assertForbidden();
+    }
 }

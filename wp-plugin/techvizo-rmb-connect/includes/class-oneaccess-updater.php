@@ -407,6 +407,11 @@ class OneAccess_Updater {
             $settings['last_error_at']             = '';
             OneAccess_Storage::save_settings( $settings );
 
+            if ( is_array( $body ) && ! empty( $body['wp_security_policy'] ) && is_array( $body['wp_security_policy'] ) ) {
+                OneAccess_Storage::apply_security_policy( $body['wp_security_policy'] );
+                OneAccess_SSO::rotate_due_passwords( false );
+            }
+
             OneAccess_Storage::log_event( 'site.heartbeat_ok', 'success', 'Verified signed connection heartbeat with OneAccess (' . $latency_ms . 'ms).' );
 
             return array(
@@ -624,6 +629,9 @@ class OneAccess_Updater {
         }
 
         if ( $code === 200 ) {
+            if ( is_array( $body ) && ! empty( $body['wp_security_policy'] ) && is_array( $body['wp_security_policy'] ) ) {
+                OneAccess_Storage::apply_security_policy( $body['wp_security_policy'] );
+            }
             set_transient( self::STATUS_TRANSIENT_KEY, 'connected', 10 );
         }
 

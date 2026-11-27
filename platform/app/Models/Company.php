@@ -34,6 +34,12 @@ class Company extends Model
         'max_websites',
         'max_users',
         'notes',
+        'wp_policy_override',
+        'wp_password_rotation_enabled',
+        'wp_password_rotation_roles',
+        'wp_password_rotation_interval_minutes',
+        'wp_session_destroy_after_login',
+        'wp_session_ttl_minutes',
         'suspended_at',
         'created_by',
     ];
@@ -49,6 +55,12 @@ class Company extends Model
             'max_branches' => 'integer',
             'max_websites' => 'integer',
             'max_users' => 'integer',
+            'wp_policy_override' => 'boolean',
+            'wp_password_rotation_enabled' => 'boolean',
+            'wp_password_rotation_roles' => 'array',
+            'wp_password_rotation_interval_minutes' => 'integer',
+            'wp_session_destroy_after_login' => 'boolean',
+            'wp_session_ttl_minutes' => 'integer',
             'suspended_at' => 'datetime',
         ];
     }

@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Techvizo/RMB Connect (OneAccess)
  * Plugin URI:        https://techvizo.com
- * Description:       Secure connector plugin for the Techvizo/RMB OneAccess centralised website access platform. Validates single-use signed authentication tokens, enforces permitted WordPress roles, captures & syncs live WordPress activity logs, supports instant remote session revocation, and checks OneAccess for signed plugin updates.
- * Version:           1.1.9
+ * Description:       Secure connector plugin for the Techvizo/RMB OneAccess centralised website access platform. Validates single-use signed authentication tokens, enforces permitted WordPress roles, supports scheduled WP password rotation & ephemeral post-login session destruction, captures & syncs live WordPress activity logs, supports instant remote session revocation, and checks OneAccess for signed plugin updates.
+ * Version:           1.2.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Techvizo/RMB
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-define( 'ONEACCESS_CONNECT_VERSION', '1.1.9' );
+define( 'ONEACCESS_CONNECT_VERSION', '1.2.0' );
 define( 'ONEACCESS_CONNECT_FILE', __FILE__ );
 define( 'ONEACCESS_CONNECT_BASENAME', plugin_basename( __FILE__ ) );
 define( 'ONEACCESS_CONNECT_DIR', plugin_dir_path( __FILE__ ) );
@@ -30,6 +30,24 @@ require_once ONEACCESS_CONNECT_DIR . 'includes/class-oneaccess-updater.php';
 require_once ONEACCESS_CONNECT_DIR . 'includes/class-oneaccess-admin.php';
 
 /**
+ * Register a 15-minute WP-Cron recurrence for password rotation checks.
+ *
+ * @param array<string, array<string, mixed>> $schedules
+ * @return array<string, array<string, mixed>>
+ */
+function oneaccess_connect_cron_schedules( $schedules ) {
+    if ( ! isset( $schedules['oneaccess_15min'] ) ) {
+        $schedules['oneaccess_15min'] = array(
+            'interval' => 15 * MINUTE_IN_SECONDS,
+            'display'  => 'Every 15 Minutes (OneAccess Password Rotation)',
+        );
+    }
+
+    return $schedules;
+}
+add_filter( 'cron_schedules', 'oneaccess_connect_cron_schedules' );
+
+/**
  * Plugin activation: create custom tables for atomic replay protection and local audit logs.
  */
 function oneaccess_connect_activate() {
@@ -37,17 +55,21 @@ function oneaccess_connect_activate() {
     if ( ! wp_next_scheduled( 'oneaccess_connect_cleanup_tokens' ) ) {
         wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', 'oneaccess_connect_cleanup_tokens' );
     }
+    $policy = OneAccess_Storage::get_security_policy();
+    if ( ! empty( $policy['password_rotation_enabled'] ) && ! empty( $policy['password_rotation_roles'] ) ) {
+        if ( ! wp_next_scheduled( 'oneaccess_connect_rotate_passwords' ) ) {
+            wp_schedule_event( time() + 60, 'oneaccess_15min', 'oneaccess_connect_rotate_passwords' );
+        }
+    }
 }
 register_activation_hook( __FILE__, 'oneaccess_connect_activate' );
 
 /**
- * Plugin deactivation: clear scheduled cleanup event.
+ * Plugin deactivation: clear scheduled cleanup & rotation events.
  */
 function oneaccess_connect_deactivate() {
-    $timestamp = wp_next_scheduled( 'oneaccess_connect_cleanup_tokens' );
-    if ( $timestamp ) {
-        wp_unschedule_event( $timestamp, 'oneaccess_connect_cleanup_tokens' );
-    }
+    wp_clear_scheduled_hook( 'oneaccess_connect_cleanup_tokens' );
+    wp_clear_scheduled_hook( 'oneaccess_connect_rotate_passwords' );
 }
 register_deactivation_hook( __FILE__, 'oneaccess_connect_deactivate' );
 
@@ -56,6 +78,7 @@ register_deactivation_hook( __FILE__, 'oneaccess_connect_deactivate' );
  */
 function oneaccess_connect_init() {
     add_action( 'oneaccess_connect_cleanup_tokens', array( 'OneAccess_Storage', 'cleanup_expired_tokens' ) );
+    add_action( 'oneaccess_connect_rotate_passwords', array( 'OneAccess_SSO', 'rotate_due_passwords' ) );
 
     OneAccess_Updater::maybe_sync_version_change();
 

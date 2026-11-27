@@ -93,6 +93,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
             heading: 'Configuration',
             items: [
                 { label: 'Integrations', href: '/integrations', icon: Plug, show: user?.can_manage_integrations },
+                { label: 'Company Settings', href: '/company-settings', icon: Settings, show: user?.can_manage_company_settings },
                 { label: 'My Profile', href: '/profile', icon: UserIcon, show: true },
                 { label: 'Role Manager', href: '/roles', icon: SlidersHorizontal, show: user?.can_manage_roles },
                 { label: 'System Settings', href: '/settings', icon: Settings, show: user?.can_manage_settings },

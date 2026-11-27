@@ -62,11 +62,16 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::middleware('permission:companies.manage')->group(function (): void {
         Route::post('/companies', [CompanyController::class, 'store'])->name('companies.store');
         Route::put('/companies/{company}', [CompanyController::class, 'update'])->name('companies.update');
+        Route::put('/companies/{company}/wp-security', [CompanyController::class, 'updateWpSecurity'])->name('companies.wp-security.update');
         Route::post('/companies/{company}/suspend', [CompanyController::class, 'suspend'])->name('companies.suspend');
         Route::post('/companies/{company}/activate', [CompanyController::class, 'activate'])->name('companies.activate');
         Route::post('/companies/{company}/rotate-key', [CompanyController::class, 'rotateApiKey'])->name('companies.rotate-key');
         Route::delete('/companies/{company}', [CompanyController::class, 'destroy'])->name('companies.destroy');
     });
+
+    // 1a-ii. Company Settings (for Company Master Admins managing their own company's WP security policy)
+    Route::get('/company-settings', [CompanyController::class, 'companySettings'])->name('company-settings.index');
+    Route::put('/company-settings', [CompanyController::class, 'updateOwnWpSecurity'])->name('company-settings.update');
 
     // 1b. Multi-Branch Management (Server Super Admin, Server Admin, Company Master Admin)
     Route::middleware('permission:branches.view,branches.manage')->group(function (): void {

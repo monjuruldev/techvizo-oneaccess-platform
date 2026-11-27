@@ -9,6 +9,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\AuditLogger;
+use App\Services\WpSecurityPolicyService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,10 @@ use Inertia\Response;
 
 class CompanyController extends Controller
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly WpSecurityPolicyService $wpSecurity,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -222,9 +226,119 @@ class CompanyController extends Controller
             'projects' => $projects,
             'websites' => $websites,
             'recentLogs' => $recentLogs,
+            'wpSecurityPolicy' => $this->wpSecurity->companySettingsForUi($company),
+            'globalWpSecurityPolicy' => $this->wpSecurity->globalPolicy(),
+            'effectiveWpSecurityPolicy' => $this->wpSecurity->effectivePolicyForCompany($company),
+            'wpRoles' => $this->wpSecurity->availableRoles(),
             'canManageCompanies' => $canManage,
             'canManageBranches' => $actor->hasPermission('branches.manage'),
         ]);
+    }
+
+    public function updateWpSecurity(Request $request, Company $company): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->hasPermission('companies.manage') && $actor->hasGlobalCompanyScope(), 403);
+
+        return $this->persistCompanyWpSecurity($request, $company, $actor);
+    }
+
+    public function companySettings(Request $request): Response
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isCompanyScoped() && $actor->company_id !== null, 403);
+
+        $company = Company::query()->findOrFail($actor->company_id);
+
+        return Inertia::render('Companies/Settings', [
+            'company' => [
+                'id' => $company->id,
+                'name' => $company->name,
+                'code' => $company->code,
+                'status' => $company->status,
+            ],
+            'wpSecurityPolicy' => $this->wpSecurity->companySettingsForUi($company),
+            'globalWpSecurityPolicy' => $this->wpSecurity->globalPolicy(),
+            'effectiveWpSecurityPolicy' => $this->wpSecurity->effectivePolicyForCompany($company),
+            'wpRoles' => $this->wpSecurity->availableRoles(),
+        ]);
+    }
+
+    public function updateOwnWpSecurity(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isCompanyScoped() && $actor->company_id !== null, 403);
+
+        $company = Company::query()->findOrFail($actor->company_id);
+
+        return $this->persistCompanyWpSecurity($request, $company, $actor);
+    }
+
+    private function persistCompanyWpSecurity(Request $request, Company $company, User $actor): RedirectResponse
+    {
+        $validWpRoles = array_keys($this->wpSecurity->availableRoles());
+
+        $validated = $request->validate([
+            'wp_policy_override' => ['required', 'boolean'],
+            'wp_password_rotation_enabled' => ['required', 'boolean'],
+            'wp_password_rotation_roles' => ['present', 'array'],
+            'wp_password_rotation_roles.*' => ['string', Rule::in($validWpRoles)],
+            'wp_password_rotation_interval_minutes' => ['required', 'integer', 'min:15', 'max:10080'],
+            'wp_session_destroy_after_login' => ['required', 'boolean'],
+            'wp_session_ttl_minutes' => ['required', 'integer', 'min:5', 'max:1440'],
+        ]);
+
+        $override = (bool) $validated['wp_policy_override'];
+        $rotationOn = (bool) $validated['wp_password_rotation_enabled'];
+        $roles = $this->wpSecurity->sanitizeRoles($validated['wp_password_rotation_roles'] ?? [], false);
+
+        if ($override && $rotationOn && $roles === []) {
+            return back()->withErrors([
+                'wp_password_rotation_roles' => 'Select at least one WordPress role when Password Rotation is enabled.',
+            ]);
+        }
+
+        $company->forceFill([
+            'wp_policy_override' => $override,
+            'wp_password_rotation_enabled' => $rotationOn,
+            'wp_password_rotation_roles' => $roles,
+            'wp_password_rotation_interval_minutes' => (int) $validated['wp_password_rotation_interval_minutes'],
+            'wp_session_destroy_after_login' => (bool) $validated['wp_session_destroy_after_login'],
+            'wp_session_ttl_minutes' => (int) $validated['wp_session_ttl_minutes'],
+        ])->save();
+
+        $this->audit->log(
+            'security',
+            'company.wp_security_updated',
+            $override
+                ? "Updated custom WordPress password rotation & session security override for {$company->name}."
+                : "Switched {$company->name} back to inheriting Global WordPress security settings.",
+            [
+                'actor_id' => $actor->id,
+                'company_id' => $company->id,
+                'metadata' => [
+                    'wp_policy_override' => $override,
+                    'wp_password_rotation_enabled' => $rotationOn,
+                    'wp_password_rotation_roles' => $roles,
+                    'wp_password_rotation_interval_minutes' => (int) $validated['wp_password_rotation_interval_minutes'],
+                    'wp_session_destroy_after_login' => (bool) $validated['wp_session_destroy_after_login'],
+                    'wp_session_ttl_minutes' => (int) $validated['wp_session_ttl_minutes'],
+                ],
+            ],
+            'warning',
+            'success',
+            $request
+        );
+
+        return back()->with(
+            'success',
+            $override
+                ? "Saved custom WordPress security policy override for '{$company->name}'."
+                : "'{$company->name}' now inherits Global WordPress security settings."
+        );
     }
 
     public function store(Request $request): RedirectResponse

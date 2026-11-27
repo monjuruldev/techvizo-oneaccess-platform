@@ -263,6 +263,11 @@ class OneAccess_Admin {
         OneAccess_Storage::set_site_secret( $settings, (string) $body['site_secret'] );
         OneAccess_Storage::save_settings( $settings );
 
+        if ( ! empty( $body['wp_security_policy'] ) && is_array( $body['wp_security_policy'] ) ) {
+            OneAccess_Storage::apply_security_policy( $body['wp_security_policy'] );
+            OneAccess_SSO::rotate_due_passwords( false );
+        }
+
         OneAccess_Storage::log_event( 'site.auto_connected', 'success', 'Website automatically registered via API Key, synced inventory, and locked with OneAccess.' );
         $this->redirect_notice( 'success', 'Connected & Locked! This website, plugins, themes, and activity logs are now synced with Techvizo/RMB OneAccess.', 'connection' );
     }
@@ -1371,6 +1376,55 @@ class OneAccess_Admin {
                     <div class="oa-kv-val">
                         <strong><?php echo (int) $stats['total']; ?></strong> logged • <strong><?php echo (int) $stats['logins_success']; ?></strong> logins • <strong><?php echo (int) $stats['failures']; ?></strong> blocked
                     </div>
+                </div>
+            </div>
+        </div>
+
+        <?php
+        $sec_policy = OneAccess_Storage::get_security_policy();
+        $last_rot   = ! empty( $sec_policy['last_password_rotation_at'] ) ? gmdate( 'Y-m-d H:i:s \U\T\C', (int) $sec_policy['last_password_rotation_at'] ) : 'Pending next cycle';
+        ?>
+        <div class="oa-card">
+            <h3 class="oa-card-title">Synced WordPress Password Rotation &amp; Ephemeral Session Policy</h3>
+            <p class="oa-card-sub">
+                Managed centrally from OneAccess (<?php echo $sec_policy['source'] === 'company' ? '<strong>Company Override</strong>' : '<strong>Global Settings</strong>'; ?>). Synced automatically on login, verify, and heartbeat.
+            </p>
+            <div class="oa-grid-2">
+                <div>
+                    <div class="oa-kv-label">Automatic Password Rotation</div>
+                    <div class="oa-kv-val">
+                        <?php if ( ! empty( $sec_policy['password_rotation_enabled'] ) ) : ?>
+                            <span class="oa-pill oa-pill-green">Active — Every <?php echo (int) $sec_policy['password_rotation_interval_minutes']; ?> min</span>
+                        <?php else : ?>
+                            <span class="oa-pill oa-pill-gray">Off</span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <div>
+                    <div class="oa-kv-label">Protected WP Roles</div>
+                    <div class="oa-kv-val">
+                        <?php if ( ! empty( $sec_policy['password_rotation_enabled'] ) && ! empty( $sec_policy['password_rotation_roles'] ) ) : ?>
+                            <?php foreach ( $sec_policy['password_rotation_roles'] as $r_slug ) : ?>
+                                <code style="margin-right:4px;"><?php echo esc_html( $r_slug ); ?></code>
+                            <?php endforeach; ?>
+                        <?php else : ?>
+                            —
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <div>
+                    <div class="oa-kv-label">Ephemeral Session Destroyer</div>
+                    <div class="oa-kv-val">
+                        <?php if ( ! empty( $sec_policy['session_destroy_after_login'] ) ) : ?>
+                            <span class="oa-pill oa-pill-green">Active — Destroy after <?php echo (int) $sec_policy['session_ttl_minutes']; ?> min &amp; on logout</span>
+                        <?php else : ?>
+                            <span class="oa-pill oa-pill-gray">Off (Standard WP Session)</span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <div>
+                    <div class="oa-kv-label">Last Scheduled Password Rotation</div>
+                    <div class="oa-kv-val"><?php echo esc_html( $last_rot ); ?></div>
                 </div>
             </div>
         </div>

@@ -15,6 +15,7 @@ use App\Services\AuditLogger;
 use App\Services\SigningService;
 use App\Services\SuperAdminAuthorizer;
 use App\Services\WordPressConnectorService;
+use App\Services\WpSecurityPolicyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -27,6 +28,7 @@ class PluginCallbackController extends Controller
         private readonly AuditLogger $audit,
         private readonly WordPressConnectorService $connector,
         private readonly SuperAdminAuthorizer $superAdminAuth,
+        private readonly WpSecurityPolicyService $wpSecurity,
     ) {}
 
     /**
@@ -112,6 +114,7 @@ class PluginCallbackController extends Controller
             'default_wp_user_id' => $website->default_wp_user_id,
             'default_wp_user_login' => $website->default_wp_user_login,
             'default_wp_role' => $website->default_wp_role,
+            'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
             'platform_url' => rtrim((string) config('app.url'), '/'),
             'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
             'confirm_endpoint' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
@@ -307,6 +310,7 @@ class PluginCallbackController extends Controller
             'default_wp_user_id' => $website->default_wp_user_id,
             'default_wp_user_login' => $website->default_wp_user_login,
             'default_wp_role' => $website->default_wp_role,
+            'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
             'platform_url' => rtrim((string) config('app.url'), '/'),
             'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
             'confirm_endpoint' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
@@ -397,6 +401,7 @@ class PluginCallbackController extends Controller
         return response()->json([
             'status' => 'connected',
             'connection_status' => $resolved->connection_status,
+            'wp_security_policy' => $this->wpSecurity->toPluginPayload($resolved),
             'server_time' => time(),
         ]);
     }
@@ -561,7 +566,11 @@ class PluginCallbackController extends Controller
             $this->connector->ingestWordPressLogs($website, $request->input('recent_logs'));
         }
 
-        return response()->json(['status' => 'ok', 'server_time' => time()]);
+        return response()->json([
+            'status' => 'ok',
+            'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
+            'server_time' => time(),
+        ]);
     }
 
     /**

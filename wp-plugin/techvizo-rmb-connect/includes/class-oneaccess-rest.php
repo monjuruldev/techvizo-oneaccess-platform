@@ -199,6 +199,11 @@ class OneAccess_REST {
         $settings['last_heartbeat_at'] = gmdate( 'c' );
         OneAccess_Storage::save_settings( $settings );
 
+        if ( is_array( $params ) && ! empty( $params['wp_security_policy'] ) && is_array( $params['wp_security_policy'] ) ) {
+            OneAccess_Storage::apply_security_policy( $params['wp_security_policy'] );
+            OneAccess_SSO::rotate_due_passwords( false );
+        }
+
         OneAccess_Storage::log_event( 'site.verified', 'success', 'Verified secure connection with OneAccess central platform.' );
 
         return new WP_REST_Response( self::telemetry_payload( 'verified', true ), 200 );
@@ -211,6 +216,11 @@ class OneAccess_REST {
         $settings                      = OneAccess_Storage::get_settings();
         $settings['last_heartbeat_at'] = gmdate( 'c' );
         OneAccess_Storage::save_settings( $settings );
+
+        if ( is_array( $params ) && ! empty( $params['wp_security_policy'] ) && is_array( $params['wp_security_policy'] ) ) {
+            OneAccess_Storage::apply_security_policy( $params['wp_security_policy'] );
+            OneAccess_SSO::rotate_due_passwords( false );
+        }
 
         return new WP_REST_Response( self::telemetry_payload( 'healthy', $force_refresh ), 200 );
     }
@@ -360,6 +370,7 @@ class OneAccess_REST {
         $settings['last_error_at']         = '';
         OneAccess_Storage::set_site_secret( $settings, '' );
         OneAccess_Storage::save_settings( $settings );
+        wp_clear_scheduled_hook( 'oneaccess_connect_rotate_passwords' );
         delete_transient( OneAccess_Updater::CACHE_KEY );
         delete_transient( OneAccess_Updater::STATUS_TRANSIENT_KEY );
         OneAccess_Updater::clear_wp_update_response();
@@ -599,10 +610,11 @@ class OneAccess_REST {
             'managed_users'     => $managed_count,
             'wp_users'          => self::collect_wp_users(),
             'default_wp_user'   => self::default_wp_user(),
-            'installed_plugins' => $inventory['installed_plugins'],
-            'installed_themes'  => $inventory['installed_themes'],
-            'recent_logs'       => OneAccess_Storage::export_recent_logs( 50 ),
-            'server_time'       => time(),
+            'installed_plugins'  => $inventory['installed_plugins'],
+            'installed_themes'   => $inventory['installed_themes'],
+            'recent_logs'        => OneAccess_Storage::export_recent_logs( 50 ),
+            'wp_security_policy' => OneAccess_Storage::get_security_policy(),
+            'server_time'        => time(),
         );
     }
 }
