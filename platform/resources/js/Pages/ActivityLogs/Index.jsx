@@ -17,6 +17,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
     const user = auth?.user;
     const [selectedIds, setSelectedIds] = useState([]);
     const [showConfirmBulk, setShowConfirmBulk] = useState(false);
+    const [bulkDeleting, setBulkDeleting] = useState(false);
     const [selectedLog, setSelectedLog] = useState(null);
     const [showFilters, setShowFilters] = useState(false);
 
@@ -55,7 +56,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
         f.per_page !== '25' ? f.per_page : '',
     ].filter(Boolean).length;
 
-    const visibleIds = logs.data.map((l) => l.id);
+    const visibleIds = (logs?.data || []).map((l) => l.id);
     const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
 
     const toggleSelectAll = () => {
@@ -83,13 +84,16 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
     };
 
     const executeBulkDelete = () => {
+        if (bulkDeleting || selectedIds.length === 0) return;
         router.delete('/activity-logs/bulk', {
             data: { ids: selectedIds },
             preserveScroll: true,
+            onStart: () => setBulkDeleting(true),
             onSuccess: () => {
                 setSelectedIds([]);
                 setShowConfirmBulk(false);
             },
+            onFinish: () => setBulkDeleting(false),
         });
     };
 
@@ -534,10 +538,11 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
                     </button>
                     <button
                         type="button"
+                        disabled={bulkDeleting}
                         onClick={executeBulkDelete}
-                        className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700"
+                        className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                     >
-                        Delete Selected Logs
+                        {bulkDeleting ? 'Deleting…' : 'Delete Selected Logs'}
                     </button>
                 </div>
             </ModalDialog>

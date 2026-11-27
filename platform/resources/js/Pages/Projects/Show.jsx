@@ -17,6 +17,7 @@ export default function ProjectsShow({ project, employees, companies = [], branc
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showDelete, setShowDelete] = useState(false);
+    const [deleting, setDeleting] = useState(false);
     const websitesPage = useClientPagination(project.websites || [], 10);
     const membersPage = useClientPagination(project.members || [], 10);
 
@@ -343,7 +344,20 @@ export default function ProjectsShow({ project, employees, companies = [], branc
             <ModalDialog open={showDelete} onClose={() => setShowDelete(false)} title="Delete Project?" description="Attached websites will remain registered as unassigned websites." maxWidth="max-w-md">
                 <div className="flex justify-end gap-3 pt-2">
                     <button type="button" autoFocus onClick={() => setShowDelete(false)} className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700">Cancel</button>
-                    <button type="button" onClick={() => router.delete(`/projects/${project.id}`)} className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white">Delete Project</button>
+                    <button
+                        type="button"
+                        disabled={deleting}
+                        onClick={() => {
+                            if (deleting) return;
+                            router.delete(`/projects/${project.id}`, {
+                                onStart: () => setDeleting(true),
+                                onFinish: () => setDeleting(false),
+                            });
+                        }}
+                        className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                    >
+                        {deleting ? 'Deleting…' : 'Delete Project'}
+                    </button>
                 </div>
             </ModalDialog>
         </AppLayout>

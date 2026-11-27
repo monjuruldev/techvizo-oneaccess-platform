@@ -753,11 +753,23 @@ class EmployeeController extends Controller
         $deletedRoleSlug = $employee->role;
         $deletedRole = $employee->roleLabel();
         $deletedBranchId = $employee->branch_id;
+        $deletedAvatarPath = $employee->avatar_path;
 
         // Cleanly kill central & WordPress sessions and revoke permissions before deleting
         $this->offboarding->offboardEmployee($employee, $actor, 'user_deleted');
 
         $employee->delete();
+
+        if ($deletedAvatarPath) {
+            try {
+                $abs = storage_path('app/'.ltrim((string) $deletedAvatarPath, '/'));
+                if (is_file($abs)) {
+                    @unlink($abs);
+                }
+            } catch (\Throwable) {
+                // Non-fatal avatar file cleanup
+            }
+        }
 
         $this->audit->log('employee', 'employee.deleted', "Permanently deleted user account {$deletedName} ({$deletedEmail}, {$deletedRole}).", [
             'actor_id' => $actor->id,

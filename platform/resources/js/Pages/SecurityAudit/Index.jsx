@@ -249,7 +249,13 @@ export default function SecurityAuditIndex({ metrics, securityEvents, revocation
                                     <ActionIconButton
                                         icon={LogOut}
                                         label={`Force Logout ${sess.user?.name || 'session'}`}
-                                        onClick={() => router.delete(`/security-audit/sessions/${sess.id}`)}
+                                        onClick={() =>
+                                            router.post(
+                                                `/security-audit/sessions/${encodeURIComponent(sess.id)}/terminate`,
+                                                {},
+                                                { preserveScroll: true }
+                                            )
+                                        }
                                         variant="danger"
                                     />
                                 )}

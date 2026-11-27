@@ -153,15 +153,19 @@ export default function RolesIndex({ roles = [], permissionsCatalog = {}, roleSc
         );
     };
 
+    const [deletingRole, setDeletingRole] = useState(false);
+
     const handleDeleteRole = () => {
-        if (!selectedRole) return;
+        if (!selectedRole || deletingRole) return;
         router.delete(`/roles/${selectedRole.id}`, {
             preserveScroll: true,
+            onStart: () => setDeletingRole(true),
             onSuccess: () => {
                 setConfirmDelete(false);
                 const fallback = roles.find((r) => r.id !== selectedRole.id);
                 setSelectedId(fallback?.id ?? null);
             },
+            onFinish: () => setDeletingRole(false),
         });
     };
 
@@ -728,10 +732,11 @@ export default function RolesIndex({ roles = [], permissionsCatalog = {}, roleSc
                         </button>
                         <button
                             type="button"
+                            disabled={deletingRole}
                             onClick={handleDeleteRole}
-                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
+                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                         >
-                            Delete Role
+                            {deletingRole ? 'Deleting…' : 'Delete Role'}
                         </button>
                     </div>
                 </div>

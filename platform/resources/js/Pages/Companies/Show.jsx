@@ -88,6 +88,7 @@ export default function CompaniesShow({
     const [showSuspend, setShowSuspend] = useState(false);
     const [showRotateKey, setShowRotateKey] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
+    const [deleting, setDeleting] = useState(false);
     const [copiedKey, setCopiedKey] = useState(false);
     const [selectedLog, setSelectedLog] = useState(null);
 
@@ -1445,10 +1446,17 @@ export default function CompaniesShow({
                         </button>
                         <button
                             type="button"
-                            onClick={() => router.delete(`/companies/${company.id}`)}
-                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
+                            disabled={deleting}
+                            onClick={() => {
+                                if (deleting) return;
+                                router.delete(`/companies/${company.id}`, {
+                                    onStart: () => setDeleting(true),
+                                    onFinish: () => setDeleting(false),
+                                });
+                            }}
+                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                         >
-                            Delete Company
+                            {deleting ? 'Deleting…' : 'Delete Company'}
                         </button>
                     </div>
                 </div>
@@ -1602,15 +1610,19 @@ export default function CompaniesShow({
                         </button>
                         <button
                             type="button"
-                            onClick={() =>
+                            disabled={deleting}
+                            onClick={() => {
+                                if (!deletingBranch || deleting) return;
                                 router.delete(`/branches/${deletingBranch.id}`, {
                                     preserveScroll: true,
+                                    onStart: () => setDeleting(true),
                                     onSuccess: () => setDeletingBranch(null),
-                                })
-                            }
-                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
+                                    onFinish: () => setDeleting(false),
+                                });
+                            }}
+                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                         >
-                            Delete Branch
+                            {deleting ? 'Deleting…' : 'Delete Branch'}
                         </button>
                     </div>
                 </div>

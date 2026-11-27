@@ -5,12 +5,25 @@ import { router } from '@inertiajs/react';
  * Reusable live AJAX (Inertia XHR) filter hook:
  * - Instant filter on select/date/sort changes without full page reloads
  * - Debounced live filter while typing in search inputs
+ * - Resets cleanly if the same page component navigates to a different endpoint (e.g. /employees <-> /users)
  * - Preserves state and scroll position cleanly
  */
 export default function useLiveFilter(endpoint, initialFilters, { debounceMs = 280, onBeforeFilter } = {}) {
     const [values, setValues] = useState(initialFilters);
     const [isFiltering, setIsFiltering] = useState(false);
     const debounceRef = useRef(null);
+    const prevEndpointRef = useRef(endpoint);
+    const initialFiltersRef = useRef(initialFilters);
+    initialFiltersRef.current = initialFilters;
+
+    useEffect(() => {
+        if (prevEndpointRef.current !== endpoint) {
+            prevEndpointRef.current = endpoint;
+            clearTimeout(debounceRef.current);
+            setIsFiltering(false);
+            setValues(initialFiltersRef.current);
+        }
+    }, [endpoint]);
 
     const dispatch = useCallback(
         (nextValues) => {

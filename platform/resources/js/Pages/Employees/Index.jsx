@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Ban, Eye, Loader2, Lock, Mail, Search, ShieldCheck, Trash2, Upload, UserCheck, UserPlus, X } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
@@ -41,6 +41,16 @@ export default function EmployeesIndex({
     const [showFilters, setShowFilters] = useState(false);
     const [suspendTarget, setSuspendTarget] = useState(null);
     const [deleteTarget, setDeleteTarget] = useState(null);
+    const [deleting, setDeleting] = useState(false);
+    const [suspending, setSuspending] = useState(false);
+
+    useEffect(() => {
+        setShowCreate(false);
+        setShowInvite(false);
+        setShowFilters(false);
+        setSuspendTarget(null);
+        setDeleteTarget(null);
+    }, [basePath]);
     const isBlocked = Boolean(userManagementPolicy?.blocked);
     const defaultRole = isUsersMode
         ? (roles.employee ? 'employee' : Object.keys(roles)[0] || 'employee')
@@ -147,22 +157,26 @@ export default function EmployeesIndex({
     };
 
     const confirmSuspend = () => {
-        if (!suspendTarget) return;
+        if (!suspendTarget || suspending) return;
         router.post(
             `/employees/${suspendTarget.id}/suspend`,
             { reason: 'user_suspended' },
             {
                 preserveScroll: true,
+                onStart: () => setSuspending(true),
                 onSuccess: () => setSuspendTarget(null),
+                onFinish: () => setSuspending(false),
             }
         );
     };
 
     const confirmDelete = () => {
-        if (!deleteTarget) return;
+        if (!deleteTarget || deleting) return;
         router.delete(`/employees/${deleteTarget.id}`, {
             preserveScroll: true,
+            onStart: () => setDeleting(true),
             onSuccess: () => setDeleteTarget(null),
+            onFinish: () => setDeleting(false),
         });
     };
 
@@ -767,10 +781,11 @@ export default function EmployeesIndex({
                         </button>
                         <button
                             type="button"
+                            disabled={deleting}
                             onClick={confirmDelete}
-                            className="min-h-[40px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
+                            className="min-h-[40px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                         >
-                            Delete Permanently
+                            {deleting ? 'Deleting…' : 'Delete Permanently'}
                         </button>
                     </div>
                 </div>

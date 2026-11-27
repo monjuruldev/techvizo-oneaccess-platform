@@ -42,6 +42,7 @@ export default function EmployeesShow({
     const [showSuspend, setShowSuspend] = useState(false);
     const [showOffboard, setShowOffboard] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
+    const [deleting, setDeleting] = useState(false);
     const [showGrant, setShowGrant] = useState(false);
     const [siteFilter, setSiteFilter] = useState('');
 
@@ -902,10 +903,17 @@ export default function EmployeesShow({
                         </button>
                         <button
                             type="button"
-                            onClick={() => router.delete(`/employees/${employee.id}`)}
-                            className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700"
+                            disabled={deleting}
+                            onClick={() => {
+                                if (deleting) return;
+                                router.delete(`/employees/${employee.id}`, {
+                                    onStart: () => setDeleting(true),
+                                    onFinish: () => setDeleting(false),
+                                });
+                            }}
+                            className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                         >
-                            Delete Permanently
+                            {deleting ? 'Deleting…' : 'Delete Permanently'}
                         </button>
                     </div>
                 </div>

@@ -53,6 +53,7 @@ export default function BranchesShow({
     const [showRotateKey, setShowRotateKey] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
     const [copiedKey, setCopiedKey] = useState(false);
+    const [deleting, setDeleting] = useState(false);
     const [selectedLog, setSelectedLog] = useState(null);
 
     const [empQuery, setEmpQuery] = useState('');
@@ -897,10 +898,17 @@ export default function BranchesShow({
                         </button>
                         <button
                             type="button"
-                            onClick={() => router.delete(`/branches/${branch.id}`)}
-                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
+                            disabled={deleting}
+                            onClick={() => {
+                                if (deleting) return;
+                                router.delete(`/branches/${branch.id}`, {
+                                    onStart: () => setDeleting(true),
+                                    onFinish: () => setDeleting(false),
+                                });
+                            }}
+                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                         >
-                            Delete Branch
+                            {deleting ? 'Deleting…' : 'Delete Branch'}
                         </button>
                     </div>
                 </div>

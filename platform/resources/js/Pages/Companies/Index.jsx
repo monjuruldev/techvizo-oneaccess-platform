@@ -70,6 +70,7 @@ export default function CompaniesIndex({
     const [suspendingCompany, setSuspendingCompany] = useState(null);
     const [rotatingCompany, setRotatingCompany] = useState(null);
     const [deletingCompany, setDeletingCompany] = useState(null);
+    const [deleting, setDeleting] = useState(false);
     const [copiedId, setCopiedId] = useState(null);
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/companies', {
@@ -232,10 +233,12 @@ export default function CompaniesIndex({
     };
 
     const handleDelete = () => {
-        if (!deletingCompany) return;
+        if (!deletingCompany || deleting) return;
         router.delete(`/companies/${deletingCompany.id}`, {
             preserveScroll: true,
+            onStart: () => setDeleting(true),
             onSuccess: () => setDeletingCompany(null),
+            onFinish: () => setDeleting(false),
         });
     };
 
@@ -1522,10 +1525,11 @@ export default function CompaniesIndex({
                         </button>
                         <button
                             type="button"
+                            disabled={deleting}
                             onClick={handleDelete}
-                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
+                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                         >
-                            Delete Company
+                            {deleting ? 'Deleting…' : 'Delete Company'}
                         </button>
                     </div>
                 </div>

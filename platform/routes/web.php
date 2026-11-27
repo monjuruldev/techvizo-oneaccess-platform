@@ -142,10 +142,12 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
         Route::get('/users', [EmployeeController::class, 'usersIndex'])->name('users.index');
         Route::get('/employees/{employee}', [EmployeeController::class, 'show'])->name('employees.show');
+        Route::get('/users/{employee}', [EmployeeController::class, 'show'])->name('users.show');
     });
     Route::middleware('permission:employees.manage')->group(function (): void {
         Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
         Route::put('/employees/{employee}', [EmployeeController::class, 'update'])->name('employees.update');
+        Route::put('/users/{employee}', [EmployeeController::class, 'update'])->name('users.update');
         Route::post('/employees/{employee}/workspaces', [WorkspaceMembershipController::class, 'storeMembership'])->name('employees.workspaces.store');
         Route::delete('/employees/{employee}/workspaces/{membership}', [WorkspaceMembershipController::class, 'destroyMembership'])->name('employees.workspaces.destroy');
         Route::post('/workspace-invitations', [WorkspaceMembershipController::class, 'sendInvitation'])->name('workspace-invitations.store');
@@ -155,6 +157,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::post('/employees/{employee}/activate', [EmployeeController::class, 'activate'])->name('employees.activate');
         Route::post('/employees/{employee}/reset-2fa', [EmployeeController::class, 'resetTwoFactor'])->name('employees.reset-2fa');
         Route::delete('/employees/{employee}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
+        Route::delete('/users/{employee}', [EmployeeController::class, 'destroy'])->name('users.destroy');
     });
 
     // 4. Project Management (Scoped by Branch / Assigned Team Lead)
@@ -200,6 +203,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::get('/security-audit', [SecurityAuditController::class, 'index'])->name('security-audit.index');
         Route::post('/security-audit/revocations/{task}/retry', [SecurityAuditController::class, 'retryRevocation'])->name('security-audit.revocations.retry');
         Route::post('/security-audit/sessions/{sessionId}/terminate', [SecurityAuditController::class, 'terminateSession'])->name('security-audit.sessions.terminate');
+        Route::delete('/security-audit/sessions/{sessionId}', [SecurityAuditController::class, 'terminateSession'])->name('security-audit.sessions.destroy');
     });
 
     // 8. Integration Settings & Plugin Update Releases (Server Admin / Super Admin)

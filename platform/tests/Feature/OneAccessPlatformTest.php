@@ -5300,4 +5300,130 @@ class OneAccessPlatformTest extends TestCase
             ->assertRedirect()
             ->assertSessionHas('error');
     }
+
+    public function test_all_pages_render_and_method_spoofed_delete_put_and_session_terminate_work_cleanly(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN);
+        $company = Company::query()->create(['name' => 'Audit Co', 'code' => 'AUDCO', 'status' => Company::STATUS_ACTIVE]);
+        $branch = Branch::query()->create(['company_id' => $company->id, 'name' => 'Audit Branch', 'code' => 'AUDBR', 'status' => Branch::STATUS_ACTIVE]);
+        $masterAdmin = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $company->id]);
+        $project = Project::query()->create([
+            'company_id' => $company->id,
+            'branch_id' => $branch->id,
+            'name' => 'Audit Project',
+            'code' => 'AUDPR',
+            'client_name' => 'Audit Client',
+            'status' => Project::STATUS_ACTIVE,
+        ]);
+        $website = $this->createWebsite([
+            'name' => 'Audit Site',
+            'url' => 'https://audit-site.test',
+            'company_id' => $company->id,
+            'branch_id' => $branch->id,
+            'project_id' => $project->id,
+        ]);
+        $userA = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+        $userB = $this->createUser(User::ROLE_BRANCH_ADMIN, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+
+        $session = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+
+        // 1. Every major platform GET page renders 200 OK
+        foreach ([
+            '/',
+            '/dashboard',
+            '/companies',
+            "/companies/{$company->id}",
+            '/branches',
+            "/branches/{$branch->id}",
+            '/websites',
+            "/websites/{$website->id}",
+            '/employees',
+            '/users',
+            "/employees/{$userA->id}",
+            "/users/{$userA->id}",
+            '/projects',
+            "/projects/{$project->id}",
+            '/permissions',
+            '/access-requests',
+            '/activity-logs',
+            '/security-audit',
+            '/integrations',
+            '/support',
+            '/profile',
+            '/roles',
+            '/email-settings',
+            '/settings',
+        ] as $uri) {
+            $session->get($uri)->assertOk();
+        }
+
+        // Server Super Admin visiting /wp-plugin is redirected to /integrations; Master Admin views /wp-plugin & /company-settings cleanly
+        $session->get('/wp-plugin')->assertRedirect(route('integrations.index'));
+
+        $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/wp-plugin')
+            ->assertOk();
+        $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/company-settings')
+            ->assertOk();
+
+        // Restore Super Admin session for method-spoofed PUT / DELETE assertions
+        $session = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+
+        // 2. Method-spoofed PUT via POST + X-HTTP-Method-Override + _method (cPanel/LiteSpeed-safe)
+        $session->withHeaders(['X-HTTP-Method-Override' => 'PUT'])
+            ->post("/employees/{$userA->id}?_method=PUT", [
+                '_method' => 'PUT',
+                'name' => 'Updated Employee A',
+                'email' => $userA->email,
+                'role' => User::ROLE_EMPLOYEE,
+                'company_id' => $company->id,
+                'branch_id' => $branch->id,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $this->assertSame('Updated Employee A', $userA->fresh()->name);
+
+        // 3. Method-spoofed DELETE user via POST /employees/{id}?_method=DELETE (cPanel/LiteSpeed-safe)
+        $session->withHeaders([
+            'X-HTTP-Method-Override' => 'DELETE',
+            'X-Inertia' => 'true',
+        ])
+            ->post("/employees/{$userA->id}?_method=DELETE", ['_method' => 'DELETE'])
+            ->assertStatus(303)
+            ->assertRedirect(route('employees.index'));
+        $this->assertDatabaseMissing('users', ['id' => $userA->id]);
+
+        // 4. Method-spoofed DELETE user via /users/{id} alias redirects to users.index
+        $session->withHeaders([
+            'X-HTTP-Method-Override' => 'DELETE',
+            'X-Inertia' => 'true',
+        ])
+            ->post("/users/{$userB->id}?_method=DELETE", ['_method' => 'DELETE'])
+            ->assertStatus(303)
+            ->assertRedirect(route('users.index'));
+        $this->assertDatabaseMissing('users', ['id' => $userB->id]);
+
+        // 5. Method-spoofed DELETE JSON bulk activity log deletion preserves JSON body ids
+        $log1 = ActivityLog::query()->create(['category' => 'system', 'event' => 'test.bulk1', 'message' => 'Test bulk 1', 'status' => 'success', 'severity' => 'info']);
+        $log2 = ActivityLog::query()->create(['category' => 'system', 'event' => 'test.bulk2', 'message' => 'Test bulk 2', 'status' => 'success', 'severity' => 'info']);
+        $session->withHeaders(['X-HTTP-Method-Override' => 'DELETE'])
+            ->postJson('/activity-logs/bulk?_method=DELETE', [
+                '_method' => 'DELETE',
+                'ids' => [$log1->id, $log2->id],
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('warning');
+        $this->assertDatabaseMissing('activity_logs', ['id' => $log1->id]);
+        $this->assertDatabaseMissing('activity_logs', ['id' => $log2->id]);
+
+        // 6. Security Audit session terminate works via both POST /terminate and DELETE alias
+        $this->flushHeaders();
+        $session->post('/security-audit/sessions/fake-session-123/terminate')
+            ->assertRedirect()
+            ->assertSessionHas('warning');
+        $session->post('/security-audit/sessions/fake-session-456?_method=DELETE', ['_method' => 'DELETE'], ['X-HTTP-Method-Override' => 'DELETE'])
+            ->assertRedirect()
+            ->assertSessionHas('warning');
+    }
 }

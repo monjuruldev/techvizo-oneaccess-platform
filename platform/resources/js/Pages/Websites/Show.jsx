@@ -59,6 +59,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
     const [themeQuery, setThemeQuery] = useState('');
     const [themeUpdatesOnly, setThemeUpdatesOnly] = useState(false);
     const [empQuery, setEmpQuery] = useState('');
+    const [deleting, setDeleting] = useState(false);
 
     const editForm = useForm({
         name: website.name,
@@ -1246,7 +1247,20 @@ export default function WebsitesShow({ website, permissions, employees, projects
             >
                 <div className="flex justify-end gap-3 pt-2">
                     <button type="button" autoFocus onClick={() => setShowDelete(false)} className="min-h-[42px] rounded-xl border border-zinc-300 px-4 text-sm font-semibold text-zinc-700">Cancel</button>
-                    <button type="button" onClick={() => router.delete(`/websites/${website.id}`)} className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700">Delete Website</button>
+                    <button
+                        type="button"
+                        disabled={deleting}
+                        onClick={() => {
+                            if (deleting) return;
+                            router.delete(`/websites/${website.id}`, {
+                                onStart: () => setDeleting(true),
+                                onFinish: () => setDeleting(false),
+                            });
+                        }}
+                        className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                    >
+                        {deleting ? 'Deleting…' : 'Delete Website'}
+                    </button>
                 </div>
             </ModalDialog>
 

@@ -11,9 +11,13 @@
     RewriteCond %{HTTP:X-OneAccess-Signature} .
     RewriteRule .* - [E=HTTP_X_ONEACCESS_SIGNATURE:%{HTTP:X-OneAccess-Signature}]
 
-    # Handle X-XSRF-Token Header
+    # Handle X-XSRF-Token, X-CSRF-Token & X-HTTP-Method-Override Headers
     RewriteCond %{HTTP:x-xsrf-token} .
     RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+    RewriteCond %{HTTP:x-csrf-token} .
+    RewriteRule .* - [E=HTTP_X_CSRF_TOKEN:%{HTTP:X-CSRF-Token}]
+    RewriteCond %{HTTP:x-http-method-override} .
+    RewriteRule .* - [E=HTTP_X_HTTP_METHOD_OVERRIDE:%{HTTP:X-HTTP-Method-Override}]
 
     # Redirect Trailing Slashes If Not A Folder...
     RewriteCond %{REQUEST_FILENAME} !-d

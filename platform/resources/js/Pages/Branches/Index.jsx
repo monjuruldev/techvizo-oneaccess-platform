@@ -44,6 +44,7 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
     const [editCodeState, setEditCodeState] = useState({ checking: false, hasConflict: false });
     const [rotatingBranch, setRotatingBranch] = useState(null);
     const [deletingBranch, setDeletingBranch] = useState(null);
+    const [deleting, setDeleting] = useState(false);
     const [copiedId, setCopiedId] = useState(null);
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/branches', {
@@ -129,10 +130,12 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
     };
 
     const handleDelete = () => {
-        if (!deletingBranch) return;
+        if (!deletingBranch || deleting) return;
         router.delete(`/branches/${deletingBranch.id}`, {
             preserveScroll: true,
+            onStart: () => setDeleting(true),
             onSuccess: () => setDeletingBranch(null),
+            onFinish: () => setDeleting(false),
         });
     };
 
@@ -815,10 +818,11 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                         </button>
                         <button
                             type="button"
+                            disabled={deleting}
                             onClick={handleDelete}
-                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
+                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                         >
-                            Delete Branch
+                            {deleting ? 'Deleting…' : 'Delete Branch'}
                         </button>
                     </div>
                 </div>
