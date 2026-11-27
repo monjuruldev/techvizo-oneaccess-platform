@@ -5434,5 +5434,26 @@ class OneAccessPlatformTest extends TestCase
             ->get('/wp-plugin/download')
             ->assertOk();
         $this->assertStringContainsString('shieldpass-connect-', (string) $wpDownload->headers->get('Content-Disposition'));
+
+        // 8. Rebrand migration safely updates populated system_settings (keyed by `key`), email_templates, and plugin_releases
+        SystemSetting::setValue('platform_name', 'Techvizo/RMB OneAccess', 'system');
+        SystemSetting::setValue('organisation_name', 'Techvizo/RMB', 'system');
+        EmailTemplate::query()->create([
+            'slug' => 'legacy_rebrand_test',
+            'name' => 'Legacy OneAccess Notice',
+            'category' => 'system',
+            'subject' => 'Welcome to Techvizo/RMB OneAccess',
+            'heading' => 'OneAccess Ready',
+            'body' => 'Sign in via Techvizo/RMB Connect.',
+            'is_system' => true,
+            'is_active' => true,
+        ]);
+        $migration = require database_path('migrations/2026_01_01_003500_rebrand_default_email_templates_to_shieldpass.php');
+        $migration->up();
+
+        $this->assertSame('ShieldPass', \Illuminate\Support\Facades\DB::table('system_settings')->where('key', 'platform_name')->value('value'));
+        $this->assertSame('ShieldPass', \Illuminate\Support\Facades\DB::table('system_settings')->where('key', 'organisation_name')->value('value'));
+        $this->assertSame('Welcome to ShieldPass', \Illuminate\Support\Facades\DB::table('email_templates')->where('slug', 'legacy_rebrand_test')->value('subject'));
+        $this->assertSame('Sign in via ShieldPass Connect.', \Illuminate\Support\Facades\DB::table('email_templates')->where('slug', 'legacy_rebrand_test')->value('body'));
     }
 }

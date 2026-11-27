@@ -31,12 +31,15 @@ return new class extends Migration
                 'wp_block_login_message',
             ];
 
-            $rows = DB::table('system_settings')->whereIn('key', $keys)->get();
+            $rows = DB::table('system_settings')
+                ->whereIn('key', $keys)
+                ->where('is_encrypted', false)
+                ->get();
             foreach ($rows as $row) {
                 $next = $replaceBrand(is_string($row->value) ? $row->value : null);
                 if ($next !== $row->value) {
                     DB::table('system_settings')
-                        ->where('id', $row->id)
+                        ->where('key', $row->key)
                         ->update(['value' => $next, 'updated_at' => now()]);
                 }
             }
