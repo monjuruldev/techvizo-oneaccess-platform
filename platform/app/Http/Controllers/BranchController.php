@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Project;
 use App\Models\User;
+use App\Models\Website;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -82,6 +85,129 @@ class BranchController extends Controller
                 'status' => $status,
                 'company_id' => $companyId,
             ],
+        ]);
+    }
+
+    public function show(Request $request, Branch $branch): Response
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless(
+            ($actor->hasPermission('branches.view') || $actor->hasPermission('branches.manage'))
+            && $actor->canAccessCompany($branch->company_id)
+            && $actor->canAccessBranch($branch->id, $branch->company_id),
+            403
+        );
+
+        $branch->load(['company:id,name,code,status', 'creator:id,name,email']);
+
+        $canManage = $actor->hasPermission('branches.manage')
+            && $actor->hasGlobalBranchScope()
+            && $actor->canAccessCompany($branch->company_id);
+
+        $employees = $branch->users()
+            ->orderByDesc('is_active')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (User $u) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'role' => $u->role,
+                'role_label' => $u->roleLabel(),
+                'job_title' => $u->job_title,
+                'department' => $u->department,
+                'is_active' => $u->is_active,
+                'two_factor_enabled' => $u->hasTwoFactorEnabled(),
+                'last_login_at' => $u->last_login_at?->toIso8601String(),
+            ]);
+
+        $projects = $branch->projects()
+            ->withCount(['websites', 'users'])
+            ->orderBy('tier_priority')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Project $p) => [
+                'id' => $p->id,
+                'name' => $p->name,
+                'code' => $p->code,
+                'client_name' => $p->client_name,
+                'tier_priority' => $p->tier_priority ?: Project::TIER_3,
+                'status' => $p->status,
+                'websites_count' => $p->websites_count,
+                'users_count' => $p->users_count,
+                'created_at' => $p->created_at?->toIso8601String(),
+            ]);
+
+        $websites = $branch->websites()
+            ->with(['project:id,name,code,tier_priority'])
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(fn (Website $w) => [
+                'id' => $w->id,
+                'name' => $w->name,
+                'url' => $w->url,
+                'platform_type' => $w->platform_type,
+                'environment' => $w->environment,
+                'connection_status' => $w->connection_status,
+                'wp_version' => $w->wp_version,
+                'total_updates_count' => $w->totalUpdatesCount(),
+                'project' => $w->project?->only(['id', 'name', 'code', 'tier_priority']),
+                'can_login' => $actor->permittedWpRoleFor($w) !== null,
+                'last_connected_at' => $w->last_connected_at?->toIso8601String(),
+            ]);
+
+        $recentLogs = $branch->activityLogs()
+            ->with(['actor:id,name,email', 'website:id,name,url'])
+            ->latest('created_at')
+            ->limit(30)
+            ->get()
+            ->map(fn (ActivityLog $l) => [
+                'id' => $l->id,
+                'source' => $l->source,
+                'category' => $l->category,
+                'event' => $l->event,
+                'severity' => $l->severity,
+                'status' => $l->status,
+                'message' => $l->message,
+                'ip_address' => $l->ip_address,
+                'metadata' => $l->metadata,
+                'actor' => $l->actor?->only(['id', 'name', 'email']),
+                'website' => $l->website?->only(['id', 'name', 'url']),
+                'created_at' => $l->created_at?->toIso8601String(),
+            ]);
+
+        $companies = $actor->hasGlobalCompanyScope()
+            ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
+        return Inertia::render('Branches/Show', [
+            'branch' => [
+                'id' => $branch->id,
+                'company_id' => $branch->company_id,
+                'company' => $branch->company?->only(['id', 'name', 'code', 'status']),
+                'name' => $branch->name,
+                'code' => $branch->code,
+                'status' => $branch->status,
+                'location' => $branch->location,
+                'contact_email' => $branch->contact_email,
+                'notes' => $branch->notes,
+                'api_key' => $canManage ? $branch->encodedApiKey() : null,
+                'creator' => $branch->creator?->only(['id', 'name', 'email']),
+                'created_at' => $branch->created_at?->toIso8601String(),
+                'updated_at' => $branch->updated_at?->toIso8601String(),
+                'users_count' => $employees->count(),
+                'active_users_count' => $employees->where('is_active', true)->count(),
+                'projects_count' => $projects->count(),
+                'websites_count' => $websites->count(),
+                'connected_websites_count' => $websites->where('connection_status', Website::STATUS_CONNECTED)->count(),
+            ],
+            'companies' => $companies,
+            'employees' => $employees,
+            'projects' => $projects,
+            'websites' => $websites,
+            'recentLogs' => $recentLogs,
+            'canManageBranches' => $canManage,
         ]);
     }
 
@@ -244,6 +370,6 @@ class BranchController extends Controller
             'company_id' => $companyId,
         ], 'warning', 'success', $request);
 
-        return back()->with('success', "Branch '{$name}' deleted.");
+        return redirect()->route('branches.index')->with('success', "Branch '{$name}' deleted.");
     }
 }

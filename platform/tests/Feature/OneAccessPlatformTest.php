@@ -2541,4 +2541,119 @@ class OneAccessPlatformTest extends TestCase
         $this->post('/login', ['email' => 'master@nova.test', 'password' => 'StrongPass123!'])
             ->assertRedirect(route('dashboard'));
     }
+
+    public function test_company_and_branch_detail_pages_enforce_scoping_and_return_full_workspace_data(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+
+        $companyA = Company::query()->create([
+            'name' => 'Apex Systems',
+            'code' => 'APEX',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+            'max_branches' => 5,
+            'max_websites' => 10,
+            'max_users' => 25,
+            'created_by' => $superAdmin->id,
+        ]);
+        $branchA1 = Branch::query()->create([
+            'company_id' => $companyA->id,
+            'name' => 'Apex Dhaka',
+            'code' => 'APEX-DHK',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+            'created_by' => $superAdmin->id,
+        ]);
+        $masterA = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $companyA->id]);
+        $empA1 = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $companyA->id, 'branch_id' => $branchA1->id]);
+        $projA1 = Project::query()->create([
+            'company_id' => $companyA->id,
+            'branch_id' => $branchA1->id,
+            'name' => 'Apex Main',
+            'code' => 'APX-M1',
+            'client_name' => 'Apex Client',
+            'status' => Project::STATUS_ACTIVE,
+        ]);
+        $siteA1 = $this->createWebsite([
+            'name' => 'Apex Shop',
+            'company_id' => $companyA->id,
+            'branch_id' => $branchA1->id,
+            'project_id' => $projA1->id,
+        ]);
+
+        $companyB = Company::query()->create([
+            'name' => 'Zenith Corp',
+            'code' => 'ZENITH',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $masterB = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $companyB->id]);
+        $branchB1 = Branch::query()->create([
+            'company_id' => $companyB->id,
+            'name' => 'Zenith Berlin',
+            'code' => 'ZEN-BER',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+
+        // 1. Server Super Admin can inspect Company A details page with all nested resources
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/companies/{$companyA->id}")
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Companies/Show')
+                ->where('company.id', $companyA->id)
+                ->where('company.code', 'APEX')
+                ->where('company.branches_count', 1)
+                ->where('company.users_count', 2)
+                ->where('company.projects_count', 1)
+                ->where('company.websites_count', 1)
+                ->has('branches', 1)
+                ->has('employees', 2)
+                ->has('projects', 1)
+                ->has('websites', 1)
+                ->where('websites.0.id', $siteA1->id)
+            );
+
+        // Company Master Admin & Branch users cannot view /companies/{company}
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/companies/{$companyA->id}")->assertForbidden();
+        $this->actingAs($empA1)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/companies/{$companyA->id}")->assertForbidden();
+
+        // 2. Server Super Admin & Company A Master Admin can inspect Branch A1 details page
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/branches/{$branchA1->id}")
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Branches/Show')
+                ->where('branch.id', $branchA1->id)
+                ->where('branch.company.id', $companyA->id)
+                ->has('employees', 1)
+                ->has('projects', 1)
+                ->has('websites', 1)
+            );
+
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/branches/{$branchA1->id}")
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Branches/Show')
+                ->where('branch.id', $branchA1->id)
+                ->where('canManageBranches', true)
+            );
+
+        // 3. Cross-company Master Admin B is forbidden from viewing Company A's branch details
+        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/branches/{$branchA1->id}")->assertForbidden();
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/branches/{$branchB1->id}")->assertForbidden();
+
+        // 4. Deleting an empty branch from its Show page redirects cleanly to /branches
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->from("/branches/{$branchB1->id}")
+            ->delete("/branches/{$branchB1->id}")
+            ->assertRedirect(route('branches.index'))
+            ->assertSessionHas('success');
+    }
 }

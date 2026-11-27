@@ -57,6 +57,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     // 1a. Multi-Company Tenant Management (Server Super Admin & Server Admin)
     Route::middleware('permission:companies.view,companies.manage')->group(function (): void {
         Route::get('/companies', [CompanyController::class, 'index'])->name('companies.index');
+        Route::get('/companies/{company}', [CompanyController::class, 'show'])->name('companies.show');
     });
     Route::middleware('permission:companies.manage')->group(function (): void {
         Route::post('/companies', [CompanyController::class, 'store'])->name('companies.store');
@@ -70,6 +71,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     // 1b. Multi-Branch Management (Server Super Admin, Server Admin, Company Master Admin)
     Route::middleware('permission:branches.view,branches.manage')->group(function (): void {
         Route::get('/branches', [BranchController::class, 'index'])->name('branches.index');
+        Route::get('/branches/{branch}', [BranchController::class, 'show'])->name('branches.show');
     });
     Route::middleware('permission:branches.manage')->group(function (): void {
         Route::post('/branches', [BranchController::class, 'store'])->name('branches.store');

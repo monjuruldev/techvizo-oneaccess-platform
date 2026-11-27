@@ -294,3 +294,83 @@ input[type='checkbox']:focus-visible {
     border: 0;
     white-space: nowrap;
 }
+
+/* Accessible single-row scrollable tabs (modern-web-guidance: tabs) */
+@property --tab-fade-start {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+}
+
+@property --tab-fade-end {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+}
+
+.oa-tablist {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: inline proximity;
+    scroll-padding-inline: 2rem;
+    --tab-fade-size: 2rem;
+}
+
+.oa-tablist::-webkit-scrollbar {
+    display: none;
+}
+
+@supports (animation-timeline: scroll(self inline)) {
+    .oa-tablist {
+        mask:
+            linear-gradient(black, black) no-clip subtract,
+            linear-gradient(to right, black, transparent) 0 0 / var(--tab-fade-start) 100% no-repeat no-clip,
+            linear-gradient(to right, transparent, black) 100% 0 / var(--tab-fade-end) 100% no-repeat no-clip;
+        animation: oa-tab-fade-start linear both, oa-tab-fade-end linear both;
+        animation-timeline: scroll(self inline);
+        animation-range: 0 var(--tab-fade-size), calc(100% - var(--tab-fade-size)) 100%;
+    }
+}
+
+@keyframes oa-tab-fade-start {
+    to {
+        --tab-fade-start: var(--tab-fade-size);
+    }
+}
+
+@keyframes oa-tab-fade-end {
+    from {
+        --tab-fade-end: var(--tab-fade-size);
+    }
+}
+
+.oa-tab {
+    position: relative;
+    flex: none;
+    scroll-snap-align: start;
+    color: #52525b;
+    transition: color 140ms ease;
+}
+
+.oa-tab:hover {
+    color: #09090b;
+}
+
+.oa-tab[aria-selected='true'] {
+    color: #09090b;
+}
+
+.oa-tab[aria-selected='true']::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    border-block-end: 2.5px solid #09090b;
+}
+
+@media (forced-colors: active) {
+    .oa-tab[aria-selected='true']::after {
+        border-block-end-color: Highlight;
+    }
+}

@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
+use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Project;
 use App\Models\User;
+use App\Models\Website;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -73,6 +77,150 @@ class CompanyController extends Controller
                 'search' => $search,
                 'status' => $status,
             ],
+        ]);
+    }
+
+    public function show(Request $request, Company $company): Response
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless(
+            ($actor->hasPermission('companies.view') || $actor->hasPermission('companies.manage'))
+            && $actor->hasGlobalCompanyScope(),
+            403
+        );
+
+        $company->load(['creator:id,name,email']);
+
+        $canManage = $actor->hasPermission('companies.manage');
+
+        $branches = $company->branches()
+            ->withCount(['users', 'projects', 'websites'])
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Branch $b) => [
+                'id' => $b->id,
+                'name' => $b->name,
+                'code' => $b->code,
+                'status' => $b->status,
+                'location' => $b->location,
+                'contact_email' => $b->contact_email,
+                'users_count' => $b->users_count,
+                'projects_count' => $b->projects_count,
+                'websites_count' => $b->websites_count,
+                'created_at' => $b->created_at?->toIso8601String(),
+            ]);
+
+        $employees = $company->users()
+            ->with(['branch:id,name,code'])
+            ->orderByDesc('is_active')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (User $u) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'role' => $u->role,
+                'role_label' => $u->roleLabel(),
+                'branch' => $u->branch?->only(['id', 'name', 'code']),
+                'job_title' => $u->job_title,
+                'department' => $u->department,
+                'is_active' => $u->is_active,
+                'two_factor_enabled' => $u->hasTwoFactorEnabled(),
+                'last_login_at' => $u->last_login_at?->toIso8601String(),
+            ]);
+
+        $projects = $company->projects()
+            ->with(['branch:id,name,code'])
+            ->withCount(['websites', 'users'])
+            ->orderBy('tier_priority')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Project $p) => [
+                'id' => $p->id,
+                'name' => $p->name,
+                'code' => $p->code,
+                'client_name' => $p->client_name,
+                'tier_priority' => $p->tier_priority ?: Project::TIER_3,
+                'status' => $p->status,
+                'branch' => $p->branch?->only(['id', 'name', 'code']),
+                'websites_count' => $p->websites_count,
+                'users_count' => $p->users_count,
+                'created_at' => $p->created_at?->toIso8601String(),
+            ]);
+
+        $websites = $company->websites()
+            ->with(['branch:id,name,code', 'project:id,name,code,tier_priority'])
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(fn (Website $w) => [
+                'id' => $w->id,
+                'name' => $w->name,
+                'url' => $w->url,
+                'platform_type' => $w->platform_type,
+                'environment' => $w->environment,
+                'connection_status' => $w->connection_status,
+                'wp_version' => $w->wp_version,
+                'total_updates_count' => $w->totalUpdatesCount(),
+                'branch' => $w->branch?->only(['id', 'name', 'code']),
+                'project' => $w->project?->only(['id', 'name', 'code', 'tier_priority']),
+                'can_login' => $actor->permittedWpRoleFor($w) !== null,
+                'last_connected_at' => $w->last_connected_at?->toIso8601String(),
+            ]);
+
+        $recentLogs = $company->activityLogs()
+            ->with(['actor:id,name,email', 'website:id,name,url', 'branch:id,name,code'])
+            ->latest('created_at')
+            ->limit(30)
+            ->get()
+            ->map(fn (ActivityLog $l) => [
+                'id' => $l->id,
+                'source' => $l->source,
+                'category' => $l->category,
+                'event' => $l->event,
+                'severity' => $l->severity,
+                'status' => $l->status,
+                'message' => $l->message,
+                'ip_address' => $l->ip_address,
+                'metadata' => $l->metadata,
+                'actor' => $l->actor?->only(['id', 'name', 'email']),
+                'website' => $l->website?->only(['id', 'name', 'url']),
+                'branch' => $l->branch?->only(['id', 'name', 'code']),
+                'created_at' => $l->created_at?->toIso8601String(),
+            ]);
+
+        return Inertia::render('Companies/Show', [
+            'company' => [
+                'id' => $company->id,
+                'name' => $company->name,
+                'code' => $company->code,
+                'status' => $company->status,
+                'contact_email' => $company->contact_email,
+                'website_url' => $company->website_url,
+                'location' => $company->location,
+                'max_branches' => $company->max_branches,
+                'max_websites' => $company->max_websites,
+                'max_users' => $company->max_users,
+                'notes' => $company->notes,
+                'api_key' => $canManage ? $company->encodedApiKey() : null,
+                'creator' => $company->creator?->only(['id', 'name', 'email']),
+                'suspended_at' => $company->suspended_at?->toIso8601String(),
+                'created_at' => $company->created_at?->toIso8601String(),
+                'updated_at' => $company->updated_at?->toIso8601String(),
+                'branches_count' => $branches->count(),
+                'users_count' => $employees->count(),
+                'active_users_count' => $employees->where('is_active', true)->count(),
+                'projects_count' => $projects->count(),
+                'websites_count' => $websites->count(),
+                'connected_websites_count' => $websites->where('connection_status', Website::STATUS_CONNECTED)->count(),
+            ],
+            'branches' => $branches,
+            'employees' => $employees,
+            'projects' => $projects,
+            'websites' => $websites,
+            'recentLogs' => $recentLogs,
+            'canManageCompanies' => $canManage,
+            'canManageBranches' => $actor->hasPermission('branches.manage'),
         ]);
     }
 
@@ -295,7 +443,7 @@ class CompanyController extends Controller
             'actor_id' => $actor->id,
         ], 'warning', 'success', $request);
 
-        return back()->with('success', "Company '{$name}' deleted.");
+        return redirect()->route('companies.index')->with('success', "Company '{$name}' deleted.");
     }
 
     private function terminateCompanySessions(Company $company): int

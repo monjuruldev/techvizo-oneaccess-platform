@@ -8,6 +8,7 @@ import {
     CheckCircle2,
     Copy,
     Edit3,
+    Eye,
     FolderKanban,
     Globe,
     KeyRound,
@@ -297,7 +298,7 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                     'Resources & Limits',
                     ...(canManageCompanies ? ['Company WP API Key'] : []),
                     'Created',
-                    ...(canManageCompanies ? ['Actions'] : []),
+                    'Actions',
                 ]}
                 isEmpty={(companies?.data || []).length === 0}
                 emptyText="No companies have been created yet. Click 'New Company' to onboard your first tenant organization."
@@ -311,7 +312,12 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                                 </span>
                                 <div className="min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-semibold text-zinc-950">{company.name}</span>
+                                        <Link
+                                            href={`/companies/${company.id}`}
+                                            className="font-semibold text-zinc-950 transition hover:text-sky-700"
+                                        >
+                                            {company.name}
+                                        </Link>
                                         <span className="rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-zinc-600">
                                             {company.code}
                                         </span>
@@ -417,39 +423,47 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                             {formatDateTime(company.created_at)}
                         </td>
 
-                        {canManageCompanies && (
-                            <td data-label="Actions" className="px-4 py-3.5 align-top text-right whitespace-nowrap">
-                                <div className="inline-flex items-center justify-end gap-1.5">
-                                    <ActionIconButton
-                                        icon={Edit3}
-                                        label={`Edit ${company.name}`}
-                                        onClick={() => openEdit(company)}
-                                        variant="neutral"
-                                    />
-                                    {company.status === 'active' ? (
+                        <td data-label="Actions" className="px-4 py-3.5 align-top text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                                <ActionIconButton
+                                    icon={Eye}
+                                    label={`View ${company.name} Details`}
+                                    href={`/companies/${company.id}`}
+                                    variant="neutral"
+                                />
+                                {canManageCompanies && (
+                                    <>
                                         <ActionIconButton
-                                            icon={Ban}
-                                            label={`Suspend ${company.name}`}
-                                            onClick={() => setSuspendingCompany(company)}
-                                            variant="warning"
+                                            icon={Edit3}
+                                            label={`Edit ${company.name}`}
+                                            onClick={() => openEdit(company)}
+                                            variant="neutral"
                                         />
-                                    ) : (
+                                        {company.status === 'active' ? (
+                                            <ActionIconButton
+                                                icon={Ban}
+                                                label={`Suspend ${company.name}`}
+                                                onClick={() => setSuspendingCompany(company)}
+                                                variant="warning"
+                                            />
+                                        ) : (
+                                            <ActionIconButton
+                                                icon={CheckCircle2}
+                                                label={`Activate ${company.name}`}
+                                                onClick={() => router.post(`/companies/${company.id}/activate`, {}, { preserveScroll: true })}
+                                                variant="success"
+                                            />
+                                        )}
                                         <ActionIconButton
-                                            icon={CheckCircle2}
-                                            label={`Activate ${company.name}`}
-                                            onClick={() => router.post(`/companies/${company.id}/activate`, {}, { preserveScroll: true })}
-                                            variant="success"
+                                            icon={Trash2}
+                                            label={`Delete ${company.name}`}
+                                            onClick={() => setDeletingCompany(company)}
+                                            variant="danger"
                                         />
-                                    )}
-                                    <ActionIconButton
-                                        icon={Trash2}
-                                        label={`Delete ${company.name}`}
-                                        onClick={() => setDeletingCompany(company)}
-                                        variant="danger"
-                                    />
-                                </div>
-                            </td>
-                        )}
+                                    </>
+                                )}
+                            </div>
+                        </td>
                     </tr>
                 ))}
             </ResponsiveTable>

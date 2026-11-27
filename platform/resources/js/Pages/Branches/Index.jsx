@@ -5,6 +5,7 @@ import {
     Check,
     Copy,
     Edit3,
+    Eye,
     FolderKanban,
     Globe,
     KeyRound,
@@ -280,7 +281,7 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                     'Resources',
                     ...(canManageBranches ? ['Branch WP API Key'] : []),
                     'Created',
-                    ...(canManageBranches ? ['Actions'] : []),
+                    'Actions',
                 ]}
                 isEmpty={(branches?.data || []).length === 0}
                 emptyText="No branches found. Create your first branch to segment teams, projects, and websites."
@@ -294,7 +295,12 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                                 </span>
                                 <div className="min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-semibold text-zinc-950">{branch.name}</span>
+                                        <Link
+                                            href={`/branches/${branch.id}`}
+                                            className="font-semibold text-zinc-950 transition hover:text-sky-700"
+                                        >
+                                            {branch.name}
+                                        </Link>
                                         <span className="rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-zinc-600">
                                             {branch.code}
                                         </span>
@@ -322,7 +328,13 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
 
                         {user?.has_global_company_scope && (
                             <td data-label="Company" className="px-4 py-3.5 align-top">
-                                <CompanyBadge company={branch.company} />
+                                {branch.company ? (
+                                    <Link href={`/companies/${branch.company.id}`} className="hover:opacity-80">
+                                        <CompanyBadge company={branch.company} />
+                                    </Link>
+                                ) : (
+                                    <CompanyBadge company={null} />
+                                )}
                             </td>
                         )}
 
@@ -386,24 +398,32 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                             {formatDateTime(branch.created_at)}
                         </td>
 
-                        {canManageBranches && (
-                            <td data-label="Actions" className="px-4 py-3.5 align-top text-right whitespace-nowrap">
-                                <div className="inline-flex items-center justify-end gap-1.5">
-                                    <ActionIconButton
-                                        icon={Edit3}
-                                        label={`Edit ${branch.name}`}
-                                        onClick={() => openEdit(branch)}
-                                        variant="neutral"
-                                    />
-                                    <ActionIconButton
-                                        icon={Trash2}
-                                        label={`Delete ${branch.name}`}
-                                        onClick={() => setDeletingBranch(branch)}
-                                        variant="danger"
-                                    />
-                                </div>
-                            </td>
-                        )}
+                        <td data-label="Actions" className="px-4 py-3.5 align-top text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                                <ActionIconButton
+                                    icon={Eye}
+                                    label={`View ${branch.name} Details`}
+                                    href={`/branches/${branch.id}`}
+                                    variant="neutral"
+                                />
+                                {canManageBranches && (
+                                    <>
+                                        <ActionIconButton
+                                            icon={Edit3}
+                                            label={`Edit ${branch.name}`}
+                                            onClick={() => openEdit(branch)}
+                                            variant="neutral"
+                                        />
+                                        <ActionIconButton
+                                            icon={Trash2}
+                                            label={`Delete ${branch.name}`}
+                                            onClick={() => setDeletingBranch(branch)}
+                                            variant="danger"
+                                        />
+                                    </>
+                                )}
+                            </div>
+                        </td>
                     </tr>
                 ))}
             </ResponsiveTable>
