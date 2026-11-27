@@ -4755,7 +4755,15 @@ class OneAccessPlatformTest extends TestCase
         $staging = $this->createWebsite(['name' => 'Alpha Staging', 'environment' => 'staging']);
         $dev = $this->createWebsite(['name' => 'Alpha Dev', 'environment' => 'development']);
 
-        // Unfiltered view returns all 4 websites and accurate counts across all tabs
+        // Unfiltered view returns all 4 websites and accurate counts across all tabs,
+        // and emits a strict MySQL ONLY_FULL_GROUP_BY-safe GROUP BY query (no websites.* / subqueries).
+        $groupBySqls = [];
+        \Illuminate\Support\Facades\DB::listen(function ($query) use (&$groupBySqls): void {
+            if (stripos($query->sql, 'group by') !== false) {
+                $groupBySqls[] = $query->sql;
+            }
+        });
+
         $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
             ->get('/websites')
             ->assertOk()
@@ -4767,6 +4775,12 @@ class OneAccessPlatformTest extends TestCase
                 ->where('environmentCounts.development', 1)
                 ->has('websites.data', 4)
             );
+
+        $this->assertNotEmpty($groupBySqls);
+        foreach ($groupBySqls as $sql) {
+            $this->assertStringNotContainsString('assigned_employees_count', $sql);
+            $this->assertStringNotContainsString('websites.*', $sql);
+        }
 
         // Filtering by staging returns only staging site while preserving all environment tab counts
         $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])

@@ -45,44 +45,42 @@ class WebsiteController extends Controller
         $companyId = $user->hasGlobalCompanyScope() ? (string) $request->query('company_id', '') : '';
         $branchId = $user->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
-        $query = $user->viewableWebsitesQuery()
-            ->with(['project:id,name,code,client_name,tier_priority', 'company:id,name,code', 'branch:id,name,code'])
-            ->withCount(['activePermissions as assigned_employees_count']);
+        $baseQuery = $user->viewableWebsitesQuery();
 
         if ($companyId === 'hq') {
-            $query->whereNull('websites.company_id');
+            $baseQuery->whereNull('websites.company_id');
         } elseif ($companyId !== '') {
-            $query->where('websites.company_id', (int) $companyId);
+            $baseQuery->where('websites.company_id', (int) $companyId);
         }
 
         if ($branchId === 'hq') {
-            $query->whereNull('websites.branch_id');
+            $baseQuery->whereNull('websites.branch_id');
         } elseif ($branchId !== '') {
-            $query->where('websites.branch_id', (int) $branchId);
+            $baseQuery->where('websites.branch_id', (int) $branchId);
         }
 
         if ($search !== '') {
-            $query->where(function ($q) use ($search): void {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('url', 'like', "%{$search}%")
-                    ->orWhere('site_key', 'like', "%{$search}%");
+            $baseQuery->where(function ($q) use ($search): void {
+                $q->where('websites.name', 'like', "%{$search}%")
+                    ->orWhere('websites.url', 'like', "%{$search}%")
+                    ->orWhere('websites.site_key', 'like', "%{$search}%");
             });
         }
 
         if ($status !== '') {
-            $query->where('connection_status', $status);
+            $baseQuery->where('websites.connection_status', $status);
         }
 
         if ($platform !== '') {
-            $query->where('platform_type', $platform);
+            $baseQuery->where('websites.platform_type', $platform);
         }
 
         if ($projectId !== '') {
-            $query->where('project_id', (int) $projectId);
+            $baseQuery->where('websites.project_id', (int) $projectId);
         }
 
         if ($tierPriority !== '' && in_array($tierPriority, Website::TIERS, true)) {
-            $query->where(function ($tq) use ($tierPriority): void {
+            $baseQuery->where(function ($tq) use ($tierPriority): void {
                 $tq->where('websites.tier_priority', $tierPriority)
                     ->orWhere(function ($pq) use ($tierPriority): void {
                         $pq->whereNull('websites.tier_priority')
@@ -98,9 +96,12 @@ class WebsiteController extends Controller
             });
         }
 
-        $envRawCounts = (clone $query)
-            ->selectRaw('environment, COUNT(*) as total')
-            ->groupBy('environment')
+        // Compute environment counts from a clean base query (no withCount/extra SELECT columns)
+        // so MySQL 8 ONLY_FULL_GROUP_BY mode executes cleanly.
+        $envRawCounts = (clone $baseQuery)
+            ->reorder()
+            ->selectRaw('websites.environment, COUNT(*) as total')
+            ->groupBy('websites.environment')
             ->pluck('total', 'environment');
 
         $environmentCounts = [
@@ -109,6 +110,10 @@ class WebsiteController extends Controller
             'staging' => (int) ($envRawCounts['staging'] ?? 0),
             'development' => (int) ($envRawCounts['development'] ?? 0),
         ];
+
+        $query = (clone $baseQuery)
+            ->with(['project:id,name,code,client_name,tier_priority', 'company:id,name,code', 'branch:id,name,code'])
+            ->withCount(['activePermissions as assigned_employees_count']);
 
         if ($environment !== '' && in_array($environment, ['production', 'staging', 'development'], true)) {
             $query->where('websites.environment', $environment);
