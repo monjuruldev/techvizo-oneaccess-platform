@@ -30,6 +30,8 @@ class Company extends Model
         'contact_email',
         'website_url',
         'location',
+        'country',
+        'region',
         'max_branches',
         'max_websites',
         'max_users',

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import CountryRegionFields from '@/Components/CountryRegionFields';
 import CsvImportModal from '@/Components/CsvImportModal';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
@@ -56,6 +57,8 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
         contact_email: '',
         website_url: '',
         location: '',
+        country: '',
+        region: '',
         max_branches: '',
         max_websites: '',
         max_users: '',
@@ -74,6 +77,8 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
         contact_email: '',
         website_url: '',
         location: '',
+        country: '',
+        region: '',
         max_branches: '',
         max_websites: '',
         max_users: '',
@@ -89,6 +94,8 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
             contact_email: company.contact_email || '',
             website_url: company.website_url || '',
             location: company.location || '',
+            country: company.country || '',
+            region: company.region || '',
             max_branches: company.max_branches ?? '',
             max_websites: company.max_websites ?? '',
             max_users: company.max_users ?? '',
@@ -336,10 +343,10 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                                         </span>
                                     </div>
                                     <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-zinc-500">
-                                        {company.location && (
+                                        {(company.location || company.country || company.region) && (
                                             <span className="inline-flex items-center gap-1">
                                                 <MapPin className="h-3 w-3 text-zinc-400" aria-hidden="true" />
-                                                {company.location}
+                                                {[company.location, company.country, company.region].filter(Boolean).join(' • ')}
                                             </span>
                                         )}
                                         {company.contact_email && (
@@ -525,7 +532,7 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                         </div>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1">
                             <label htmlFor="create-co-email" className="block text-xs font-semibold text-zinc-700">
                                 Contact Email
@@ -536,20 +543,6 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                                 value={createForm.data.contact_email}
                                 onChange={(e) => createForm.setData('contact_email', e.target.value)}
                                 placeholder="ops@company.com"
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm focus:border-zinc-950 focus:outline-none"
-                            />
-                        </div>
-
-                        <div className="space-y-1">
-                            <label htmlFor="create-co-location" className="block text-xs font-semibold text-zinc-700">
-                                Location / HQ
-                            </label>
-                            <input
-                                id="create-co-location"
-                                type="text"
-                                value={createForm.data.location}
-                                onChange={(e) => createForm.setData('location', e.target.value)}
-                                placeholder="e.g. London, UK"
                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm focus:border-zinc-950 focus:outline-none"
                             />
                         </div>
@@ -570,6 +563,15 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                             </select>
                         </div>
                     </div>
+
+                    <CountryRegionFields
+                        idPrefix="create-co"
+                        data={createForm.data}
+                        setData={createForm.setData}
+                        errors={createForm.errors}
+                        locationLabel="Location / HQ"
+                        locationPlaceholder="e.g. London, UK"
+                    />
 
                     <div className="space-y-1">
                         <label htmlFor="create-co-url" className="block text-xs font-semibold text-zinc-700">
@@ -761,7 +763,7 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                         </div>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1">
                             <label htmlFor="edit-co-email" className="block text-xs font-semibold text-zinc-700">Contact Email</label>
                             <input
@@ -769,16 +771,6 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                                 type="email"
                                 value={editForm.data.contact_email}
                                 onChange={(e) => editForm.setData('contact_email', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                            />
-                        </div>
-                        <div className="space-y-1">
-                            <label htmlFor="edit-co-location" className="block text-xs font-semibold text-zinc-700">Location</label>
-                            <input
-                                id="edit-co-location"
-                                type="text"
-                                value={editForm.data.location}
-                                onChange={(e) => editForm.setData('location', e.target.value)}
                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                             />
                         </div>
@@ -796,6 +788,15 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                             </select>
                         </div>
                     </div>
+
+                    <CountryRegionFields
+                        idPrefix="edit-co"
+                        data={editForm.data}
+                        setData={editForm.setData}
+                        errors={editForm.errors}
+                        locationLabel="Location / HQ"
+                        locationPlaceholder="e.g. London, UK"
+                    />
 
                     <div className="space-y-1">
                         <label htmlFor="edit-co-url" className="block text-xs font-semibold text-zinc-700">Website URL</label>

@@ -22,6 +22,8 @@ class Branch extends Model
         'status',
         'registration_key',
         'location',
+        'country',
+        'region',
         'contact_email',
         'notes',
         'created_by',

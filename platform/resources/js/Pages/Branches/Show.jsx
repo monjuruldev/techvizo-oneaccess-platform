@@ -27,6 +27,7 @@ import ActivityLogModal from '@/Components/ActivityLogModal';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import CompanyBadge from '@/Components/CompanyBadge';
+import CountryRegionFields from '@/Components/CountryRegionFields';
 import DetailTabs from '@/Components/DetailTabs';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
@@ -61,6 +62,8 @@ export default function BranchesShow({
         name: branch.name || '',
         code: branch.code || '',
         status: branch.status || 'active',
+        country: branch.country || '',
+        region: branch.region || '',
         location: branch.location || '',
         contact_email: branch.contact_email || '',
         notes: branch.notes || '',
@@ -641,6 +644,15 @@ export default function BranchesShow({
                             </dd>
                         </div>
                         <div>
+                            <dt className="text-xs font-medium text-zinc-500">Country / Region</dt>
+                            <dd className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-800">
+                                <Globe className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                                <span>
+                                    {[branch.country, branch.region].filter(Boolean).join(' · ') || 'Not specified'}
+                                </span>
+                            </dd>
+                        </div>
+                        <div>
                             <dt className="text-xs font-medium text-zinc-500">Contact Email</dt>
                             <dd className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-800">
                                 <Mail className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
@@ -727,7 +739,8 @@ export default function BranchesShow({
                 open={showEdit}
                 onClose={() => setShowEdit(false)}
                 title={`Edit Branch — ${branch.name}`}
-                description="Update branch details, code, parent company, or operational status."
+                description="Update branch details, code, country/region, parent company, or operational status."
+                maxWidth="max-w-2xl"
             >
                 <form onSubmit={handleUpdate} className="space-y-4">
                     {user?.has_global_company_scope && (
@@ -775,17 +788,14 @@ export default function BranchesShow({
                         </div>
                     </div>
 
+                    <CountryRegionFields
+                        idPrefix="eb"
+                        data={editForm.data}
+                        setData={editForm.setData}
+                        errors={editForm.errors}
+                    />
+
                     <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1">
-                            <label htmlFor="eb-loc" className="block text-xs font-semibold text-zinc-700">Location / City</label>
-                            <input
-                                id="eb-loc"
-                                type="text"
-                                value={editForm.data.location}
-                                onChange={(e) => editForm.setData('location', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                            />
-                        </div>
                         <div className="space-y-1">
                             <label htmlFor="eb-email" className="block text-xs font-semibold text-zinc-700">Contact Email</label>
                             <input
@@ -796,19 +806,18 @@ export default function BranchesShow({
                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                             />
                         </div>
-                    </div>
-
-                    <div className="space-y-1">
-                        <label htmlFor="eb-status" className="block text-xs font-semibold text-zinc-700">Status</label>
-                        <select
-                            id="eb-status"
-                            value={editForm.data.status}
-                            onChange={(e) => editForm.setData('status', e.target.value)}
-                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
-                        >
-                            <option value="active">Active</option>
-                            <option value="inactive">Inactive</option>
-                        </select>
+                        <div className="space-y-1">
+                            <label htmlFor="eb-status" className="block text-xs font-semibold text-zinc-700">Status</label>
+                            <select
+                                id="eb-status"
+                                value={editForm.data.status}
+                                onChange={(e) => editForm.setData('status', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                            >
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                        </div>
                     </div>
 
                     <div className="space-y-1">

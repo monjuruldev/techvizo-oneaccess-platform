@@ -101,17 +101,17 @@ class CsvImportService
     {
         return match ($resource) {
             'companies' => [
-                'headers' => ['name', 'code', 'status', 'contact_email', 'website_url', 'location', 'max_branches', 'max_websites', 'max_users', 'notes'],
+                'headers' => ['name', 'code', 'status', 'contact_email', 'website_url', 'country', 'region', 'location', 'max_branches', 'max_websites', 'max_users', 'notes'],
                 'rows' => [
-                    ['Acme Digital Holdings', 'ACME', 'active', 'ops@acme-digital.example.com', 'https://acme-digital.example.com', 'London, UK', '10', '50', '100', 'Primary European agency tenant'],
-                    ['Northstar Commerce Group', 'NORTHSTAR', 'active', 'admin@northstar.example.com', 'https://northstar.example.com', 'Toronto, CA', '5', '25', '50', 'Retail WooCommerce division'],
+                    ['Acme Digital Holdings', 'ACME', 'active', 'ops@acme-digital.example.com', 'https://acme-digital.example.com', 'United Kingdom', 'Europe', 'London, UK', '10', '50', '100', 'Primary European agency tenant'],
+                    ['Northstar Commerce Group', 'NORTHSTAR', 'active', 'admin@northstar.example.com', 'https://northstar.example.com', 'Canada', 'North America', 'Toronto, ON', '5', '25', '50', 'Retail WooCommerce division'],
                 ],
             ],
             'branches' => [
-                'headers' => ['name', 'code', 'company_code', 'status', 'location', 'contact_email', 'notes'],
+                'headers' => ['name', 'code', 'company_code', 'status', 'country', 'region', 'location', 'contact_email', 'notes'],
                 'rows' => [
-                    ['London Engineering Desk', 'ACME-LON', 'ACME', 'active', 'London, UK', 'london@acme-digital.example.com', 'EMEA delivery team'],
-                    ['Austin Growth Hub', 'ACME-ATX', 'ACME', 'active', 'Austin, US', 'austin@acme-digital.example.com', 'North America support desk'],
+                    ['London Engineering Desk', 'ACME-LON', 'ACME', 'active', 'United Kingdom', 'Europe', 'London, UK', 'london@acme-digital.example.com', 'EMEA delivery team'],
+                    ['Austin Growth Hub', 'ACME-ATX', 'ACME', 'active', 'United States', 'North America', 'Austin, TX', 'austin@acme-digital.example.com', 'North America support desk'],
                 ],
             ],
             'users' => [
@@ -412,6 +412,8 @@ class CsvImportService
                 'suspended_at' => $status === Company::STATUS_SUSPENDED ? ($existing->suspended_at ?? now()) : null,
                 'contact_email' => $email !== '' ? $email : $existing->contact_email,
                 'website_url' => $websiteUrl !== '' ? $websiteUrl : $existing->website_url,
+                'country' => ($row['country'] ?? '') !== '' ? mb_substr($row['country'], 0, 120) : $existing->country,
+                'region' => ($row['region'] ?? '') !== '' ? mb_substr($row['region'], 0, 120) : $existing->region,
                 'location' => ($row['location'] ?? '') !== '' ? mb_substr($row['location'], 0, 150) : $existing->location,
                 'max_branches' => array_key_exists('max_branches', $row) && $row['max_branches'] !== '' ? $this->parseNullableInt($row['max_branches']) : $existing->max_branches,
                 'max_websites' => array_key_exists('max_websites', $row) && $row['max_websites'] !== '' ? $this->parseNullableInt($row['max_websites']) : $existing->max_websites,
@@ -429,6 +431,8 @@ class CsvImportService
             'suspended_at' => $status === Company::STATUS_SUSPENDED ? now() : null,
             'contact_email' => $email !== '' ? $email : null,
             'website_url' => $websiteUrl !== '' ? $websiteUrl : null,
+            'country' => ($row['country'] ?? '') !== '' ? mb_substr($row['country'], 0, 120) : null,
+            'region' => ($row['region'] ?? '') !== '' ? mb_substr($row['region'], 0, 120) : null,
             'location' => ($row['location'] ?? '') !== '' ? mb_substr($row['location'], 0, 150) : null,
             'registration_key' => 'oa_creg_'.bin2hex(random_bytes(24)),
             'max_branches' => $this->parseNullableInt($row['max_branches'] ?? ''),
@@ -543,6 +547,8 @@ class CsvImportService
             $existing->update([
                 'name' => mb_substr($name, 0, 150),
                 'status' => $status,
+                'country' => ($row['country'] ?? '') !== '' ? mb_substr($row['country'], 0, 120) : $existing->country,
+                'region' => ($row['region'] ?? '') !== '' ? mb_substr($row['region'], 0, 120) : $existing->region,
                 'location' => ($row['location'] ?? '') !== '' ? mb_substr($row['location'], 0, 150) : $existing->location,
                 'contact_email' => $email !== '' ? $email : $existing->contact_email,
                 'notes' => ($row['notes'] ?? '') !== '' ? mb_substr($row['notes'], 0, 2000) : $existing->notes,
@@ -560,6 +566,8 @@ class CsvImportService
             'name' => mb_substr($name, 0, 150),
             'code' => mb_substr($code, 0, 40),
             'status' => $status,
+            'country' => ($row['country'] ?? '') !== '' ? mb_substr($row['country'], 0, 120) : null,
+            'region' => ($row['region'] ?? '') !== '' ? mb_substr($row['region'], 0, 120) : null,
             'location' => ($row['location'] ?? '') !== '' ? mb_substr($row['location'], 0, 150) : null,
             'contact_email' => $email !== '' ? $email : null,
             'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),

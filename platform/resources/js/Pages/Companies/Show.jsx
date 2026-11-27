@@ -33,6 +33,7 @@ import ActivityLogModal from '@/Components/ActivityLogModal';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge from '@/Components/BranchBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
+import CountryRegionFields from '@/Components/CountryRegionFields';
 import CsvImportModal from '@/Components/CsvImportModal';
 import DetailTabs from '@/Components/DetailTabs';
 import ModalDialog from '@/Components/ModalDialog';
@@ -98,6 +99,8 @@ export default function CompaniesShow({
         status: company.status || 'active',
         contact_email: company.contact_email || '',
         website_url: company.website_url || '',
+        country: company.country || '',
+        region: company.region || '',
         location: company.location || '',
         max_branches: company.max_branches ?? '',
         max_websites: company.max_websites ?? '',
@@ -110,6 +113,8 @@ export default function CompaniesShow({
         name: '',
         code: '',
         status: 'active',
+        country: '',
+        region: '',
         location: '',
         contact_email: '',
         notes: '',
@@ -120,6 +125,8 @@ export default function CompaniesShow({
         name: '',
         code: '',
         status: 'active',
+        country: '',
+        region: '',
         location: '',
         contact_email: '',
         notes: '',
@@ -150,6 +157,8 @@ export default function CompaniesShow({
             name: branch.name || '',
             code: branch.code || '',
             status: branch.status || 'active',
+            country: branch.country || '',
+            region: branch.region || '',
             location: branch.location || '',
             contact_email: branch.contact_email || '',
             notes: branch.notes || '',
@@ -335,7 +344,11 @@ export default function CompaniesShow({
                                             {b.code}
                                         </span>
                                     </div>
-                                    {b.location && <div className="mt-0.5 text-xs font-normal text-zinc-500">{b.location}</div>}
+                                    {(b.location || b.country || b.region) && (
+                                        <div className="mt-0.5 text-xs font-normal text-zinc-500">
+                                            {[b.location, b.country, b.region].filter(Boolean).join(' · ')}
+                                        </div>
+                                    )}
                                 </th>
                                 <td data-label="Status" className="px-4 py-3">
                                     <StatusBadge status={b.status} />
@@ -1011,6 +1024,15 @@ export default function CompaniesShow({
                             </dd>
                         </div>
                         <div>
+                            <dt className="text-xs font-medium text-zinc-500">Country / Region</dt>
+                            <dd className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-800">
+                                <Globe className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+                                <span>
+                                    {[company.country, company.region].filter(Boolean).join(' · ') || 'Not specified'}
+                                </span>
+                            </dd>
+                        </div>
+                        <div>
                             <dt className="text-xs font-medium text-zinc-500">Contact Email</dt>
                             <dd className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-800">
                                 <Mail className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
@@ -1123,7 +1145,8 @@ export default function CompaniesShow({
                 open={showEdit}
                 onClose={() => setShowEdit(false)}
                 title={`Edit Company — ${company.name}`}
-                description="Update company metadata, status, or optional resource quotas."
+                description="Update company metadata, country/region, status, or optional resource quotas."
+                maxWidth="max-w-2xl"
             >
                 <form onSubmit={handleUpdate} className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -1153,28 +1176,25 @@ export default function CompaniesShow({
                         </div>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1">
-                            <label htmlFor="ed-co-email" className="block text-xs font-semibold text-zinc-700">Contact Email</label>
-                            <input
-                                id="ed-co-email"
-                                type="email"
-                                value={editForm.data.contact_email}
-                                onChange={(e) => editForm.setData('contact_email', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                            />
-                        </div>
-                        <div className="space-y-1">
-                            <label htmlFor="ed-co-loc" className="block text-xs font-semibold text-zinc-700">Location</label>
-                            <input
-                                id="ed-co-loc"
-                                type="text"
-                                value={editForm.data.location}
-                                onChange={(e) => editForm.setData('location', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                            />
-                        </div>
+                    <div className="space-y-1">
+                        <label htmlFor="ed-co-email" className="block text-xs font-semibold text-zinc-700">Contact Email</label>
+                        <input
+                            id="ed-co-email"
+                            type="email"
+                            value={editForm.data.contact_email}
+                            onChange={(e) => editForm.setData('contact_email', e.target.value)}
+                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                        />
                     </div>
+
+                    <CountryRegionFields
+                        idPrefix="ed-co"
+                        data={editForm.data}
+                        setData={editForm.setData}
+                        errors={editForm.errors}
+                        locationLabel="Location / Headquarters"
+                        locationPlaceholder="e.g. Dhaka / London / Austin, TX"
+                    />
 
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1">
@@ -1270,6 +1290,7 @@ export default function CompaniesShow({
                 onClose={() => setShowNewBranch(false)}
                 title={`Add Branch — ${company.name}`}
                 description={`Creates a new isolated branch inside ${company.name} with its own WordPress Auto-Connect API key.`}
+                maxWidth="max-w-2xl"
             >
                 <form onSubmit={handleCreateBranch} className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -1301,27 +1322,22 @@ export default function CompaniesShow({
                         </div>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1">
-                            <label htmlFor="cb-loc" className="block text-xs font-semibold text-zinc-700">Location / City</label>
-                            <input
-                                id="cb-loc"
-                                type="text"
-                                value={branchForm.data.location}
-                                onChange={(e) => branchForm.setData('location', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                            />
-                        </div>
-                        <div className="space-y-1">
-                            <label htmlFor="cb-email" className="block text-xs font-semibold text-zinc-700">Contact Email</label>
-                            <input
-                                id="cb-email"
-                                type="email"
-                                value={branchForm.data.contact_email}
-                                onChange={(e) => branchForm.setData('contact_email', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                            />
-                        </div>
+                    <CountryRegionFields
+                        idPrefix="cb"
+                        data={branchForm.data}
+                        setData={branchForm.setData}
+                        errors={branchForm.errors}
+                    />
+
+                    <div className="space-y-1">
+                        <label htmlFor="cb-email" className="block text-xs font-semibold text-zinc-700">Contact Email</label>
+                        <input
+                            id="cb-email"
+                            type="email"
+                            value={branchForm.data.contact_email}
+                            onChange={(e) => branchForm.setData('contact_email', e.target.value)}
+                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                        />
                     </div>
 
                     <div className="space-y-1">
@@ -1426,7 +1442,8 @@ export default function CompaniesShow({
                 open={Boolean(editingBranch)}
                 onClose={() => setEditingBranch(null)}
                 title={`Edit Branch — ${editingBranch?.name || ''}`}
-                description={`Update branch metadata or status under ${company.name}.`}
+                description={`Update branch metadata, country/region, or status under ${company.name}.`}
+                maxWidth="max-w-2xl"
             >
                 <form onSubmit={handleUpdateBranch} className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -1456,27 +1473,22 @@ export default function CompaniesShow({
                         </div>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1">
-                            <label htmlFor="ceb-loc" className="block text-xs font-semibold text-zinc-700">Location / City</label>
-                            <input
-                                id="ceb-loc"
-                                type="text"
-                                value={editBranchForm.data.location}
-                                onChange={(e) => editBranchForm.setData('location', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                            />
-                        </div>
-                        <div className="space-y-1">
-                            <label htmlFor="ceb-email" className="block text-xs font-semibold text-zinc-700">Contact Email</label>
-                            <input
-                                id="ceb-email"
-                                type="email"
-                                value={editBranchForm.data.contact_email}
-                                onChange={(e) => editBranchForm.setData('contact_email', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                            />
-                        </div>
+                    <CountryRegionFields
+                        idPrefix="ceb"
+                        data={editBranchForm.data}
+                        setData={editBranchForm.setData}
+                        errors={editBranchForm.errors}
+                    />
+
+                    <div className="space-y-1">
+                        <label htmlFor="ceb-email" className="block text-xs font-semibold text-zinc-700">Contact Email</label>
+                        <input
+                            id="ceb-email"
+                            type="email"
+                            value={editBranchForm.data.contact_email}
+                            onChange={(e) => editBranchForm.setData('contact_email', e.target.value)}
+                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                        />
                     </div>
 
                     <div className="space-y-1">

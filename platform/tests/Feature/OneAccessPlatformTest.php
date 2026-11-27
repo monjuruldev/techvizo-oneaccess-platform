@@ -3332,10 +3332,10 @@ class OneAccessPlatformTest extends TestCase
 
         // 2. Import Companies CSV (with skip then update mode)
         $companyCsv = $makeCsv(
-            ['name', 'code', 'status', 'contact_email', 'website_url', 'location', 'max_branches', 'max_websites', 'max_users', 'notes'],
+            ['name', 'code', 'status', 'contact_email', 'website_url', 'country', 'region', 'location', 'max_branches', 'max_websites', 'max_users', 'notes'],
             [
-                ['Csv Alpha Ltd', 'CSV-ALPHA', 'active', 'ops@csvalpha.test', 'https://csvalpha.test', 'Austin, US', '5', '10', '20', 'Imported company'],
-                ['Csv Beta Ltd', 'CSV-BETA', 'suspended', 'ops@csvbeta.test', 'https://csvbeta.test', 'Berlin, DE', '3', '5', '10', 'Suspended test'],
+                ['Csv Alpha Ltd', 'CSV-ALPHA', 'active', 'ops@csvalpha.test', 'https://csvalpha.test', 'United States', 'North America', 'Austin, US', '5', '10', '20', 'Imported company'],
+                ['Csv Beta Ltd', 'CSV-BETA', 'suspended', 'ops@csvbeta.test', 'https://csvbeta.test', 'Germany', 'Europe', 'Berlin, DE', '3', '5', '10', 'Suspended test'],
             ]
         );
         $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
@@ -3346,24 +3346,28 @@ class OneAccessPlatformTest extends TestCase
 
         $csvAlpha = Company::query()->where('code', 'CSV-ALPHA')->firstOrFail();
         $this->assertSame(5, $csvAlpha->max_branches);
+        $this->assertSame('United States', $csvAlpha->country);
+        $this->assertSame('North America', $csvAlpha->region);
 
         // Re-upload in update mode modifies location cleanly
         $companyUpdateCsv = $makeCsv(
-            ['name', 'code', 'status', 'location'],
-            [['Csv Alpha Updated', 'CSV-ALPHA', 'active', 'New York, US']]
+            ['name', 'code', 'status', 'country', 'region', 'location'],
+            [['Csv Alpha Updated', 'CSV-ALPHA', 'active', 'United Kingdom', 'Europe', 'New York, US']]
         );
         $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
             ->post('/csv-import/companies', ['csv_file' => $companyUpdateCsv, 'duplicate_mode' => 'update'])
             ->assertOk()
             ->assertJsonPath('summary.updated', 1);
         $this->assertSame('Csv Alpha Updated', $csvAlpha->fresh()->name);
+        $this->assertSame('United Kingdom', $csvAlpha->fresh()->country);
+        $this->assertSame('Europe', $csvAlpha->fresh()->region);
 
         // 3. Import Branches CSV
         $branchCsv = $makeCsv(
-            ['name', 'code', 'company_code', 'status', 'location'],
+            ['name', 'code', 'company_code', 'status', 'country', 'region', 'location'],
             [
-                ['Alpha Desk West', 'ALPHA-W', 'CSV-ALPHA', 'active', 'San Francisco, US'],
-                ['Missing Co Branch', 'MISS-B', 'NO-SUCH-CO', 'active', 'Nowhere'],
+                ['Alpha Desk West', 'ALPHA-W', 'CSV-ALPHA', 'active', 'United States', 'North America', 'San Francisco, US'],
+                ['Missing Co Branch', 'MISS-B', 'NO-SUCH-CO', 'active', 'Canada', 'North America', 'Nowhere'],
             ]
         );
         $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
@@ -3373,6 +3377,8 @@ class OneAccessPlatformTest extends TestCase
             ->assertJsonPath('summary.failed', 1);
         $alphaWest = Branch::query()->where('code', 'ALPHA-W')->firstOrFail();
         $this->assertSame($csvAlpha->id, $alphaWest->company_id);
+        $this->assertSame('United States', $alphaWest->country);
+        $this->assertSame('North America', $alphaWest->region);
 
         // 4. Import Custom Role CSV (strips reserved super-admin permissions)
         $roleCsv = $makeCsv(
@@ -3464,5 +3470,97 @@ class OneAccessPlatformTest extends TestCase
             ->post('/csv-import/roles', ['csv_file' => $roleCsv])
             ->assertForbidden();
         $this->assertNotNull($crossCompanyBranchCsv);
+    }
+
+    public function test_company_and_branch_country_region_and_location_fields_persist_across_create_and_edit(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/companies', [
+                'name' => 'Global Geo Holdings',
+                'code' => 'GEO-CORP',
+                'status' => 'active',
+                'contact_email' => 'ops@geocorp.test',
+                'country' => 'Bangladesh',
+                'region' => 'South Asia',
+                'location' => 'Dhaka HQ',
+            ])
+            ->assertRedirect();
+
+        $company = Company::query()->where('code', 'GEO-CORP')->firstOrFail();
+        $this->assertSame('Bangladesh', $company->country);
+        $this->assertSame('South Asia', $company->region);
+        $this->assertSame('Dhaka HQ', $company->location);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/companies/{$company->id}", [
+                'name' => 'Global Geo Holdings',
+                'code' => 'GEO-CORP',
+                'status' => 'active',
+                'contact_email' => 'ops@geocorp.test',
+                'country' => 'United Arab Emirates',
+                'region' => 'Middle East',
+                'location' => 'Dubai Internet City',
+            ])
+            ->assertRedirect();
+
+        $company->refresh();
+        $this->assertSame('United Arab Emirates', $company->country);
+        $this->assertSame('Middle East', $company->region);
+        $this->assertSame('Dubai Internet City', $company->location);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/branches', [
+                'company_id' => $company->id,
+                'name' => 'Riyadh Desk',
+                'code' => 'GEO-RUH',
+                'status' => 'active',
+                'country' => 'Saudi Arabia',
+                'region' => 'Middle East',
+                'location' => 'Riyadh',
+            ])
+            ->assertRedirect();
+
+        $branch = Branch::query()->where('code', 'GEO-RUH')->firstOrFail();
+        $this->assertSame('Saudi Arabia', $branch->country);
+        $this->assertSame('Middle East', $branch->region);
+        $this->assertSame('Riyadh', $branch->location);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/branches/{$branch->id}", [
+                'company_id' => $company->id,
+                'name' => 'Singapore Hub',
+                'code' => 'GEO-SIN',
+                'status' => 'active',
+                'country' => 'Singapore',
+                'region' => 'Southeast Asia',
+                'location' => 'Marina Bay',
+            ])
+            ->assertRedirect();
+
+        $branch->refresh();
+        $this->assertSame('Singapore', $branch->country);
+        $this->assertSame('Southeast Asia', $branch->region);
+        $this->assertSame('Marina Bay', $branch->location);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/companies/{$company->id}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('company.country', 'United Arab Emirates')
+                ->where('company.region', 'Middle East')
+                ->where('branches.0.country', 'Singapore')
+                ->where('branches.0.region', 'Southeast Asia')
+            );
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/branches/{$branch->id}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('branch.country', 'Singapore')
+                ->where('branch.region', 'Southeast Asia')
+                ->where('branch.location', 'Marina Bay')
+            );
     }
 }

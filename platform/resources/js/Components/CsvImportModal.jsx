@@ -14,12 +14,12 @@ export const CSV_RESOURCE_META = {
     companies: {
         title: 'Companies',
         description: 'Bulk create or update tenant company workspaces with quotas and contact metadata.',
-        columns: ['name*', 'code', 'status', 'contact_email', 'website_url', 'location', 'max_branches', 'max_websites', 'max_users', 'notes'],
+        columns: ['name*', 'code', 'status', 'contact_email', 'website_url', 'country', 'region', 'location', 'max_branches', 'max_websites', 'max_users', 'notes'],
     },
     branches: {
         title: 'Branches',
         description: 'Bulk create or update branches linked by company_code (or inside the active company workspace).',
-        columns: ['name*', 'code', 'company_code', 'status', 'location', 'contact_email', 'notes'],
+        columns: ['name*', 'code', 'company_code', 'status', 'country', 'region', 'location', 'contact_email', 'notes'],
     },
     users: {
         title: 'Users',

@@ -22,6 +22,7 @@ import {
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
+import CountryRegionFields from '@/Components/CountryRegionFields';
 import CsvImportModal from '@/Components/CsvImportModal';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
@@ -52,6 +53,8 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
         code: '',
         status: 'active',
         location: '',
+        country: '',
+        region: '',
         contact_email: '',
         notes: '',
     });
@@ -62,6 +65,8 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
         code: '',
         status: 'active',
         location: '',
+        country: '',
+        region: '',
         contact_email: '',
         notes: '',
     });
@@ -74,6 +79,8 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
             code: branch.code || '',
             status: branch.status || 'active',
             location: branch.location || '',
+            country: branch.country || '',
+            region: branch.region || '',
             contact_email: branch.contact_email || '',
             notes: branch.notes || '',
         });
@@ -319,10 +326,10 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                                         </span>
                                     </div>
                                     <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-zinc-500">
-                                        {branch.location && (
+                                        {(branch.location || branch.country || branch.region) && (
                                             <span className="inline-flex items-center gap-1">
                                                 <MapPin className="h-3 w-3 text-zinc-400" aria-hidden="true" />
-                                                {branch.location}
+                                                {[branch.location, branch.country, branch.region].filter(Boolean).join(' • ')}
                                             </span>
                                         )}
                                         {branch.contact_email && (
@@ -513,21 +520,16 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                         </div>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1">
-                            <label htmlFor="create-branch-location" className="block text-xs font-semibold text-zinc-700">
-                                Location / City
-                            </label>
-                            <input
-                                id="create-branch-location"
-                                type="text"
-                                value={createForm.data.location}
-                                onChange={(e) => createForm.setData('location', e.target.value)}
-                                placeholder="e.g. London, UK"
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm focus:border-zinc-950 focus:outline-none"
-                            />
-                        </div>
+                    <CountryRegionFields
+                        idPrefix="create-branch"
+                        data={createForm.data}
+                        setData={createForm.setData}
+                        errors={createForm.errors}
+                        locationLabel="Location / City"
+                        locationPlaceholder="e.g. London, UK"
+                    />
 
+                    <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1">
                             <label htmlFor="create-branch-email" className="block text-xs font-semibold text-zinc-700">
                                 Contact Email
@@ -544,21 +546,21 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                                 <p className="text-xs text-rose-600">{createForm.errors.contact_email}</p>
                             )}
                         </div>
-                    </div>
 
-                    <div className="space-y-1">
-                        <label htmlFor="create-branch-status" className="block text-xs font-semibold text-zinc-700">
-                            Status
-                        </label>
-                        <select
-                            id="create-branch-status"
-                            value={createForm.data.status}
-                            onChange={(e) => createForm.setData('status', e.target.value)}
-                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm focus:border-zinc-950 focus:outline-none"
-                        >
-                            <option value="active">Active</option>
-                            <option value="inactive">Inactive</option>
-                        </select>
+                        <div className="space-y-1">
+                            <label htmlFor="create-branch-status" className="block text-xs font-semibold text-zinc-700">
+                                Status
+                            </label>
+                            <select
+                                id="create-branch-status"
+                                value={createForm.data.status}
+                                onChange={(e) => createForm.setData('status', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm focus:border-zinc-950 focus:outline-none"
+                            >
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                        </div>
                     </div>
 
                     <div className="space-y-1">
@@ -656,20 +658,16 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                         </div>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="space-y-1">
-                            <label htmlFor="edit-branch-location" className="block text-xs font-semibold text-zinc-700">
-                                Location / City
-                            </label>
-                            <input
-                                id="edit-branch-location"
-                                type="text"
-                                value={editForm.data.location}
-                                onChange={(e) => editForm.setData('location', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm focus:border-zinc-950 focus:outline-none"
-                            />
-                        </div>
+                    <CountryRegionFields
+                        idPrefix="edit-branch"
+                        data={editForm.data}
+                        setData={editForm.setData}
+                        errors={editForm.errors}
+                        locationLabel="Location / City"
+                        locationPlaceholder="e.g. London, UK"
+                    />
 
+                    <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1">
                             <label htmlFor="edit-branch-email" className="block text-xs font-semibold text-zinc-700">
                                 Contact Email
@@ -685,21 +683,21 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                                 <p className="text-xs text-rose-600">{editForm.errors.contact_email}</p>
                             )}
                         </div>
-                    </div>
 
-                    <div className="space-y-1">
-                        <label htmlFor="edit-branch-status" className="block text-xs font-semibold text-zinc-700">
-                            Status
-                        </label>
-                        <select
-                            id="edit-branch-status"
-                            value={editForm.data.status}
-                            onChange={(e) => editForm.setData('status', e.target.value)}
-                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm focus:border-zinc-950 focus:outline-none"
-                        >
-                            <option value="active">Active</option>
-                            <option value="inactive">Inactive</option>
-                        </select>
+                        <div className="space-y-1">
+                            <label htmlFor="edit-branch-status" className="block text-xs font-semibold text-zinc-700">
+                                Status
+                            </label>
+                            <select
+                                id="edit-branch-status"
+                                value={editForm.data.status}
+                                onChange={(e) => editForm.setData('status', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm focus:border-zinc-950 focus:outline-none"
+                            >
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                        </div>
                     </div>
 
                     <div className="space-y-1">
