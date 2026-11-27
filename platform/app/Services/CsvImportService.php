@@ -8,12 +8,14 @@ use App\Models\Project;
 use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Models\UserWorkspaceMembership;
 use App\Models\Website;
 use App\Models\WebsitePermission;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -129,17 +131,18 @@ class CsvImportService
                 ],
             ],
             'websites' => [
-                'headers' => ['name', 'url', 'company_code', 'branch_code', 'project_code', 'platform_type', 'environment', 'tier_priority', 'admin_path', 'is_active', 'notes'],
+                'headers' => ['name', 'url', 'company_code', 'branch_code', 'project_code', 'platform_type', 'environment', 'tier_priority', 'admin_path', 'is_active', 'cpanel_enabled', 'cpanel_url', 'cpanel_auth_type', 'cpanel_username', 'cpanel_password', 'cpanel_allow_employees', 'notes'],
                 'rows' => [
-                    ['Acme Flagship Shop', 'https://shop.acme-digital.example.com', 'ACME', 'ACME-LON', 'ACME-SHOP', 'woocommerce', 'production', 'tier_1', '/wp-admin/', '1', 'Primary production eCommerce store'],
-                    ['Acme Editorial Blog', 'https://blog.acme-digital.example.com', 'ACME', 'ACME-LON', 'NSTAR-WEB', 'wordpress', 'staging', 'tier_3', '/wp-admin/', '1', 'Staging editorial site'],
+                    ['Acme Flagship Shop', 'https://shop.acme-digital.example.com', 'ACME', 'ACME-LON', 'ACME-SHOP', 'woocommerce', 'production', 'tier_1', '/wp-admin/', '1', '1', 'https://cpanel.acme-digital.example.com:2083', 'url_only', '', '', '0', 'Primary production eCommerce store'],
+                    ['Acme Editorial Staging', 'https://staging.acme-digital.example.com', 'ACME', 'ACME-LON', 'NSTAR-WEB', 'wordpress', 'staging', 'tier_3', '/wp-admin/', '1', '0', '', '', '', '', '1', 'Staging editorial site for QA'],
+                    ['Acme Dev Sandbox', 'https://dev.acme-digital.example.com', 'ACME', 'ACME-LON', 'NSTAR-WEB', 'wordpress', 'development', 'tier_4', '/wp-admin/', '1', '0', '', '', '', '', '1', 'Active development build'],
                 ],
             ],
             'permissions' => [
-                'headers' => ['employee_email', 'website_url', 'wp_role', 'wp_user_login', 'expires_at', 'notes'],
+                'headers' => ['employee_email', 'website_url', 'wp_role', 'wp_user_login', 'auto_create_wp_user', 'expires_at', 'notes'],
                 'rows' => [
-                    ['elena.rostova@acme.example.com', 'https://shop.acme-digital.example.com', 'administrator', 'wpadmin', '', 'Full technical maintenance access'],
-                    ['liam.oconnor@acme.example.com', 'https://blog.acme-digital.example.com', 'editor', '', '2027-12-31 23:59:59', 'Editorial campaign window'],
+                    ['elena.rostova@acme.example.com', 'https://shop.acme-digital.example.com', 'administrator', 'wpadmin', '0', '', 'Full technical maintenance access'],
+                    ['liam.oconnor@acme.example.com', 'https://staging.acme-digital.example.com', 'editor', '', '1', '2027-12-31 23:59:59', 'Auto-create dedicated WP editor account on first login'],
                 ],
             ],
             'roles' => [
@@ -179,6 +182,7 @@ class CsvImportService
             'companies', 'branches', 'projects' => 'code',
             'users', 'employees' => 'email',
             'websites' => 'url',
+            'permissions' => 'employee_email',
             'roles' => 'slug',
             default => null,
         };
@@ -361,7 +365,7 @@ class CsvImportService
                 }
                 $seen[$urlKey] = $lineNo;
 
-                if (Website::query()->where('url', $url)->exists()) {
+                if (Website::query()->whereRaw('LOWER(url) = ?', [$urlKey])->exists()) {
                     $conflicts[] = [
                         'row' => $lineNo,
                         'field' => 'url',
@@ -371,6 +375,45 @@ class CsvImportService
                         'blocking' => false,
                         'suggested_value' => '',
                         'message' => "Website URL '{$url}' already exists in OneAccess.",
+                    ];
+                }
+                continue;
+            }
+
+            if ($resource === 'permissions') {
+                $empEmail = strtolower(trim((string) ($row['employee_email'] ?? $row['email'] ?? '')));
+                $siteUrl = strtolower(rtrim(trim((string) ($row['website_url'] ?? $row['url'] ?? '')), '/'));
+                if ($empEmail === '' || $siteUrl === '') {
+                    continue;
+                }
+                $pairKey = $empEmail.'|'.$siteUrl;
+                if (isset($seen[$pairKey])) {
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'employee_email',
+                        'identifier' => "{$empEmail} → {$siteUrl}",
+                        'current_value' => $empEmail,
+                        'conflict_type' => 'duplicate_in_csv',
+                        'blocking' => true,
+                        'suggested_value' => '',
+                        'message' => "Duplicate permission entry for '{$empEmail}' on '{$siteUrl}' in CSV (also on row {$seen[$pairKey]}).",
+                    ];
+                    continue;
+                }
+                $seen[$pairKey] = $lineNo;
+
+                $empId = User::query()->where('email', $empEmail)->value('id');
+                $siteId = Website::query()->whereRaw('LOWER(url) = ?', [$siteUrl])->value('id');
+                if ($empId && $siteId && WebsitePermission::query()->where('user_id', $empId)->where('website_id', $siteId)->where('is_active', true)->exists()) {
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'employee_email',
+                        'identifier' => "{$empEmail} → {$siteUrl}",
+                        'current_value' => $empEmail,
+                        'conflict_type' => 'existing_record',
+                        'blocking' => false,
+                        'suggested_value' => '',
+                        'message' => "An active permission already exists for '{$empEmail}' on '{$siteUrl}'.",
                     ];
                 }
                 continue;
@@ -695,6 +738,39 @@ class CsvImportService
         return $default;
     }
 
+    private function normalizeEnvironment(string $raw): string
+    {
+        $clean = strtolower(trim($raw));
+        if ($clean === '') {
+            return 'production';
+        }
+
+        return match ($clean) {
+            'prod', 'live', 'production' => 'production',
+            'stage', 'staging', 'uat', 'qa' => 'staging',
+            'dev', 'development', 'local', 'sandbox' => 'development',
+            default => $clean,
+        };
+    }
+
+    private function normalizeTierPriority(string $raw, string $default = ''): string
+    {
+        $clean = strtolower(trim($raw));
+        if ($clean === '') {
+            return $default;
+        }
+
+        $normalized = preg_replace('/[\s\-]+/', '_', $clean) ?? $clean;
+
+        return match ($normalized) {
+            '1', 't1', 'tier1', 'tier_1' => Project::TIER_1,
+            '2', 't2', 'tier2', 'tier_2' => Project::TIER_2,
+            '3', 't3', 'tier3', 'tier_3' => Project::TIER_3,
+            '4', 't4', 'tier4', 'tier_4' => Project::TIER_4,
+            default => $normalized,
+        };
+    }
+
     private function importCompanyRow(User $actor, array $row, string $duplicateMode): string
     {
         $name = $row['name'] ?? '';
@@ -785,7 +861,9 @@ class CsvImportService
     private function resolveCompanyFromRow(User $actor, array $row, array $context = []): ?Company
     {
         if (! $actor->hasGlobalCompanyScope()) {
-            return $actor->company_id ? Company::query()->findOrFail($actor->company_id) : null;
+            $effCompanyId = $actor->effectiveCompanyId();
+
+            return $effCompanyId ? Company::query()->findOrFail($effCompanyId) : null;
         }
 
         $companyCode = Str::upper(trim((string) ($row['company_code'] ?? $row['company'] ?? '')));
@@ -812,7 +890,9 @@ class CsvImportService
     private function resolveBranchFromRow(User $actor, array $row, ?Company $company, array $context = []): ?Branch
     {
         if ($actor->isBranchScoped()) {
-            return $actor->branch_id ? Branch::query()->findOrFail($actor->branch_id) : null;
+            $effBranchId = $actor->effectiveBranchId();
+
+            return $effBranchId ? Branch::query()->findOrFail($effBranchId) : null;
         }
 
         $branchCode = Str::upper(trim((string) ($row['branch_code'] ?? $row['branch'] ?? '')));
@@ -1028,7 +1108,7 @@ class CsvImportService
             ? (string) $row['password']
             : Str::password(16);
 
-        User::query()->create([
+        $createdUser = User::query()->create([
             'name' => mb_substr($name, 0, 150),
             'email' => $email,
             'role' => $canonicalRole,
@@ -1041,6 +1121,22 @@ class CsvImportService
             'is_active' => $isActive,
             'deactivated_at' => $isActive ? null : now(),
         ]);
+
+        if (($companyId !== null || $branchId !== null) && ! $createdUser->isServerAdmin() && Schema::hasTable('user_workspace_memberships')) {
+            UserWorkspaceMembership::query()->updateOrCreate(
+                [
+                    'user_id' => $createdUser->id,
+                    'company_id' => $companyId,
+                    'branch_id' => $branchId,
+                ],
+                [
+                    'role' => $canonicalRole,
+                    'is_primary' => true,
+                    'is_active' => $isActive,
+                    'granted_by' => $actor->id,
+                ]
+            );
+        }
 
         return 'created';
     }
@@ -1057,16 +1153,16 @@ class CsvImportService
         $branch = $this->resolveBranchFromRow($actor, $row, $company, $context);
         $companyId = $actor->hasGlobalCompanyScope()
             ? ($branch?->company_id ?? $company?->id)
-            : $actor->company_id;
-        $branchId = $actor->isBranchScoped() ? $actor->branch_id : $branch?->id;
+            : $actor->effectiveCompanyId();
+        $branchId = $actor->isBranchScoped() ? $actor->effectiveBranchId() : $branch?->id;
 
         $code = ! empty($row['code'])
             ? Str::upper(Str::slug($row['code'], '-'))
             : Str::upper(Str::slug($name, '-')).'-'.random_int(100, 999);
 
-        $tier = strtolower(trim((string) ($row['tier_priority'] ?? Project::TIER_3))) ?: Project::TIER_3;
+        $tier = $this->normalizeTierPriority((string) ($row['tier_priority'] ?? ''), Project::TIER_3);
         if (! in_array($tier, Project::TIERS, true)) {
-            throw new \InvalidArgumentException("Invalid tier_priority '{$tier}'.");
+            throw new \InvalidArgumentException("Invalid tier_priority '{$tier}' (use tier_1, tier_2, tier_3, or tier_4).");
         }
 
         $status = strtolower(trim((string) ($row['status'] ?? Project::STATUS_ACTIVE))) ?: Project::STATUS_ACTIVE;
@@ -1135,12 +1231,12 @@ class CsvImportService
             throw new \InvalidArgumentException("Invalid platform_type '{$platformType}' (use wordpress or woocommerce).");
         }
 
-        $environment = strtolower(trim((string) ($row['environment'] ?? 'production'))) ?: 'production';
+        $environment = $this->normalizeEnvironment((string) ($row['environment'] ?? 'production'));
         if (! in_array($environment, ['production', 'staging', 'development'], true)) {
-            throw new \InvalidArgumentException("Invalid environment '{$environment}'.");
+            throw new \InvalidArgumentException("Invalid environment '{$environment}' (use production, staging, or development).");
         }
 
-        $tierPriority = strtolower(trim((string) ($row['tier_priority'] ?? '')));
+        $tierPriority = $this->normalizeTierPriority((string) ($row['tier_priority'] ?? ''), '');
         if ($tierPriority !== '' && ! in_array($tierPriority, Website::TIERS, true)) {
             throw new \InvalidArgumentException("Invalid tier_priority '{$tierPriority}' (use tier_1, tier_2, tier_3, or tier_4).");
         }
@@ -1161,17 +1257,41 @@ class CsvImportService
         $branch = $this->resolveBranchFromRow($actor, $row, $company, $context);
 
         $branchId = $actor->isBranchScoped()
-            ? $actor->branch_id
+            ? $actor->effectiveBranchId()
             : ($branch?->id ?? $project?->branch_id);
 
         $companyId = $actor->hasGlobalCompanyScope()
             ? ($branch?->company_id ?? $project?->company_id ?? $company?->id)
-            : $actor->company_id;
+            : $actor->effectiveCompanyId();
 
         $isActive = $this->parseBoolean($row['is_active'] ?? '1', true);
         $adminPath = ($row['admin_path'] ?? '') !== '' ? mb_substr($row['admin_path'], 0, 120) : '/wp-admin/';
 
-        $existing = Website::query()->where('url', $rawUrl)->first();
+        // Optional cPanel hosting login metadata
+        $hasCpanelColumn = array_key_exists('cpanel_enabled', $row)
+            || array_key_exists('cpanel_url', $row)
+            || array_key_exists('cpanel_auth_type', $row);
+        $cpanelEnabled = array_key_exists('cpanel_enabled', $row)
+            ? $this->parseBoolean((string) $row['cpanel_enabled'], false)
+            : (trim((string) ($row['cpanel_url'] ?? '')) !== '');
+        $cpanelAuthType = strtolower(trim((string) ($row['cpanel_auth_type'] ?? Website::CPANEL_AUTH_CREDENTIALS))) ?: Website::CPANEL_AUTH_CREDENTIALS;
+        if ($cpanelEnabled && ! in_array($cpanelAuthType, Website::CPANEL_AUTH_TYPES, true)) {
+            throw new \InvalidArgumentException("Invalid cpanel_auth_type '{$cpanelAuthType}' (use credentials, whm_token, or url_only).");
+        }
+        $cpanelUrl = rtrim(trim((string) ($row['cpanel_url'] ?? '')), '/');
+        if ($cpanelUrl !== '' && ! filter_var($cpanelUrl, FILTER_VALIDATE_URL)) {
+            throw new \InvalidArgumentException("Invalid cpanel_url '{$cpanelUrl}'.");
+        }
+        $cpanelUsername = trim((string) ($row['cpanel_username'] ?? ''));
+        $cpanelPassword = (string) ($row['cpanel_password'] ?? '');
+        $cpanelWhmUrl = rtrim(trim((string) ($row['cpanel_whm_url'] ?? '')), '/');
+        $cpanelWhmUsername = trim((string) ($row['cpanel_whm_username'] ?? ''));
+        $cpanelWhmToken = (string) ($row['cpanel_whm_api_token'] ?? '');
+        $cpanelAllowEmployees = array_key_exists('cpanel_allow_employees', $row)
+            ? $this->parseBoolean((string) $row['cpanel_allow_employees'], true)
+            : true;
+
+        $existing = Website::query()->whereRaw('LOWER(url) = ?', [strtolower($rawUrl)])->first();
         if ($existing) {
             if (! $actor->canAccessCompany($existing->company_id) || ! $actor->canAccessBranch($existing->branch_id, $existing->company_id)) {
                 throw new HttpException(403, "Website '{$rawUrl}' belongs to another company or branch.");
@@ -1183,7 +1303,7 @@ class CsvImportService
                 return 'skipped';
             }
 
-            $existing->update([
+            $updateData = [
                 'name' => mb_substr($name, 0, 150),
                 'project_id' => $project?->id ?? $existing->project_id,
                 'company_id' => $companyId ?? $existing->company_id,
@@ -1197,7 +1317,33 @@ class CsvImportService
                 'is_active' => $isActive,
                 'is_https' => str_starts_with(strtolower($rawUrl), 'https://'),
                 'notes' => ($row['notes'] ?? '') !== '' ? mb_substr($row['notes'], 0, 2000) : $existing->notes,
-            ]);
+            ];
+
+            if ($hasCpanelColumn) {
+                $updateData['cpanel_enabled'] = $cpanelEnabled;
+                $updateData['cpanel_auth_type'] = $cpanelAuthType;
+                if ($cpanelUrl !== '') {
+                    $updateData['cpanel_url'] = mb_substr($cpanelUrl, 0, 255);
+                }
+                if ($cpanelUsername !== '') {
+                    $updateData['cpanel_username'] = mb_substr($cpanelUsername, 0, 120);
+                }
+                if ($cpanelPassword !== '') {
+                    $updateData['cpanel_password'] = $cpanelPassword;
+                }
+                if ($cpanelWhmUrl !== '') {
+                    $updateData['cpanel_whm_url'] = mb_substr($cpanelWhmUrl, 0, 255);
+                }
+                if ($cpanelWhmUsername !== '') {
+                    $updateData['cpanel_whm_username'] = mb_substr($cpanelWhmUsername, 0, 120);
+                }
+                if ($cpanelWhmToken !== '') {
+                    $updateData['cpanel_whm_api_token'] = $cpanelWhmToken;
+                }
+                $updateData['cpanel_allow_employees'] = $cpanelAllowEmployees;
+            }
+
+            $existing->update($updateData);
 
             return 'updated';
         }
@@ -1219,6 +1365,15 @@ class CsvImportService
             'name' => mb_substr($name, 0, 150),
             'url' => $rawUrl,
             'admin_path' => $adminPath,
+            'cpanel_enabled' => $cpanelEnabled,
+            'cpanel_url' => $cpanelUrl !== '' ? mb_substr($cpanelUrl, 0, 255) : null,
+            'cpanel_auth_type' => $cpanelAuthType,
+            'cpanel_username' => $cpanelUsername !== '' ? mb_substr($cpanelUsername, 0, 120) : null,
+            'cpanel_password' => $cpanelPassword !== '' ? $cpanelPassword : null,
+            'cpanel_whm_url' => $cpanelWhmUrl !== '' ? mb_substr($cpanelWhmUrl, 0, 255) : null,
+            'cpanel_whm_username' => $cpanelWhmUsername !== '' ? mb_substr($cpanelWhmUsername, 0, 120) : null,
+            'cpanel_whm_api_token' => $cpanelWhmToken !== '' ? $cpanelWhmToken : null,
+            'cpanel_allow_employees' => $cpanelAllowEmployees,
             'platform_type' => $platformType,
             'environment' => $environment,
             'tier_priority' => $tierPriority !== '' ? $tierPriority : ($project?->tier_priority ?: Website::TIER_3),
@@ -1257,7 +1412,7 @@ class CsvImportService
             throw new HttpException(403, "User '{$employeeEmail}' is outside your company or branch scope.");
         }
 
-        $website = Website::query()->where('url', $websiteUrl)->first();
+        $website = Website::query()->whereRaw('LOWER(url) = ?', [strtolower($websiteUrl)])->first();
         if (! $website) {
             throw new \InvalidArgumentException("Website '{$websiteUrl}' was not found.");
         }
@@ -1273,23 +1428,27 @@ class CsvImportService
             $expiresAt = Carbon::parse($row['expires_at']);
         }
 
+        $autoCreateWpUser = $this->parseBoolean((string) ($row['auto_create_wp_user'] ?? '0'), false);
+
         $wpUserId = null;
         $wpUserLogin = null;
         $wpUserEmail = null;
-        $requestedLogin = trim((string) ($row['wp_user_login'] ?? ''));
-        if ($requestedLogin !== '' && is_array($website->wp_users)) {
-            foreach ($website->wp_users as $wpU) {
-                if (is_array($wpU) && strcasecmp((string) ($wpU['user_login'] ?? ''), $requestedLogin) === 0) {
-                    $wpUserId = (int) ($wpU['id'] ?? 0) ?: null;
-                    $wpUserLogin = (string) ($wpU['user_login'] ?? $requestedLogin);
-                    $wpUserEmail = (string) ($wpU['user_email'] ?? '');
-                    break;
+        if (! $autoCreateWpUser) {
+            $requestedLogin = trim((string) ($row['wp_user_login'] ?? ''));
+            if ($requestedLogin !== '' && is_array($website->wp_users)) {
+                foreach ($website->wp_users as $wpU) {
+                    if (is_array($wpU) && strcasecmp((string) ($wpU['user_login'] ?? ''), $requestedLogin) === 0) {
+                        $wpUserId = (int) ($wpU['id'] ?? 0) ?: null;
+                        $wpUserLogin = (string) ($wpU['user_login'] ?? $requestedLogin);
+                        $wpUserEmail = (string) ($wpU['user_email'] ?? '');
+                        break;
+                    }
                 }
+            } elseif ($website->default_wp_user_id) {
+                $wpUserId = $website->default_wp_user_id;
+                $wpUserLogin = $website->default_wp_user_login;
+                $wpUserEmail = $website->default_wp_user_email;
             }
-        } elseif ($website->default_wp_user_id) {
-            $wpUserId = $website->default_wp_user_id;
-            $wpUserLogin = $website->default_wp_user_login;
-            $wpUserEmail = $website->default_wp_user_email;
         }
 
         $existing = WebsitePermission::query()
@@ -1297,8 +1456,13 @@ class CsvImportService
             ->where('website_id', $website->id)
             ->first();
 
-        if ($existing && $existing->is_active && $duplicateMode === 'skip') {
-            return 'skipped';
+        if ($existing && $existing->is_active) {
+            if ($duplicateMode === 'require_unique') {
+                throw new \InvalidArgumentException("Active permission for '{$employeeEmail}' on '{$websiteUrl}' already exists.");
+            }
+            if ($duplicateMode === 'skip') {
+                return 'skipped';
+            }
         }
 
         WebsitePermission::query()->updateOrCreate(
@@ -1311,6 +1475,7 @@ class CsvImportService
                 'wp_user_id' => $wpUserId,
                 'wp_user_login' => $wpUserLogin,
                 'wp_user_email' => $wpUserEmail,
+                'auto_create_wp_user' => $autoCreateWpUser,
                 'is_active' => true,
                 'expires_at' => $expiresAt,
                 'granted_by' => $actor->id,

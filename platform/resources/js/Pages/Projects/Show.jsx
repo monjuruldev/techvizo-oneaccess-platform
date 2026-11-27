@@ -58,14 +58,21 @@ export default function ProjectsShow({ project, employees, companies = [], branc
             title={project.name}
             subtitle={`${project.client_name} • Code: ${project.code}`}
             actions={
-                <div className="flex items-center gap-2">
-                    <Link href="/projects" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-                        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Link
+                        href="/projects"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:bg-zinc-50"
+                    >
+                        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Back</span>
                     </Link>
                     {canEditProject && (
-                        <button type="button" onClick={() => setShowDelete(true)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 text-sm font-semibold text-rose-700 hover:bg-rose-100">
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        <button
+                            type="button"
+                            onClick={() => setShowDelete(true)}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-300 bg-rose-50 px-3.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                        >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Delete</span>
                         </button>
                     )}

@@ -5004,4 +5004,112 @@ class OneAccessPlatformTest extends TestCase
                 );
         }
     }
+
+    public function test_all_eight_demo_csv_files_download_preflight_and_import_cleanly_end_to_end(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $session = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+
+        $orderedResources = [
+            'companies' => 2,
+            'branches' => 2,
+            'users' => 2,
+            'employees' => 2,
+            'projects' => 2,
+            'websites' => 3,
+            'permissions' => 2,
+            'roles' => 2,
+        ];
+
+        foreach ($orderedResources as $resource => $expectedRows) {
+            // 1. Download real demo CSV (with UTF-8 BOM)
+            $download = $session->get("/csv-import/{$resource}/demo");
+            $download->assertOk();
+            $csvContent = (string) $download->getContent();
+            $this->assertNotEmpty($csvContent, "Demo CSV for {$resource} should not be empty.");
+
+            // Verify header & every data row have identical column count
+            $fh = fopen('php://temp', 'r+');
+            fwrite($fh, preg_replace('/^\xEF\xBB\xBF/', '', $csvContent));
+            rewind($fh);
+            $headerRow = fgetcsv($fh, 0, ',', '"', '\\');
+            $dataRowCount = 0;
+            while (($row = fgetcsv($fh, 0, ',', '"', '\\')) !== false) {
+                $this->assertCount(count($headerRow), $row, "Demo CSV for {$resource} row column mismatch.");
+                $dataRowCount++;
+            }
+            fclose($fh);
+            $this->assertSame($expectedRows, $dataRowCount, "Unexpected demo row count for {$resource}.");
+
+            // 2. Preflight the exact downloaded file (even with BOM / text/plain MIME)
+            $preflightFile = UploadedFile::fake()->createWithContent("oneaccess-{$resource}-demo.csv", $csvContent);
+            $session->post("/csv-import/{$resource}/preflight", [
+                'csv_file' => $preflightFile,
+            ])->assertOk()->assertJson([
+                'resource' => $resource,
+                'total_rows' => $expectedRows,
+                'has_conflicts' => false,
+                'has_blocking_conflicts' => false,
+            ]);
+
+            // 3. Import the exact downloaded file in require_unique mode
+            $importFile = UploadedFile::fake()->createWithContent("oneaccess-{$resource}-demo.csv", $csvContent);
+            $session->post("/csv-import/{$resource}", [
+                'csv_file' => $importFile,
+                'duplicate_mode' => 'require_unique',
+            ])->assertOk()->assertJson([
+                'status' => 'completed',
+                'summary' => [
+                    'total_rows' => $expectedRows,
+                    'created' => $expectedRows,
+                    'updated' => 0,
+                    'skipped' => 0,
+                    'failed' => 0,
+                ],
+            ]);
+        }
+
+        // Verify websites imported across all 3 environments + optional cPanel metadata
+        $this->assertDatabaseHas('websites', [
+            'url' => 'https://shop.acme-digital.example.com',
+            'environment' => 'production',
+            'cpanel_enabled' => true,
+            'cpanel_auth_type' => 'url_only',
+        ]);
+        $this->assertDatabaseHas('websites', [
+            'url' => 'https://staging.acme-digital.example.com',
+            'environment' => 'staging',
+        ]);
+        $this->assertDatabaseHas('websites', [
+            'url' => 'https://dev.acme-digital.example.com',
+            'environment' => 'development',
+        ]);
+
+        // Verify permissions auto_create_wp_user flag imported cleanly
+        $liam = User::query()->where('email', 'liam.oconnor@acme.example.com')->firstOrFail();
+        $stagingSite = Website::query()->where('url', 'https://staging.acme-digital.example.com')->firstOrFail();
+        $this->assertDatabaseHas('website_permissions', [
+            'user_id' => $liam->id,
+            'website_id' => $stagingSite->id,
+            'wp_role' => 'editor',
+            'auto_create_wp_user' => true,
+        ]);
+
+        // Verify primary workspace membership was created for CSV-imported employee
+        $this->assertDatabaseHas('user_workspace_memberships', [
+            'user_id' => $liam->id,
+            'is_primary' => true,
+            'is_active' => true,
+        ]);
+
+        // Verify re-preflighting permissions demo CSV detects existing active permissions
+        $permCsv = (string) $session->get('/csv-import/permissions/demo')->getContent();
+        $session->post('/csv-import/permissions/preflight', [
+            'csv_file' => UploadedFile::fake()->createWithContent('oneaccess-permissions-demo.csv', $permCsv),
+        ])->assertOk()->assertJson([
+            'resource' => 'permissions',
+            'has_conflicts' => true,
+            'has_blocking_conflicts' => false,
+        ]);
+    }
 }

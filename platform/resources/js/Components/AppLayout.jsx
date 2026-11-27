@@ -562,24 +562,28 @@ export default function AppLayout({ title, subtitle, actions, children }) {
 
             {/* Main Workspace */}
             <div className="flex min-w-0 flex-1 flex-col">
-                <header className="sticky top-0 z-20 hidden border-b border-zinc-200/70 bg-white/85 px-8 py-4.5 backdrop-blur-md lg:block">
-                    <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
-                        <div className="min-w-0">
+                <header className="sticky top-0 z-20 hidden border-b border-zinc-200/70 bg-white/85 px-8 py-4 backdrop-blur-md lg:block">
+                    <div className="mx-auto flex max-w-7xl flex-nowrap items-center justify-between gap-6">
+                        <div className="min-w-0 flex-1">
                             <h1 className="truncate text-xl font-semibold tracking-tight text-zinc-950">{title}</h1>
                             {subtitle && <p className="mt-0.5 truncate text-xs text-zinc-500">{subtitle}</p>}
                         </div>
-                        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+                        {actions && (
+                            <div className="flex shrink-0 items-center justify-end gap-2">
+                                {actions}
+                            </div>
+                        )}
                     </div>
                 </header>
 
                 {/* Mobile Page Title */}
                 <div className="border-b border-zinc-200/70 bg-white px-4 py-4 lg:hidden">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
+                        <div className="min-w-0 flex-1">
                             <h1 className="text-lg font-semibold tracking-tight text-zinc-950">{title}</h1>
                             {subtitle && <p className="mt-0.5 text-xs text-zinc-500">{subtitle}</p>}
                         </div>
-                        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+                        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
                     </div>
                 </div>
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     CheckCircle2,
@@ -41,13 +41,13 @@ export const CSV_RESOURCE_META = {
     },
     websites: {
         title: 'Client Websites',
-        description: 'Bulk register WordPress & WooCommerce websites under companies, branches, and projects.',
-        columns: ['name*', 'url*', 'company_code', 'branch_code', 'project_code', 'platform_type', 'environment', 'tier_priority', 'admin_path', 'is_active', 'notes'],
+        description: 'Bulk register WordPress & WooCommerce websites (with optional cPanel hosting login) under companies, branches, and projects.',
+        columns: ['name*', 'url*', 'company_code', 'branch_code', 'project_code', 'platform_type', 'environment', 'tier_priority', 'admin_path', 'is_active', 'cpanel_enabled', 'cpanel_url', 'cpanel_auth_type', 'cpanel_username', 'cpanel_password', 'cpanel_allow_employees', 'notes'],
     },
     permissions: {
         title: 'Website Permissions',
-        description: 'Bulk grant WordPress role access for active employees across authorized websites.',
-        columns: ['employee_email*', 'website_url*', 'wp_role*', 'wp_user_login', 'expires_at', 'notes'],
+        description: 'Bulk grant WordPress role access (existing WP user or auto-create new WP user) for active employees across authorized websites.',
+        columns: ['employee_email*', 'website_url*', 'wp_role*', 'wp_user_login', 'auto_create_wp_user', 'expires_at', 'notes'],
     },
     roles: {
         title: 'Roles & Permissions',
@@ -76,6 +76,7 @@ export default function CsvImportModal({
         columns: [],
     };
 
+    const { csrf_token: sharedCsrfToken } = usePage().props;
     const fileInputRef = useRef(null);
     const [file, setFile] = useState(null);
     const [isDragging, setIsDragging] = useState(false);
@@ -87,6 +88,12 @@ export default function CsvImportModal({
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState('');
     const [summary, setSummary] = useState(null);
+
+    const resolveCsrfToken = () =>
+        sharedCsrfToken ||
+        (typeof document !== 'undefined'
+            ? document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+            : '');
 
     const resetState = () => {
         setFile(null);
@@ -119,7 +126,7 @@ export default function CsvImportModal({
         setError('');
 
         try {
-            const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const csrf = resolveCsrfToken();
             const fd = new FormData();
             fd.append('csv_file', targetFile);
             if (Object.keys(nextOverrides).length > 0) {
@@ -267,7 +274,7 @@ export default function CsvImportModal({
         setSummary(null);
 
         try {
-            const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const csrf = resolveCsrfToken();
             const fd = new FormData();
             fd.append('csv_file', file);
             fd.append('duplicate_mode', duplicateMode);
@@ -400,7 +407,7 @@ export default function CsvImportModal({
                     <input
                         ref={fileInputRef}
                         type="file"
-                        accept=".csv,text/csv"
+                        accept=".csv,text/csv,application/vnd.ms-excel"
                         className="sr-only"
                         aria-label={`Choose CSV file for ${meta.title}`}
                         onChange={(e) => acceptSelectedFile(e.target.files?.[0])}

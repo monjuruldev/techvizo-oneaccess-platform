@@ -35,7 +35,7 @@ class CsvImportController extends Controller
         $this->csvImport->authorize($actor, $resource);
 
         $validated = $request->validate([
-            'csv_file' => ['required', 'file', 'mimes:csv,txt', 'max:5120'],
+            'csv_file' => ['required', 'file', 'extensions:csv,txt', 'max:5120'],
             'overrides' => ['nullable', 'string', 'max:262144'],
         ]);
 
@@ -70,7 +70,7 @@ class CsvImportController extends Controller
         $this->csvImport->authorize($actor, $resource);
 
         $validated = $request->validate([
-            'csv_file' => ['required', 'file', 'mimes:csv,txt', 'max:5120'],
+            'csv_file' => ['required', 'file', 'extensions:csv,txt', 'max:5120'],
             'duplicate_mode' => ['sometimes', 'in:skip,update,require_unique'],
             'default_company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'default_branch_id' => ['nullable', 'integer', 'exists:branches,id'],

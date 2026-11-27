@@ -659,9 +659,9 @@ export default function EmailSettingsIndex({
                         type="submit"
                         form="email-settings-form"
                         disabled={settingsForm.processing}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white shadow-xs hover:bg-zinc-800 disabled:opacity-60"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-zinc-800 disabled:opacity-60"
                     >
-                        <Save className="h-4 w-4" aria-hidden="true" />
+                        <Save className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>{settingsForm.processing ? 'Saving…' : 'Save Email Settings'}</span>
                     </button>
                 ) : (
@@ -671,9 +671,9 @@ export default function EmailSettingsIndex({
                             setCreateFieldTab('content');
                             setShowCreateTemplate(true);
                         }}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white shadow-xs hover:bg-zinc-800"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-zinc-800"
                     >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Add Custom Template</span>
                     </button>
                 )

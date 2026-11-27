@@ -80,21 +80,21 @@ export default function ProjectsIndex({ projects, companies = [], branches = [],
             subtitle="Group client websites under projects and delegate website access control to Team Leads."
             actions={
                 user?.can_create_projects && (
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                         <button
                             type="button"
                             onClick={() => setShowCsvImport(true)}
-                            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:bg-zinc-50"
                         >
-                            <Upload className="h-4 w-4" aria-hidden="true" />
+                            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>CSV Import</span>
                         </button>
                         <button
                             type="button"
                             onClick={openCreateModal}
-                            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-zinc-800"
                         >
-                            <FolderPlus className="h-4 w-4" aria-hidden="true" />
+                            <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>New Project</span>
                         </button>
                     </div>
