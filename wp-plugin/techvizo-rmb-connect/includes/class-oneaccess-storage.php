@@ -453,6 +453,94 @@ class OneAccess_Storage {
         $settings['site_secret_enc'] = $plain_secret !== '' ? self::encrypt_secret( $plain_secret ) : '';
     }
 
+    public static function encrypt_local( $plaintext ) {
+        return is_string( $plaintext ) && $plaintext !== '' ? self::encrypt_secret( $plaintext ) : '';
+    }
+
+    public static function decrypt_local( $stored ) {
+        return is_string( $stored ) && $stored !== '' ? self::decrypt_secret( $stored ) : '';
+    }
+
+    /**
+     * Store a locally AES-256-GCM encrypted copy of a OneAccess-rotated WordPress user password
+     * so authorized Super Admin / Admin / Company Admin accounts can reveal it after password verification.
+     */
+    public static function store_rotated_password_meta( $user_id, $plaintext_password, $reason = 'rotated' ) {
+        $uid = absint( $user_id );
+        if ( $uid <= 0 || ! is_string( $plaintext_password ) || $plaintext_password === '' ) {
+            return;
+        }
+
+        $enc = self::encrypt_local( $plaintext_password );
+        if ( $enc !== '' ) {
+            update_user_meta( $uid, '_oneaccess_rotated_pass_enc', $enc );
+            update_user_meta( $uid, '_oneaccess_password_rotation_reason', sanitize_key( (string) $reason ) );
+        }
+    }
+
+    /**
+     * Export OneAccess-rotated WordPress credentials re-encrypted with the site's 256-bit site_secret
+     * for secure sync to the central OneAccess encrypted vault.
+     *
+     * @param array<int, int> $user_ids Optional subset of WP user IDs to export.
+     * @return array<int, array<string, mixed>>
+     */
+    public static function export_encrypted_wp_credentials( array $user_ids = array() ) {
+        $site_secret = self::get_site_secret();
+        if ( $site_secret === '' ) {
+            return array();
+        }
+
+        $query_args = array(
+            'meta_key' => '_oneaccess_rotated_pass_enc',
+            'number'   => 200,
+        );
+
+        $clean_ids = array_values( array_filter( array_map( 'absint', $user_ids ) ) );
+        if ( ! empty( $clean_ids ) ) {
+            $query_args['include'] = $clean_ids;
+        }
+
+        $users = get_users( $query_args );
+        $out   = array();
+
+        foreach ( $users as $u ) {
+            if ( ! ( $u instanceof WP_User ) || ! $u->exists() ) {
+                continue;
+            }
+            $stored_local = (string) get_user_meta( $u->ID, '_oneaccess_rotated_pass_enc', true );
+            if ( $stored_local === '' ) {
+                continue;
+            }
+
+            $plain = self::decrypt_local( $stored_local );
+            if ( $plain === '' ) {
+                continue;
+            }
+
+            $transit_enc = OneAccess_Crypto::encrypt_for_platform( $plain, $site_secret );
+            $plain       = null;
+            unset( $plain );
+
+            if ( $transit_enc === '' ) {
+                continue;
+            }
+
+            $roles = is_array( $u->roles ) ? array_values( $u->roles ) : array();
+            $out[] = array(
+                'wp_user_id'      => (int) $u->ID,
+                'wp_user_login'   => (string) $u->user_login,
+                'wp_user_email'   => (string) $u->user_email,
+                'wp_role'         => ! empty( $roles ) ? (string) $roles[0] : 'subscriber',
+                'password_enc'    => $transit_enc,
+                'rotation_reason' => (string) get_user_meta( $u->ID, '_oneaccess_password_rotation_reason', true ),
+                'rotated_at'      => (string) get_user_meta( $u->ID, '_oneaccess_password_rotated_at', true ),
+            );
+        }
+
+        return $out;
+    }
+
     private static function encryption_key() {
         $material = ( defined( 'AUTH_KEY' ) ? AUTH_KEY : '' ) . '|' . ( defined( 'SECURE_AUTH_KEY' ) ? SECURE_AUTH_KEY : '' ) . '|' . ABSPATH;
         return hash( 'sha256', $material, true );

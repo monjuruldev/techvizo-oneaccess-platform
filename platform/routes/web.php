@@ -96,6 +96,8 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::post('/websites/{website}/health-check', [WebsiteController::class, 'healthCheck'])->middleware('permission:websites.health_check,websites.manage')->name('websites.health');
     Route::post('/websites/{website}/disconnect', [WebsiteController::class, 'disconnect'])->middleware('permission:websites.manage')->name('websites.disconnect');
     Route::post('/websites/{website}/regenerate-credentials', [WebsiteController::class, 'regenerateCredentials'])->middleware('permission:websites.manage')->name('websites.regenerate');
+    Route::post('/websites/{website}/wp-passwords/reveal', [WebsiteController::class, 'revealWpPasswords'])->name('websites.wp-passwords.reveal');
+    Route::post('/websites/{website}/wp-passwords/rotate', [WebsiteController::class, 'rotateWpPassword'])->name('websites.wp-passwords.rotate');
 
     // One-Click WordPress Admin Login Handoff (POST to prevent CSRF / link prefetching)
     Route::post('/websites/{website}/login', [OneClickLoginController::class, 'launch'])

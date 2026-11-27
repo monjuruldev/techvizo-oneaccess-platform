@@ -10,12 +10,15 @@ use App\Models\SiteUnlockTombstone;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
+use App\Models\WebsiteWpCredential;
 use App\Services\AuditLogger;
 use App\Services\SigningService;
 use App\Services\SuperAdminAuthorizer;
 use App\Services\WordPressConnectorService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -372,6 +375,8 @@ class WebsiteController extends Controller
                 'created_at' => $website->created_at?->toIso8601String(),
                 'can_login' => $user->permittedWpRoleFor($website) !== null,
                 'can_manage' => $user->canManageWebsite($website),
+                'can_reveal_wp_passwords' => $user->canRevealWpPasswordsFor($website),
+                'wp_credentials_count' => $user->canRevealWpPasswordsFor($website) ? $website->wpCredentials()->count() : 0,
                 'logs_count' => $logsCount,
                 'wp_logs_count' => $wpLogsCount,
             ],
@@ -619,5 +624,173 @@ class WebsiteController extends Controller
         }
 
         return $redirect;
+    }
+
+    /**
+     * Reveal current rotated WordPress passwords for a website.
+     * Strictly limited to Server Super Admin, Server Admin, and the owning Company Admin (Master Admin),
+     * and requires re-verification of the admin's own current OneAccess account password.
+     */
+    public function revealWpPasswords(Request $request, Website $website): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->canRevealWpPasswordsFor($website), 403, 'Only Server Super Admin, Server Admin, or the owning Company Admin can view WordPress passwords.');
+
+        $validated = $request->validate([
+            'current_password' => ['required', 'string', 'max:190'],
+            'sync_live' => ['sometimes', 'boolean'],
+        ]);
+
+        if (! Hash::check($validated['current_password'], $actor->password)) {
+            $this->audit->log('security', 'website.wp_password_reveal_failed', "Failed current-password check while attempting to view WP passwords on {$website->name}.", [
+                'actor_id' => $actor->id,
+                'website_id' => $website->id,
+                'project_id' => $website->project_id,
+            ], 'warning', 'failure', $request);
+
+            return response()->json([
+                'message' => 'Your current OneAccess password is incorrect.',
+                'errors' => [
+                    'current_password' => ['Your current OneAccess password is incorrect.'],
+                ],
+            ], 422);
+        }
+
+        if (! empty($validated['sync_live']) && $website->connection_status === Website::STATUS_CONNECTED) {
+            $this->connector->checkHealth($website, $actor, false);
+            $website->refresh();
+        }
+
+        $credentialsPayload = $this->buildWpPasswordRevealList($website);
+
+        $this->audit->log('security', 'website.wp_password_revealed', "Revealed stored WordPress password vault for {$website->name} ({$actor->roleLabel()}).", [
+            'actor_id' => $actor->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => [
+                'actor_role' => $actor->role,
+                'stored_credentials_count' => collect($credentialsPayload)->where('has_password', true)->count(),
+            ],
+        ], 'warning', 'success', $request);
+
+        return response()->json([
+            'status' => 'ok',
+            'website_id' => $website->id,
+            'credentials' => $credentialsPayload,
+            'revealed_at' => now()->toIso8601String(),
+        ]);
+    }
+
+    /**
+     * On-demand rotation of a specific WordPress user's password so an authorized admin
+     * immediately gets a fresh current WP password synced into the encrypted vault.
+     */
+    public function rotateWpPassword(Request $request, Website $website): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->canRevealWpPasswordsFor($website), 403, 'Only Server Super Admin, Server Admin, or the owning Company Admin can rotate WordPress passwords.');
+
+        $validated = $request->validate([
+            'current_password' => ['required', 'string', 'max:190'],
+            'wp_user_id' => ['required', 'integer', 'min:1'],
+        ]);
+
+        if (! Hash::check($validated['current_password'], $actor->password)) {
+            return response()->json([
+                'message' => 'Your current OneAccess password is incorrect.',
+                'errors' => [
+                    'current_password' => ['Your current OneAccess password is incorrect.'],
+                ],
+            ], 422);
+        }
+
+        $result = $this->connector->rotateRemoteWpPassword($website, (int) $validated['wp_user_id'], $actor);
+
+        if (! $result['ok']) {
+            return response()->json([
+                'message' => $result['message'],
+            ], 422);
+        }
+
+        /** @var WebsiteWpCredential $cred */
+        $cred = $result['credential'];
+
+        $this->audit->log('security', 'website.wp_password_rotated_manual', "Manually rotated WordPress password for @{$cred->wp_user_login} on {$website->name}.", [
+            'actor_id' => $actor->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => [
+                'wp_user_id' => $cred->wp_user_id,
+                'wp_user_login' => $cred->wp_user_login,
+            ],
+        ], 'warning', 'success', $request);
+
+        return response()->json([
+            'status' => 'rotated',
+            'message' => $result['message'],
+            'credentials' => $this->buildWpPasswordRevealList($website),
+        ]);
+    }
+
+    /**
+     * Merge synced WordPress users with decrypted vault credentials for authorized reveal responses.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildWpPasswordRevealList(Website $website): array
+    {
+        $storedById = $website->wpCredentials()
+            ->orderByDesc('rotated_at')
+            ->get()
+            ->keyBy('wp_user_id');
+
+        $rows = [];
+        $seen = [];
+
+        foreach ((is_array($website->wp_users) ? $website->wp_users : []) as $wpUser) {
+            if (! is_array($wpUser) || empty($wpUser['id'])) {
+                continue;
+            }
+            $uid = (int) $wpUser['id'];
+            $seen[$uid] = true;
+            /** @var WebsiteWpCredential|null $cred */
+            $cred = $storedById->get($uid);
+
+            $rows[] = [
+                'wp_user_id' => $uid,
+                'wp_user_login' => (string) ($wpUser['user_login'] ?? $cred?->wp_user_login ?? ''),
+                'wp_user_email' => (string) ($wpUser['user_email'] ?? $cred?->wp_user_email ?? ''),
+                'display_name' => (string) ($wpUser['display_name'] ?? $wpUser['user_login'] ?? ''),
+                'wp_role' => (string) ($wpUser['wp_role'] ?? $cred?->wp_role ?? 'subscriber'),
+                'is_default' => $website->default_wp_user_id === $uid,
+                'has_password' => $cred !== null,
+                'current_password' => $cred?->password_encrypted,
+                'rotation_reason' => $cred?->rotation_reason,
+                'rotated_at' => $cred?->rotated_at?->toIso8601String(),
+            ];
+        }
+
+        // Include any stored credentials whose WP user wasn't in the latest wp_users snapshot yet
+        foreach ($storedById as $uid => $cred) {
+            if (isset($seen[(int) $uid])) {
+                continue;
+            }
+            $rows[] = [
+                'wp_user_id' => (int) $cred->wp_user_id,
+                'wp_user_login' => $cred->wp_user_login,
+                'wp_user_email' => $cred->wp_user_email ?? '',
+                'display_name' => $cred->wp_user_login,
+                'wp_role' => $cred->wp_role ?? '',
+                'is_default' => $website->default_wp_user_id === (int) $cred->wp_user_id,
+                'has_password' => true,
+                'current_password' => $cred->password_encrypted,
+                'rotation_reason' => $cred->rotation_reason,
+                'rotated_at' => $cred->rotated_at?->toIso8601String(),
+            ];
+        }
+
+        return $rows;
     }
 }

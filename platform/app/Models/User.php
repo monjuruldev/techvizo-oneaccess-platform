@@ -479,6 +479,23 @@ class User extends Authenticatable
     }
 
     /**
+     * Only Server Super Admin, Server Admin, and the owning Company Admin (Master Admin)
+     * may reveal or manually rotate stored WordPress account passwords for a website.
+     */
+    public function canRevealWpPasswordsFor(Website $website): bool
+    {
+        if ($this->isServerAdmin()) {
+            return true;
+        }
+
+        if ($this->isMasterAdmin() && $this->company_id !== null && $website->company_id === $this->company_id) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
      * Determine the WordPress login target (role + optional synced existing WP user) for the given website.
      *
      * @return array{wp_role: string, wp_user_id: int|null, wp_user_login: string|null, wp_user_email: string|null}|null

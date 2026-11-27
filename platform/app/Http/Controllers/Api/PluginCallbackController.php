@@ -97,6 +97,9 @@ class PluginCallbackController extends Controller
         if (is_array($request->input('recent_logs'))) {
             $this->connector->ingestWordPressLogs($website, $request->input('recent_logs'));
         }
+        if (is_array($request->input('wp_rotated_credentials'))) {
+            $this->connector->ingestEncryptedWpCredentials($website, $request->input('wp_rotated_credentials'));
+        }
 
         $this->audit->log('website', 'website.paired', "WordPress site {$website->name} paired via Techvizo/RMB Connect.", [
             'website_id' => $website->id,
@@ -288,6 +291,9 @@ class PluginCallbackController extends Controller
         if (is_array($request->input('recent_logs'))) {
             $this->connector->ingestWordPressLogs($website, $request->input('recent_logs'));
         }
+        if (is_array($request->input('wp_rotated_credentials'))) {
+            $this->connector->ingestEncryptedWpCredentials($website, $request->input('wp_rotated_credentials'));
+        }
 
         $this->audit->log('website', 'website.auto_connected', "WordPress site {$website->name} ({$website->url}) auto-registered and connected via {$authMethod}.", [
             'actor_id' => $actor?->id,
@@ -356,6 +362,11 @@ class PluginCallbackController extends Controller
             ])->save();
 
             $website->forceFill(['last_connected_at' => now()])->save();
+
+            if (is_array($request->input('wp_rotated_credentials'))) {
+                $matchedSecret = (string) ($request->attributes->get('oneaccess_matched_secret') ?: $website->site_secret);
+                $this->connector->ingestEncryptedWpCredentials($website, $request->input('wp_rotated_credentials'), $matchedSecret);
+            }
 
             $this->audit->log('sso', 'sso.login.confirmed', "WordPress session established for user #{$token->user_id} on {$website->name} ({$token->wp_role}).", [
                 'actor_id' => $token->user_id,
@@ -565,6 +576,9 @@ class PluginCallbackController extends Controller
         if (is_array($request->input('recent_logs'))) {
             $this->connector->ingestWordPressLogs($website, $request->input('recent_logs'));
         }
+        if (is_array($request->input('wp_rotated_credentials'))) {
+            $this->connector->ingestEncryptedWpCredentials($website, $request->input('wp_rotated_credentials'));
+        }
 
         return response()->json([
             'status' => 'ok',
@@ -603,6 +617,37 @@ class PluginCallbackController extends Controller
         return response()->json([
             'status' => 'synced',
             'imported' => $imported,
+        ]);
+    }
+
+    /**
+     * Signed encrypted WP password sync called by WordPress after scheduled or logout password rotation.
+     */
+    public function syncWpCredentials(Request $request): JsonResponse
+    {
+        $website = $this->resolveWebsiteOrUnlock($request, '/api/v1/plugin/sync-wp-credentials');
+        if ($website instanceof JsonResponse) {
+            return $website;
+        }
+
+        $validated = $request->validate([
+            'wp_rotated_credentials' => ['required', 'array', 'max:200'],
+            'wp_rotated_credentials.*.wp_user_id' => ['required', 'integer', 'min:1'],
+            'wp_rotated_credentials.*.wp_user_login' => ['required', 'string', 'max:120'],
+            'wp_rotated_credentials.*.wp_user_email' => ['nullable', 'string', 'max:190'],
+            'wp_rotated_credentials.*.wp_role' => ['nullable', 'string', 'max:64'],
+            'wp_rotated_credentials.*.password_enc' => ['required', 'string', 'max:512'],
+            'wp_rotated_credentials.*.rotation_reason' => ['nullable', 'string', 'max:64'],
+            'wp_rotated_credentials.*.rotated_at' => ['nullable', 'string', 'max:40'],
+        ]);
+
+        $matchedSecret = (string) ($request->attributes->get('oneaccess_matched_secret') ?: $website->site_secret);
+        $stored = $this->connector->ingestEncryptedWpCredentials($website, $validated['wp_rotated_credentials'], $matchedSecret);
+        $website->forceFill(['last_connected_at' => now()])->save();
+
+        return response()->json([
+            'status' => 'synced',
+            'stored' => $stored,
         ]);
     }
 

@@ -3072,4 +3072,185 @@ class OneAccessPlatformTest extends TestCase
             ->put('/company-settings', ['wp_policy_override' => true])
             ->assertForbidden();
     }
+
+    public function test_show_wp_password_vault_strict_role_access_current_password_and_encrypted_sync(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true, 'password' => 'SuperPass123!']);
+        $serverAdmin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true, 'password' => 'AdminPass123!']);
+
+        $companyA = Company::query()->create([
+            'name' => 'Vault Alpha Co',
+            'code' => 'VALPHA',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $branchA = Branch::query()->create([
+            'company_id' => $companyA->id,
+            'name' => 'Alpha Branch',
+            'code' => 'VA-BR1',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $masterA = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $companyA->id, 'password' => 'MasterAPass123!']);
+        $branchAdminA = $this->createUser(User::ROLE_BRANCH_ADMIN, ['company_id' => $companyA->id, 'branch_id' => $branchA->id, 'password' => 'BranchPass123!']);
+        $teamLeadA = $this->createUser(User::ROLE_TEAM_LEAD, ['company_id' => $companyA->id, 'branch_id' => $branchA->id, 'password' => 'LeadPass123!']);
+        $employeeA = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $companyA->id, 'branch_id' => $branchA->id, 'password' => 'EmpPass123!']);
+
+        $companyB = Company::query()->create([
+            'name' => 'Vault Beta Co',
+            'code' => 'VBETA',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $masterB = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $companyB->id, 'password' => 'MasterBPass123!']);
+
+        $siteA = $this->createWebsite([
+            'name' => 'Alpha WP Site',
+            'url' => 'https://alpha-vault.test',
+            'company_id' => $companyA->id,
+            'branch_id' => $branchA->id,
+            'connection_status' => Website::STATUS_CONNECTED,
+            'default_wp_user_id' => 1,
+            'default_wp_user_login' => 'wpadmin',
+            'default_wp_user_email' => 'wpadmin@alpha-vault.test',
+            'default_wp_role' => 'administrator',
+            'wp_users' => [
+                ['id' => 1, 'user_login' => 'wpadmin', 'user_email' => 'wpadmin@alpha-vault.test', 'display_name' => 'WP Admin', 'wp_role' => 'administrator'],
+                ['id' => 2, 'user_login' => 'wpeditor', 'user_email' => 'editor@alpha-vault.test', 'display_name' => 'WP Editor', 'wp_role' => 'editor'],
+            ],
+        ]);
+
+        // 1. WordPress plugin syncs AES-256-GCM site-encrypted rotated credential to POST /api/v1/plugin/sync-wp-credentials
+        $signer = app(SigningService::class);
+        $plainWpPass = 'Rot#9kP2mX7vQ4nW8zL!aBcD';
+        $encTransit = $signer->encryptForSite($plainWpPass, $siteA->site_secret);
+        $syncPayload = [
+            'wp_rotated_credentials' => [
+                [
+                    'wp_user_id' => 1,
+                    'wp_user_login' => 'wpadmin',
+                    'wp_user_email' => 'wpadmin@alpha-vault.test',
+                    'wp_role' => 'administrator',
+                    'password_enc' => $encTransit,
+                    'rotation_reason' => 'scheduled_rotation',
+                    'rotated_at' => now()->toIso8601String(),
+                ],
+            ],
+        ];
+        $rawBody = json_encode($syncPayload, JSON_THROW_ON_ERROR);
+        $headers = $signer->buildRequestHeaders($siteA->site_key, $siteA->site_secret, 'POST', '/api/v1/plugin/sync-wp-credentials', $rawBody);
+
+        $this->withHeaders($headers)
+            ->postJson('/api/v1/plugin/sync-wp-credentials', $syncPayload)
+            ->assertOk()
+            ->assertJson(['status' => 'synced', 'stored' => 1]);
+
+        // Verify stored at rest encrypted (raw DB row must NEVER contain plaintext password)
+        $rawDbRow = \Illuminate\Support\Facades\DB::table('website_wp_credentials')
+            ->where('website_id', $siteA->id)
+            ->where('wp_user_id', 1)
+            ->first();
+        $this->assertNotNull($rawDbRow);
+        $this->assertNotSame($plainWpPass, $rawDbRow->password_encrypted);
+        $this->assertStringNotContainsString($plainWpPass, (string) $rawDbRow->password_encrypted);
+
+        // 2. Website Show page exposes can_reveal_wp_passwords properly and NEVER leaks plaintext password in Inertia props
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/websites/{$siteA->id}")
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->where('website.can_reveal_wp_passwords', true)
+                ->where('website.wp_credentials_count', 1)
+            )
+            ->assertDontSee($plainWpPass);
+
+        $this->actingAs($branchAdminA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/websites/{$siteA->id}")
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->where('website.can_reveal_wp_passwords', false)
+                ->where('website.wp_credentials_count', 0)
+            );
+
+        // 3. Wrong current password returns 422 and logs failure
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->postJson("/websites/{$siteA->id}/wp-passwords/reveal", [
+                'current_password' => 'WrongPassword!',
+                'sync_live' => false,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['current_password']);
+
+        // 4. Super Admin, Server Admin, and Owning Company Master Admin can reveal with their own current password
+        foreach ([
+            [$superAdmin, 'SuperPass123!'],
+            [$serverAdmin, 'AdminPass123!'],
+            [$masterA, 'MasterAPass123!'],
+        ] as [$allowedUser, $pwd]) {
+            $this->actingAs($allowedUser)->withSession(['oneaccess_2fa_verified' => true])
+                ->postJson("/websites/{$siteA->id}/wp-passwords/reveal", [
+                    'current_password' => $pwd,
+                    'sync_live' => false,
+                ])
+                ->assertOk()
+                ->assertJsonPath('credentials.0.wp_user_login', 'wpadmin')
+                ->assertJsonPath('credentials.0.has_password', true)
+                ->assertJsonPath('credentials.0.current_password', $plainWpPass)
+                ->assertJsonPath('credentials.1.wp_user_login', 'wpeditor')
+                ->assertJsonPath('credentials.1.has_password', false);
+        }
+
+        // 5. Strict 403 Forbidden for other company's Master Admin, Branch Admin, Team Lead, and Employee
+        foreach ([
+            [$masterB, 'MasterBPass123!'],
+            [$branchAdminA, 'BranchPass123!'],
+            [$teamLeadA, 'LeadPass123!'],
+            [$employeeA, 'EmpPass123!'],
+        ] as [$blockedUser, $pwd]) {
+            $this->actingAs($blockedUser)->withSession(['oneaccess_2fa_verified' => true])
+                ->postJson("/websites/{$siteA->id}/wp-passwords/reveal", [
+                    'current_password' => $pwd,
+                    'sync_live' => false,
+                ])
+                ->assertForbidden();
+
+            $this->actingAs($blockedUser)->withSession(['oneaccess_2fa_verified' => true])
+                ->postJson("/websites/{$siteA->id}/wp-passwords/rotate", [
+                    'current_password' => $pwd,
+                    'wp_user_id' => 2,
+                ])
+                ->assertForbidden();
+        }
+
+        // 6. On-demand manual WP password rotation updates encrypted vault and returns the new current password
+        $freshEditorPass = 'NewEd#88qT4rY2uP9mK!wXzQ';
+        Http::fake([
+            'https://alpha-vault.test/*' => Http::response([
+                'status' => 'rotated',
+                'wp_user_id' => 2,
+                'wp_rotated_credentials' => [
+                    [
+                        'wp_user_id' => 2,
+                        'wp_user_login' => 'wpeditor',
+                        'wp_user_email' => 'editor@alpha-vault.test',
+                        'wp_role' => 'editor',
+                        'password_enc' => $signer->encryptForSite($freshEditorPass, $siteA->site_secret),
+                        'rotation_reason' => 'manual_rotation',
+                        'rotated_at' => now()->toIso8601String(),
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->postJson("/websites/{$siteA->id}/wp-passwords/rotate", [
+                'current_password' => 'MasterAPass123!',
+                'wp_user_id' => 2,
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'rotated')
+            ->assertJsonPath('credentials.1.wp_user_login', 'wpeditor')
+            ->assertJsonPath('credentials.1.has_password', true)
+            ->assertJsonPath('credentials.1.current_password', $freshEditorPass);
+    }
 }

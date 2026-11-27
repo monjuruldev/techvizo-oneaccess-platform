@@ -56,12 +56,13 @@ class OneAccess_REST {
         }
 
         $routes = array(
-            'verify'        => array( 'method' => array( $this, 'handle_verify' ), 'allow_http' => false ),
-            'health'        => array( 'method' => array( $this, 'handle_health' ), 'allow_http' => false ),
-            'revoke'        => array( 'method' => array( $this, 'handle_revoke' ), 'allow_http' => true ),
-            'restore'       => array( 'method' => array( $this, 'handle_restore' ), 'allow_http' => false ),
-            'rotate-secret' => array( 'method' => array( $this, 'handle_rotate_secret' ), 'allow_http' => true ),
-            'disconnect'    => array( 'method' => array( $this, 'handle_disconnect' ), 'allow_http' => true ),
+            'verify'             => array( 'method' => array( $this, 'handle_verify' ), 'allow_http' => false ),
+            'health'             => array( 'method' => array( $this, 'handle_health' ), 'allow_http' => false ),
+            'revoke'             => array( 'method' => array( $this, 'handle_revoke' ), 'allow_http' => true ),
+            'restore'            => array( 'method' => array( $this, 'handle_restore' ), 'allow_http' => false ),
+            'rotate-secret'      => array( 'method' => array( $this, 'handle_rotate_secret' ), 'allow_http' => true ),
+            'rotate-wp-password' => array( 'method' => array( $this, 'handle_rotate_wp_password' ), 'allow_http' => false ),
+            'disconnect'         => array( 'method' => array( $this, 'handle_disconnect' ), 'allow_http' => true ),
         );
 
         if ( ! isset( $routes[ $endpoint ] ) ) {
@@ -163,6 +164,18 @@ class OneAccess_REST {
                 'callback'            => array( $this, 'handle_rotate_secret' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
                     return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/rotate-secret', true );
+                },
+            )
+        );
+
+        register_rest_route(
+            $namespace,
+            '/rotate-wp-password',
+            array(
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => array( $this, 'handle_rotate_wp_password' ),
+                'permission_callback' => function ( WP_REST_Request $req ) {
+                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/rotate-wp-password' );
                 },
             )
         );
@@ -351,6 +364,52 @@ class OneAccess_REST {
                 'status'         => 'rotated',
                 'connected'      => true,
                 'plugin_version' => ONEACCESS_CONNECT_VERSION,
+            ),
+            200
+        );
+    }
+
+    /**
+     * Rotate a specific WordPress user's password on demand (requested by an authorized Super Admin,
+     * Server Admin, or Company Admin in OneAccess) and return the AES-256-GCM encrypted credential.
+     */
+    public function handle_rotate_wp_password( WP_REST_Request $request ) {
+        $params     = $request->get_json_params();
+        $wp_user_id = is_array( $params ) && isset( $params['wp_user_id'] ) ? absint( $params['wp_user_id'] ) : 0;
+        $actor_mail = is_array( $params ) && ! empty( $params['actor_email'] ) ? sanitize_email( (string) $params['actor_email'] ) : '';
+
+        if ( $wp_user_id <= 0 ) {
+            return new WP_REST_Response( array( 'message' => 'A valid WordPress user ID is required.' ), 422 );
+        }
+
+        $wp_user = get_user_by( 'id', $wp_user_id );
+        if ( ! ( $wp_user instanceof WP_User ) || ! $wp_user->exists() ) {
+            return new WP_REST_Response( array( 'message' => 'WordPress user not found.' ), 404 );
+        }
+
+        $ok = OneAccess_SSO::rotate_user_password_hash( $wp_user->ID, 'manual_rotation' );
+        if ( ! $ok ) {
+            return new WP_REST_Response( array( 'message' => 'Failed to rotate WordPress user password.' ), 500 );
+        }
+
+        $exported = OneAccess_Storage::export_encrypted_wp_credentials( array( $wp_user->ID ) );
+        OneAccess_SSO::clear_dirty_credentials( array( $wp_user->ID ) );
+
+        OneAccess_Storage::log_event(
+            'wp.password_rotated_manual',
+            'success',
+            'Manually rotated WordPress password for @' . $wp_user->user_login . ( $actor_mail !== '' ? ' by ' . $actor_mail : '' ) . '.',
+            array(
+                'wp_user_id'     => $wp_user->ID,
+                'employee_email' => $actor_mail,
+            )
+        );
+
+        return new WP_REST_Response(
+            array(
+                'status'                 => 'rotated',
+                'wp_user_id'             => (int) $wp_user->ID,
+                'wp_rotated_credentials' => $exported,
             ),
             200
         );
@@ -610,11 +669,12 @@ class OneAccess_REST {
             'managed_users'     => $managed_count,
             'wp_users'          => self::collect_wp_users(),
             'default_wp_user'   => self::default_wp_user(),
-            'installed_plugins'  => $inventory['installed_plugins'],
-            'installed_themes'   => $inventory['installed_themes'],
-            'recent_logs'        => OneAccess_Storage::export_recent_logs( 50 ),
-            'wp_security_policy' => OneAccess_Storage::get_security_policy(),
-            'server_time'        => time(),
+            'installed_plugins'      => $inventory['installed_plugins'],
+            'installed_themes'       => $inventory['installed_themes'],
+            'recent_logs'            => OneAccess_Storage::export_recent_logs( 50 ),
+            'wp_security_policy'     => OneAccess_Storage::get_security_policy(),
+            'wp_rotated_credentials' => OneAccess_Storage::export_encrypted_wp_credentials(),
+            'server_time'            => time(),
         );
     }
 }

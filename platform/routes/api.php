@@ -12,6 +12,7 @@ Route::prefix('v1/plugin')->middleware('throttle:plugin-api')->group(function ()
     Route::post('/remote-disconnect', [PluginCallbackController::class, 'remoteDisconnect'])->name('api.plugin.remote-disconnect');
     Route::post('/heartbeat', [PluginCallbackController::class, 'heartbeat'])->name('api.plugin.heartbeat');
     Route::post('/sync-logs', [PluginCallbackController::class, 'syncLogs'])->name('api.plugin.sync-logs');
+    Route::post('/sync-wp-credentials', [PluginCallbackController::class, 'syncWpCredentials'])->name('api.plugin.sync-wp-credentials');
     Route::post('/update/check', [PluginCallbackController::class, 'checkUpdate'])->name('api.plugin.update.check');
     Route::get('/update/download/{release}', [PluginCallbackController::class, 'downloadUpdate'])->name('api.plugin.update.download');
 });

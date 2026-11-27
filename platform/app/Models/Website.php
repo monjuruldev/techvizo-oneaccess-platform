@@ -159,6 +159,11 @@ class Website extends Model
         return $this->hasMany(ActivityLog::class);
     }
 
+    public function wpCredentials(): HasMany
+    {
+        return $this->hasMany(WebsiteWpCredential::class);
+    }
+
     public function restEndpoint(string $path): string
     {
         return rtrim($this->url, '/').'/wp-json/oneaccess/v1/'.ltrim($path, '/');

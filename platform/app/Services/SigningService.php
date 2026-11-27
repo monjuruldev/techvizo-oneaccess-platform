@@ -176,4 +176,45 @@ class SigningService
 
         return base64_decode(strtr($data, '-_', '+/'), true);
     }
+
+    /**
+     * Encrypt a sensitive payload (such as a rotated WordPress password) for transit
+     * between WordPress and OneAccess using AES-256-GCM keyed by the website's site_secret.
+     */
+    public function encryptForSite(string $plaintext, string $siteSecret): string
+    {
+        $key = hash('sha256', "oneaccess-wp-cred\n".$siteSecret, true);
+        $iv = random_bytes(12);
+        $tag = '';
+        $ciphertext = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+        if ($ciphertext === false) {
+            throw new \RuntimeException('Failed to encrypt credential payload.');
+        }
+
+        return 'g1:'.base64_encode($iv.$tag.$ciphertext);
+    }
+
+    /**
+     * Decrypt an AES-256-GCM site-encrypted payload received from a connected WordPress site.
+     */
+    public function decryptFromSite(string $encoded, string $siteSecret): ?string
+    {
+        if (! str_starts_with($encoded, 'g1:') || $siteSecret === '') {
+            return null;
+        }
+
+        $blob = base64_decode(substr($encoded, 3), true);
+        if (! is_string($blob) || strlen($blob) <= 28) {
+            return null;
+        }
+
+        $key = hash('sha256', "oneaccess-wp-cred\n".$siteSecret, true);
+        $iv = substr($blob, 0, 12);
+        $tag = substr($blob, 12, 16);
+        $ciphertext = substr($blob, 28);
+
+        $plaintext = openssl_decrypt($ciphertext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+
+        return is_string($plaintext) && $plaintext !== '' ? $plaintext : null;
+    }
 }

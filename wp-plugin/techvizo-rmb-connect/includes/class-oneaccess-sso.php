@@ -27,6 +27,13 @@ class OneAccess_SSO {
      */
     private static $last_sso_session_token = '';
 
+    /**
+     * WP user IDs whose passwords were rotated in this request and should sync to OneAccess on shutdown.
+     *
+     * @var array<int, int>
+     */
+    private static $dirty_credential_user_ids = array();
+
     public function register() {
         // Intercept POST /?oneaccess_sso=callback before template rendering
         add_action( 'init', array( $this, 'handle_sso_callback' ), 1 );
@@ -40,6 +47,9 @@ class OneAccess_SSO {
 
         // Destroy ephemeral session credentials & rotate WP password hash on logout
         add_action( 'wp_logout', array( $this, 'handle_ephemeral_logout' ), 10, 1 );
+
+        // Sync any background-rotated encrypted credentials to OneAccess cleanly at shutdown
+        add_action( 'shutdown', array( __CLASS__, 'flush_rotated_credentials_to_platform' ), 98 );
 
         // Block native WordPress password login & password reset for revoked/managed OneAccess accounts
         add_filter( 'authenticate', array( $this, 'guard_managed_account_login' ), 30, 3 );
@@ -158,7 +168,7 @@ class OneAccess_SSO {
             if ( ! function_exists( 'wp_hash_password' ) || ! function_exists( 'wp_generate_password' ) ) {
                 require_once ABSPATH . WPINC . '/pluggable.php';
             }
-            $ephemeral_temp_password = wp_generate_password( 36, true, true );
+            $ephemeral_temp_password = wp_generate_password( 24, true, false );
             self::rotate_user_password_hash( $wp_user->ID, 'ephemeral_session_login', $ephemeral_temp_password );
             $ephemeral_temp_password    = null;
             unset( $ephemeral_temp_password );
@@ -578,10 +588,8 @@ class OneAccess_SSO {
 
         $raw_password = ( is_string( $plaintext_password ) && $plaintext_password !== '' )
             ? $plaintext_password
-            : wp_generate_password( 48, true, true );
+            : wp_generate_password( 24, true, false );
         $new_hash = wp_hash_password( $raw_password );
-        $raw_password = null;
-        unset( $raw_password );
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         $updated = $wpdb->update(
@@ -596,6 +604,8 @@ class OneAccess_SSO {
         );
 
         if ( $updated === false ) {
+            $raw_password = null;
+            unset( $raw_password );
             return false;
         }
 
@@ -604,9 +614,75 @@ class OneAccess_SSO {
             wp_cache_delete( $uid, 'users' );
         }
         update_user_meta( $uid, '_oneaccess_password_rotated_at', gmdate( 'c' ) );
-        update_user_meta( $uid, '_oneaccess_password_rotation_reason', sanitize_key( (string) $reason ) );
+        OneAccess_Storage::store_rotated_password_meta( $uid, $raw_password, $reason );
+        $raw_password = null;
+        unset( $raw_password );
+
+        self::$dirty_credential_user_ids[ $uid ] = $uid;
 
         return true;
+    }
+
+    /**
+     * Mark specific WP user IDs as already synced so shutdown does not send a duplicate request.
+     *
+     * @param array<int, int> $user_ids
+     */
+    public static function clear_dirty_credentials( array $user_ids = array() ) {
+        if ( empty( $user_ids ) ) {
+            self::$dirty_credential_user_ids = array();
+            return;
+        }
+        foreach ( $user_ids as $uid ) {
+            unset( self::$dirty_credential_user_ids[ absint( $uid ) ] );
+        }
+    }
+
+    /**
+     * Push any background-rotated encrypted WordPress credentials (cron, logout, expiry) to OneAccess.
+     */
+    public static function flush_rotated_credentials_to_platform() {
+        if ( empty( self::$dirty_credential_user_ids ) ) {
+            return;
+        }
+
+        $settings = OneAccess_Storage::get_settings();
+        $secret   = OneAccess_Storage::get_site_secret();
+
+        if ( empty( $settings['connected'] ) || empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || $secret === '' ) {
+            self::$dirty_credential_user_ids = array();
+            return;
+        }
+
+        $ids = array_values( self::$dirty_credential_user_ids );
+        self::$dirty_credential_user_ids = array();
+
+        $credentials = OneAccess_Storage::export_encrypted_wp_credentials( $ids );
+        if ( empty( $credentials ) ) {
+            return;
+        }
+
+        $path     = '/api/v1/plugin/sync-wp-credentials';
+        $endpoint = rtrim( $settings['platform_url'], '/' ) . $path;
+        $raw_body = wp_json_encode( array( 'wp_rotated_credentials' => $credentials ) );
+        $headers  = OneAccess_Crypto::build_request_headers(
+            $settings['site_key'],
+            $secret,
+            'POST',
+            $path,
+            $raw_body
+        );
+
+        wp_remote_post(
+            $endpoint,
+            array(
+                'timeout'   => 6,
+                'blocking'  => false,
+                'sslverify' => OneAccess_Updater::platform_sslverify( $settings ),
+                'headers'   => $headers,
+                'body'      => $raw_body,
+            )
+        );
     }
 
     /**
@@ -621,12 +697,19 @@ class OneAccess_SSO {
             return;
         }
 
+        $sync_ids    = array_values( array_unique( array_filter( array_merge( array_values( self::$dirty_credential_user_ids ), $wp_user_id ? array( absint( $wp_user_id ) ) : array() ) ) ) );
+        $credentials = ! empty( $sync_ids ) ? OneAccess_Storage::export_encrypted_wp_credentials( $sync_ids ) : array();
+        if ( ! empty( $sync_ids ) ) {
+            self::clear_dirty_credentials( $sync_ids );
+        }
+
         $body_data = array(
-            'jti'        => $jti,
-            'outcome'    => $outcome,
-            'reason'     => $reason,
-            'wp_user_id' => $wp_user_id,
-            'client_ip'  => OneAccess_Storage::client_ip(),
+            'jti'                    => $jti,
+            'outcome'                => $outcome,
+            'reason'                 => $reason,
+            'wp_user_id'             => $wp_user_id,
+            'client_ip'              => OneAccess_Storage::client_ip(),
+            'wp_rotated_credentials' => $credentials,
         );
 
         $raw_body = wp_json_encode( $body_data );

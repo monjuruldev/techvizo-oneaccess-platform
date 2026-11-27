@@ -204,4 +204,33 @@ class OneAccess_Crypto {
 
         return $payload;
     }
+
+    /**
+     * Encrypt a rotated WordPress password for transit to OneAccess using AES-256-GCM
+     * keyed by the website's shared 256-bit site_secret (matches Laravel SigningService::decryptFromSite).
+     *
+     * @param string $plaintext
+     * @param string $secret
+     * @return string
+     */
+    public static function encrypt_for_platform( $plaintext, $secret ) {
+        if ( ! is_string( $plaintext ) || $plaintext === '' || ! is_string( $secret ) || $secret === '' ) {
+            return '';
+        }
+
+        if ( ! function_exists( 'openssl_encrypt' ) || ! in_array( 'aes-256-gcm', openssl_get_cipher_methods(), true ) ) {
+            return '';
+        }
+
+        $key = hash( 'sha256', "oneaccess-wp-cred\n" . $secret, true );
+        $iv  = random_bytes( 12 );
+        $tag = '';
+        $ct  = openssl_encrypt( $plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag );
+
+        if ( $ct === false ) {
+            return '';
+        }
+
+        return 'g1:' . base64_encode( $iv . $tag . $ct );
+    }
 }

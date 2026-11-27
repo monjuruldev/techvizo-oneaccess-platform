@@ -6,6 +6,7 @@ import {
     ArrowLeft,
     CheckCircle2,
     ChevronRight,
+    Eye,
     KeyRound,
     Package,
     Palette,
@@ -28,6 +29,7 @@ import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import RotateSecretModal from '@/Components/RotateSecretModal';
 import SearchableSelect from '@/Components/SearchableSelect';
+import ShowWpPasswordsModal from '@/Components/ShowWpPasswordsModal';
 import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
@@ -44,6 +46,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
     const [showDefaultUserModal, setShowDefaultUserModal] = useState(false);
     const [showEdit, setShowEdit] = useState(false);
     const [showRotateSecret, setShowRotateSecret] = useState(false);
+    const [showWpPasswords, setShowWpPasswords] = useState(false);
     const [showDisconnect, setShowDisconnect] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
 
@@ -222,6 +225,17 @@ export default function WebsitesShow({ website, permissions, employees, projects
                     </Link>
 
                     <OneClickLoginButton websiteId={website.id} websiteName={website.name} disabled={!website.can_login} />
+
+                    {website.can_reveal_wp_passwords && (
+                        <button
+                            type="button"
+                            onClick={() => setShowWpPasswords(true)}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-semibold text-indigo-900 hover:bg-indigo-100"
+                        >
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Show WP Password</span>
+                        </button>
+                    )}
 
                     {website.can_manage && (
                         <button
@@ -445,6 +459,20 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                 <KeyRound className="h-4 w-4" aria-hidden="true" />
                                 <span>Rotate Site Secret</span>
                             </button>
+
+                            {website.can_reveal_wp_passwords && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowWpPasswords(true)}
+                                    className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-xl border border-indigo-300 bg-indigo-50 px-3 text-xs font-semibold text-indigo-900 hover:bg-indigo-100"
+                                >
+                                    <Eye className="h-4 w-4" aria-hidden="true" />
+                                    <span>
+                                        Show WP Passwords
+                                        {website.wp_credentials_count > 0 ? ` (${website.wp_credentials_count})` : ''}
+                                    </span>
+                                </button>
+                            )}
 
                             <button
                                 type="button"
@@ -1030,6 +1058,16 @@ export default function WebsitesShow({ website, permissions, employees, projects
                     <button type="button" onClick={() => router.delete(`/websites/${website.id}`)} className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700">Delete Website</button>
                 </div>
             </ModalDialog>
+
+            {/* Encrypted WordPress Password Vault (Server Super Admin, Server Admin, Owning Company Admin only) */}
+            {website.can_reveal_wp_passwords && (
+                <ShowWpPasswordsModal
+                    open={showWpPasswords}
+                    onClose={() => setShowWpPasswords(false)}
+                    website={website}
+                    wpRoles={wpRoles}
+                />
+            )}
         </AppLayout>
     );
 }

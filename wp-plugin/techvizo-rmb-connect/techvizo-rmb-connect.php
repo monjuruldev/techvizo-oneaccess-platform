@@ -3,7 +3,7 @@
  * Plugin Name:       Techvizo/RMB Connect (OneAccess)
  * Plugin URI:        https://techvizo.com
  * Description:       Secure connector plugin for the Techvizo/RMB OneAccess centralised website access platform. Validates single-use signed authentication tokens, enforces permitted WordPress roles, supports scheduled WP password rotation & ephemeral post-login session destruction, captures & syncs live WordPress activity logs, supports instant remote session revocation, and checks OneAccess for signed plugin updates.
- * Version:           1.2.1
+ * Version:           1.2.2
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Techvizo/RMB
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-define( 'ONEACCESS_CONNECT_VERSION', '1.2.1' );
+define( 'ONEACCESS_CONNECT_VERSION', '1.2.2' );
 define( 'ONEACCESS_CONNECT_FILE', __FILE__ );
 define( 'ONEACCESS_CONNECT_BASENAME', plugin_basename( __FILE__ ) );
 define( 'ONEACCESS_CONNECT_DIR', plugin_dir_path( __FILE__ ) );

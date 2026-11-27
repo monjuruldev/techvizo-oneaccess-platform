@@ -7,6 +7,8 @@ use App\Models\RevocationTask;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
+use App\Models\WebsiteWpCredential;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -166,6 +168,7 @@ class WordPressConnectorService
             $website->applyWpUsersPayload($data);
             $website->save();
             $this->ingestWordPressLogs($website, $data['recent_logs'] ?? []);
+            $this->ingestEncryptedWpCredentials($website, $data['wp_rotated_credentials'] ?? []);
 
             $this->audit->log('website', 'website.verified', "Verified connection with {$website->name}.", [
                 'actor_id' => $actor?->id,
@@ -236,6 +239,7 @@ class WordPressConnectorService
             $website->applyWpUsersPayload($data);
             $website->save();
             $this->ingestWordPressLogs($website, $data['recent_logs'] ?? []);
+            $this->ingestEncryptedWpCredentials($website, $data['wp_rotated_credentials'] ?? []);
 
             $this->audit->log('website', 'website.health_ok', "Health check passed for {$website->name} ({$result['latency_ms']}ms).", [
                 'actor_id' => $actor?->id,
@@ -789,5 +793,134 @@ class WordPressConnectorService
         $basePath = rtrim(dirname($parsed['path'] ?? '/'), '/');
 
         return "{$origin}{$basePath}/{$location}";
+    }
+
+    /**
+     * Decrypt site-encrypted WordPress rotated password entries synced from the connector plugin
+     * and store them encrypted-at-rest in website_wp_credentials.
+     *
+     * @param  array<int, mixed>  $items
+     */
+    public function ingestEncryptedWpCredentials(Website $website, array $items, ?string $secretOverride = null): int
+    {
+        if ($items === []) {
+            return 0;
+        }
+
+        $candidateSecrets = array_values(array_unique(array_filter([
+            $secretOverride,
+            $website->site_secret,
+            $website->previous_site_secret,
+        ])));
+
+        if ($candidateSecrets === []) {
+            return 0;
+        }
+
+        $stored = 0;
+
+        foreach ($items as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $wpUserId = (int) ($item['wp_user_id'] ?? 0);
+            $wpLogin = trim((string) ($item['wp_user_login'] ?? ''));
+            $encoded = trim((string) ($item['password_enc'] ?? ''));
+
+            if ($wpUserId <= 0 || $wpLogin === '' || $encoded === '') {
+                continue;
+            }
+
+            $plaintext = null;
+            foreach ($candidateSecrets as $secret) {
+                $decrypted = $this->signer->decryptFromSite($encoded, (string) $secret);
+                if ($decrypted !== null) {
+                    $plaintext = $decrypted;
+                    break;
+                }
+            }
+
+            if ($plaintext === null) {
+                continue;
+            }
+
+            $rotatedAt = now();
+            if (! empty($item['rotated_at']) && is_string($item['rotated_at'])) {
+                try {
+                    $rotatedAt = Carbon::parse($item['rotated_at']);
+                } catch (\Throwable) {
+                    $rotatedAt = now();
+                }
+            }
+
+            WebsiteWpCredential::query()->updateOrCreate(
+                [
+                    'website_id' => $website->id,
+                    'wp_user_id' => $wpUserId,
+                ],
+                [
+                    'wp_user_login' => mb_substr($wpLogin, 0, 120),
+                    'wp_user_email' => ! empty($item['wp_user_email']) ? mb_substr(trim((string) $item['wp_user_email']), 0, 190) : null,
+                    'wp_role' => ! empty($item['wp_role']) ? mb_substr(trim((string) $item['wp_role']), 0, 64) : null,
+                    'password_encrypted' => $plaintext,
+                    'rotation_reason' => ! empty($item['rotation_reason']) ? mb_substr(trim((string) $item['rotation_reason']), 0, 64) : 'rotated',
+                    'rotated_at' => $rotatedAt,
+                ]
+            );
+
+            $stored++;
+        }
+
+        return $stored;
+    }
+
+    /**
+     * Request a live WordPress password rotation for a specific WP user on a connected website
+     * and store the newly generated encrypted password in OneAccess.
+     *
+     * @return array{ok: bool, message: string, credential?: WebsiteWpCredential|null}
+     */
+    public function rotateRemoteWpPassword(Website $website, int $wpUserId, User $actor): array
+    {
+        if (! $website->is_active || $website->connection_status !== Website::STATUS_CONNECTED) {
+            return [
+                'ok' => false,
+                'message' => 'Website must be connected and active to rotate a WordPress user password.',
+            ];
+        }
+
+        $result = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/rotate-wp-password', [
+            'wp_user_id' => $wpUserId,
+            'actor_id' => $actor->id,
+            'actor_email' => $actor->email,
+        ]);
+
+        if (! $result['ok']) {
+            return [
+                'ok' => false,
+                'message' => $result['error'] ?: 'WordPress did not confirm password rotation (ensure Techvizo/RMB Connect v1.2.2+ is installed).',
+            ];
+        }
+
+        $data = $result['data'];
+        $ingested = $this->ingestEncryptedWpCredentials($website, $data['wp_rotated_credentials'] ?? []);
+        $cred = WebsiteWpCredential::query()
+            ->where('website_id', $website->id)
+            ->where('wp_user_id', $wpUserId)
+            ->first();
+
+        if ($ingested === 0 || ! $cred) {
+            return [
+                'ok' => false,
+                'message' => 'WordPress rotated the account but did not return an encrypted credential payload. Verify plugin v1.2.2+ is active.',
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'message' => "Rotated WordPress password for @{$cred->wp_user_login}.",
+            'credential' => $cred,
+        ];
     }
 }
