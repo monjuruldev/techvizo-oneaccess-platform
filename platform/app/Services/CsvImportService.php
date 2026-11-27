@@ -137,10 +137,10 @@ class CsvImportService
                 ],
             ],
             'websites' => [
-                'headers' => ['name', 'url', 'company_code', 'branch_code', 'project_code', 'platform_type', 'environment', 'admin_path', 'is_active', 'notes'],
+                'headers' => ['name', 'url', 'company_code', 'branch_code', 'project_code', 'platform_type', 'environment', 'tier_priority', 'admin_path', 'is_active', 'notes'],
                 'rows' => [
-                    ['Acme Flagship Shop', 'https://shop.acme-digital.example.com', 'ACME', 'ACME-LON', 'ACME-SHOP', 'woocommerce', 'production', '/wp-admin/', '1', 'Primary production eCommerce store'],
-                    ['Acme Editorial Blog', 'https://blog.acme-digital.example.com', 'ACME', 'ACME-LON', 'NSTAR-WEB', 'wordpress', 'staging', '/wp-admin/', '1', 'Staging editorial site'],
+                    ['Acme Flagship Shop', 'https://shop.acme-digital.example.com', 'ACME', 'ACME-LON', 'ACME-SHOP', 'woocommerce', 'production', 'tier_1', '/wp-admin/', '1', 'Primary production eCommerce store'],
+                    ['Acme Editorial Blog', 'https://blog.acme-digital.example.com', 'ACME', 'ACME-LON', 'NSTAR-WEB', 'wordpress', 'staging', 'tier_3', '/wp-admin/', '1', 'Staging editorial site'],
                 ],
             ],
             'permissions' => [
@@ -1148,6 +1148,11 @@ class CsvImportService
             throw new \InvalidArgumentException("Invalid environment '{$environment}'.");
         }
 
+        $tierPriority = strtolower(trim((string) ($row['tier_priority'] ?? '')));
+        if ($tierPriority !== '' && ! in_array($tierPriority, Website::TIERS, true)) {
+            throw new \InvalidArgumentException("Invalid tier_priority '{$tierPriority}' (use tier_1, tier_2, tier_3, or tier_4).");
+        }
+
         $project = null;
         $projectCode = Str::upper(trim((string) ($row['project_code'] ?? '')));
         if ($projectCode !== '') {
@@ -1193,6 +1198,9 @@ class CsvImportService
                 'branch_id' => $branchId ?? $existing->branch_id,
                 'platform_type' => $platformType,
                 'environment' => $environment,
+                'tier_priority' => $tierPriority !== ''
+                    ? $tierPriority
+                    : ($existing->tier_priority ?: ($project?->tier_priority ?: Website::TIER_3)),
                 'admin_path' => $adminPath,
                 'is_active' => $isActive,
                 'is_https' => str_starts_with(strtolower($rawUrl), 'https://'),
@@ -1221,6 +1229,7 @@ class CsvImportService
             'admin_path' => $adminPath,
             'platform_type' => $platformType,
             'environment' => $environment,
+            'tier_priority' => $tierPriority !== '' ? $tierPriority : ($project?->tier_priority ?: Website::TIER_3),
             'site_key' => $this->signer->generateSiteKey(),
             'site_secret' => $this->signer->generateSiteSecret(),
             'pairing_token_hash' => hash('sha256', $pairingToken),

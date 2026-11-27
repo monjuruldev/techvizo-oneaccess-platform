@@ -3764,4 +3764,93 @@ class OneAccessPlatformTest extends TestCase
             ->assertJsonPath('has_conflicts', true)
             ->assertJsonPath('conflicts.0.field', 'email');
     }
+
+    public function test_website_tier_priority_across_create_edit_filter_and_csv_import(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+
+        $company = Company::query()->create([
+            'name' => 'Tier Agency',
+            'code' => 'TIER-CO',
+            'status' => Company::STATUS_ACTIVE,
+        ]);
+
+        $branch = Branch::query()->create([
+            'company_id' => $company->id,
+            'name' => 'Tier Branch',
+            'code' => 'TIER-BR',
+            'status' => Branch::STATUS_ACTIVE,
+        ]);
+
+        // Create Client Website with explicit Tier 1 Critical priority
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/websites', [
+                'name' => 'Mission Critical Shop',
+                'url' => 'https://critical-shop.tier.test',
+                'company_id' => $company->id,
+                'branch_id' => $branch->id,
+                'platform_type' => 'woocommerce',
+                'environment' => 'production',
+                'tier_priority' => 'tier_1',
+            ])
+            ->assertRedirect();
+
+        $site1 = Website::query()->where('url', 'https://critical-shop.tier.test')->firstOrFail();
+        $this->assertSame('tier_1', $site1->tier_priority);
+
+        // Create second website via CSV import with tier_2 and update existing via CSV
+        $fh = fopen('php://temp', 'r+');
+        fputcsv($fh, ['name', 'url', 'company_code', 'branch_code', 'platform_type', 'environment', 'tier_priority']);
+        fputcsv($fh, ['High Priority Portal', 'https://high-portal.tier.test', 'TIER-CO', 'TIER-BR', 'wordpress', 'production', 'tier_2']);
+        rewind($fh);
+        $csvContent = stream_get_contents($fh) ?: '';
+        fclose($fh);
+
+        $csvFile = UploadedFile::fake()->createWithContent('websites.csv', $csvContent);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->postJson('/csv-import/websites', ['csv_file' => $csvFile])
+            ->assertOk()
+            ->assertJsonPath('summary.created', 1);
+
+        $site2 = Website::query()->where('url', 'https://high-portal.tier.test')->firstOrFail();
+        $this->assertSame('tier_2', $site2->tier_priority);
+
+        // Update site1 to tier_4 via WebsiteController::update
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/websites/{$site1->id}", [
+                'name' => 'Mission Critical Shop',
+                'url' => 'https://critical-shop.tier.test',
+                'company_id' => $company->id,
+                'branch_id' => $branch->id,
+                'platform_type' => 'woocommerce',
+                'environment' => 'production',
+                'tier_priority' => 'tier_4',
+                'is_active' => true,
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('tier_4', $site1->fresh()->tier_priority);
+
+        // Filter /websites and /dashboard by tier_priority
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/websites?tier_priority=tier_2')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.tier_priority', 'tier_2')
+                ->has('websites.data', 1)
+                ->where('websites.data.0.url', 'https://high-portal.tier.test')
+                ->where('websites.data.0.tier_priority', 'tier_2')
+            );
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/dashboard?tier_priority=tier_4')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.tier_priority', 'tier_4')
+                ->has('websites.data', 1)
+                ->where('websites.data.0.url', 'https://critical-shop.tier.test')
+                ->where('websites.data.0.tier_priority', 'tier_4')
+            );
+    }
 }

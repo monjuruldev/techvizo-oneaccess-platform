@@ -30,9 +30,10 @@ import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
+import TierBadge from '@/Components/TierBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function DashboardIndex({ stats, websites, recentActivities, companies = [], branches = [], filters = {} }) {
+export default function DashboardIndex({ stats, websites, recentActivities, companies = [], branches = [], filters = {}, projectTiers = {} }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [selectedLog, setSelectedLog] = useState(null);
@@ -43,6 +44,7 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
         search: filters.search || '',
         platform: filters.platform || '',
         status: filters.status || '',
+        tier_priority: filters.tier_priority || '',
         company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
     });
@@ -379,10 +381,25 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                                 searchPlaceholder="Search status…"
                             />
 
-                            {(f.search || f.platform || f.status || f.company_id || f.branch_id) && (
+                            <SearchableSelect
+                                id="dash-tier"
+                                name="tier_priority"
+                                compact
+                                className="w-44"
+                                ariaLabel="Filter by tier priority"
+                                value={f.tier_priority}
+                                onChange={(val) => updateInstant({ tier_priority: val })}
+                                options={[
+                                    { value: '', label: 'All Tiers' },
+                                    ...Object.entries(projectTiers).map(([val, label]) => ({ value: val, label })),
+                                ]}
+                                searchPlaceholder="Search tier…"
+                            />
+
+                            {(f.search || f.platform || f.status || f.tier_priority || f.company_id || f.branch_id) && (
                                 <button
                                     type="button"
-                                    onClick={() => reset({ search: '', platform: '', status: '', company_id: '', branch_id: '' })}
+                                    onClick={() => reset({ search: '', platform: '', status: '', tier_priority: '', company_id: '', branch_id: '' })}
                                     className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
                                 >
                                     Reset
@@ -434,6 +451,7 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                                                         {site.name}
                                                     </Link>
                                                     <StatusBadge status={site.connection_status} />
+                                                    <TierBadge tier={site.tier_priority} compact />
                                                     {user?.has_global_company_scope && site.company && <CompanyBadge company={site.company} fallback={null} />}
                                                     {site.branch && <BranchBadge branch={site.branch} fallback={null} />}
                                                     {site.total_updates_count > 0 && (

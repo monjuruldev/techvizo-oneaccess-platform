@@ -21,6 +21,18 @@ class Website extends Model
     public const PLATFORM_WORDPRESS = 'wordpress';
     public const PLATFORM_WOOCOMMERCE = 'woocommerce';
 
+    public const TIER_1 = Project::TIER_1;
+    public const TIER_2 = Project::TIER_2;
+    public const TIER_3 = Project::TIER_3;
+    public const TIER_4 = Project::TIER_4;
+
+    public const TIERS = [
+        self::TIER_1,
+        self::TIER_2,
+        self::TIER_3,
+        self::TIER_4,
+    ];
+
     protected $fillable = [
         'project_id',
         'company_id',
@@ -30,6 +42,7 @@ class Website extends Model
         'admin_path',
         'platform_type',
         'environment',
+        'tier_priority',
         'site_key',
         'site_secret',
         'previous_site_secret',

@@ -49,6 +49,7 @@ export default function WebsitesIndex({
         branch_id: '',
         platform_type: 'wordpress',
         environment: 'production',
+        tier_priority: 'tier_3',
         admin_path: '/wp-admin/',
         notes: '',
     });
@@ -274,7 +275,7 @@ export default function WebsitesIndex({
 
             <ResponsiveTable
                 caption="Registered client websites"
-                headers={['Website', 'Project', 'Platform / Env', 'Status & Telemetry', 'Updates', 'Assigned', 'Actions']}
+                headers={['Website', 'Tier Priority', 'Project', 'Platform / Env', 'Status & Telemetry', 'Updates', 'Assigned', 'Actions']}
                 isEmpty={websites.data.length === 0}
                 emptyText="No client websites match the current filter. Click 'Add Client Website' or connect directly from the WordPress plugin."
             >
@@ -290,12 +291,14 @@ export default function WebsitesIndex({
                             </div>
                             <div className="text-xs font-normal text-slate-500">{site.url}</div>
                         </th>
+                        <td data-label="Tier Priority" className="px-4 py-3.5 whitespace-nowrap">
+                            <TierBadge tier={site.tier_priority} compact />
+                        </td>
                         <td data-label="Project" className="px-4 py-3.5 text-xs text-slate-600">
                             {site.project ? (
-                                <div className="space-y-1">
+                                <div className="space-y-0.5">
                                     <div className="font-semibold text-slate-800">{site.project.name}</div>
                                     <div>{site.project.client_name}</div>
-                                    <TierBadge tier={site.project.tier_priority} compact />
                                 </div>
                             ) : (
                                 <span className="text-slate-400">—</span>
@@ -420,7 +423,7 @@ export default function WebsitesIndex({
                         {form.errors.url && <p role="alert" className="text-xs text-rose-600">{form.errors.url}</p>}
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-4 sm:grid-cols-3">
                         <div className="space-y-1.5">
                             <label htmlFor="site-platform" className="block text-sm font-semibold text-slate-800">
                                 Platform Type <span className="text-rose-600">*</span>
@@ -452,6 +455,23 @@ export default function WebsitesIndex({
                                 <option value="production">Production</option>
                                 <option value="staging">Staging</option>
                                 <option value="development">Development</option>
+                            </select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <label htmlFor="site-tier" className="block text-sm font-semibold text-slate-800">
+                                Tier Priority
+                            </label>
+                            <select
+                                id="site-tier"
+                                name="tier_priority"
+                                value={form.data.tier_priority}
+                                onChange={(e) => form.setData('tier_priority', e.target.value)}
+                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                            >
+                                {Object.entries(projectTiers).map(([val, label]) => (
+                                    <option key={val} value={val}>{label}</option>
+                                ))}
                             </select>
                         </div>
                     </div>
@@ -538,6 +558,7 @@ export default function WebsitesIndex({
                                     form.setData((prev) => ({
                                         ...prev,
                                         project_id: val,
+                                        tier_priority: picked?.tier_priority || prev.tier_priority,
                                         company_id:
                                             !prev.company_id && picked?.company_id
                                                 ? String(picked.company_id)

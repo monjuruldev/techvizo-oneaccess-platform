@@ -24,6 +24,7 @@ class DashboardController extends Controller
         $search = trim((string) $request->query('search', ''));
         $platform = (string) $request->query('platform', '');
         $status = (string) $request->query('status', '');
+        $tierPriority = (string) $request->query('tier_priority', '');
         $companyId = $user->hasGlobalCompanyScope() ? (string) $request->query('company_id', '') : '';
         $branchId = $user->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
@@ -63,6 +64,23 @@ class DashboardController extends Controller
             $websitesQuery->where('connection_status', $status);
         }
 
+        if ($tierPriority !== '' && in_array($tierPriority, Website::TIERS, true)) {
+            $websitesQuery->where(function ($tq) use ($tierPriority): void {
+                $tq->where('websites.tier_priority', $tierPriority)
+                    ->orWhere(function ($pq) use ($tierPriority): void {
+                        $pq->whereNull('websites.tier_priority')
+                            ->whereHas('project', fn ($p) => $p->where('tier_priority', $tierPriority));
+                    });
+
+                if ($tierPriority === Website::TIER_3) {
+                    $tq->orWhere(function ($dq): void {
+                        $dq->whereNull('websites.tier_priority')
+                            ->whereDoesntHave('project');
+                    });
+                }
+            });
+        }
+
         $permissionsByWebsite = $user->activeWebsitePermissions()
             ->get()
             ->keyBy('website_id');
@@ -82,6 +100,7 @@ class DashboardController extends Controller
                     'url' => $site->url,
                     'platform_type' => $site->platform_type,
                     'environment' => $site->environment,
+                    'tier_priority' => $site->tier_priority ?: ($site->project?->tier_priority ?: Website::TIER_3),
                     'connection_status' => $site->connection_status,
                     'is_active' => $site->is_active,
                     'is_https' => $site->is_https,
@@ -260,10 +279,12 @@ class DashboardController extends Controller
                 'search' => $search,
                 'platform' => $platform,
                 'status' => $status,
+                'tier_priority' => $tierPriority,
                 'company_id' => $companyId,
                 'branch_id' => $branchId,
             ],
             'platforms' => config('oneaccess.platforms'),
+            'projectTiers' => config('oneaccess.project_tiers'),
         ]);
     }
 }

@@ -80,13 +80,30 @@ class WebsiteController extends Controller
             $query->where('project_id', (int) $projectId);
         }
 
-        if ($tierPriority !== '' && in_array($tierPriority, Project::TIERS, true)) {
-            $query->whereHas('project', fn ($pq) => $pq->where('tier_priority', $tierPriority));
+        if ($tierPriority !== '' && in_array($tierPriority, Website::TIERS, true)) {
+            $query->where(function ($tq) use ($tierPriority): void {
+                $tq->where('websites.tier_priority', $tierPriority)
+                    ->orWhere(function ($pq) use ($tierPriority): void {
+                        $pq->whereNull('websites.tier_priority')
+                            ->whereHas('project', fn ($p) => $p->where('tier_priority', $tierPriority));
+                    });
+
+                if ($tierPriority === Website::TIER_3) {
+                    $tq->orWhere(function ($dq): void {
+                        $dq->whereNull('websites.tier_priority')
+                            ->whereDoesntHave('project');
+                    });
+                }
+            });
         }
 
         $permissionsMap = $user->activeWebsitePermissions()->get()->keyBy('website_id');
 
-        $websites = $query->orderByDesc('created_at')->paginate(20)->withQueryString()
+        $websites = $query
+            ->orderByRaw("COALESCE(websites.tier_priority, 'tier_3') ASC")
+            ->orderByDesc('created_at')
+            ->paginate(20)
+            ->withQueryString()
             ->through(function (Website $site) use ($user, $permissionsMap): array {
                 $perm = $permissionsMap->get($site->id);
 
@@ -97,6 +114,7 @@ class WebsiteController extends Controller
                     'admin_path' => $site->admin_path,
                     'platform_type' => $site->platform_type,
                     'environment' => $site->environment,
+                    'tier_priority' => $site->tier_priority ?: ($site->project?->tier_priority ?: Website::TIER_3),
                     'site_key' => $site->site_key,
                     'connection_status' => $site->connection_status,
                     'is_active' => $site->is_active,
@@ -204,6 +222,7 @@ class WebsiteController extends Controller
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'platform_type' => ['required', Rule::in(array_keys(config('oneaccess.platforms')))],
             'environment' => ['required', Rule::in(['production', 'staging', 'development'])],
+            'tier_priority' => ['sometimes', 'nullable', Rule::in(Website::TIERS)],
             'admin_path' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
@@ -249,6 +268,9 @@ class WebsiteController extends Controller
             'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
             'platform_type' => $validated['platform_type'],
             'environment' => $validated['environment'],
+            'tier_priority' => ! empty($validated['tier_priority'])
+                ? $validated['tier_priority']
+                : ($project?->tier_priority ?: Website::TIER_3),
             'site_key' => $siteKey,
             'site_secret' => $siteSecret,
             'pairing_token_hash' => hash('sha256', $pairingToken),
@@ -321,8 +343,9 @@ class WebsiteController extends Controller
 
         $projects = $user->hasPermission('websites.manage')
             ? $user->scopeBranchQuery(Project::query())
+                ->orderBy('tier_priority')
                 ->orderBy('name')
-                ->get(['id', 'name', 'code', 'client_name', 'company_id', 'branch_id'])
+                ->get(['id', 'name', 'code', 'client_name', 'tier_priority', 'company_id', 'branch_id'])
             : collect();
 
         $companies = $user->hasGlobalCompanyScope()
@@ -347,6 +370,7 @@ class WebsiteController extends Controller
                 'admin_path' => $website->admin_path,
                 'platform_type' => $website->platform_type,
                 'environment' => $website->environment,
+                'tier_priority' => $website->tier_priority ?: ($website->project?->tier_priority ?: Website::TIER_3),
                 'site_key' => $website->site_key,
                 'connection_status' => $website->connection_status,
                 'is_active' => $website->is_active,
@@ -387,6 +411,7 @@ class WebsiteController extends Controller
             'branches' => $branches,
             'wpRoles' => config('oneaccess.wp_roles'),
             'platforms' => config('oneaccess.platforms'),
+            'projectTiers' => config('oneaccess.project_tiers'),
         ]);
     }
 
@@ -424,6 +449,7 @@ class WebsiteController extends Controller
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'platform_type' => ['required', Rule::in(array_keys(config('oneaccess.platforms')))],
             'environment' => ['required', Rule::in(['production', 'staging', 'development'])],
+            'tier_priority' => ['sometimes', 'nullable', Rule::in(Website::TIERS)],
             'admin_path' => ['nullable', 'string', 'max:120'],
             'is_active' => ['boolean'],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -461,6 +487,9 @@ class WebsiteController extends Controller
             'branch_id' => $branchId,
             'platform_type' => $validated['platform_type'],
             'environment' => $validated['environment'],
+            'tier_priority' => ! empty($validated['tier_priority'])
+                ? $validated['tier_priority']
+                : ($website->tier_priority ?: ($project?->tier_priority ?: Website::TIER_3)),
             'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
             'is_active' => (bool) ($validated['is_active'] ?? $website->is_active),
             'is_https' => str_starts_with(strtolower(trim($validated['url'])), 'https://'),

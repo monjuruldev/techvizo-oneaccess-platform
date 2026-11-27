@@ -34,7 +34,7 @@ import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 
-export default function WebsitesShow({ website, permissions, employees, projects, companies = [], branches = [], wpRoles, platforms }) {
+export default function WebsitesShow({ website, permissions, employees, projects, companies = [], branches = [], wpRoles, platforms, projectTiers = {} }) {
     const { auth } = usePage().props;
     const user = auth?.user;
 
@@ -65,6 +65,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
         branch_id: website.branch_id ? String(website.branch_id) : '',
         platform_type: website.platform_type,
         environment: website.environment,
+        tier_priority: website.tier_priority || website.project?.tier_priority || 'tier_3',
         admin_path: website.admin_path || '/wp-admin/',
         is_active: website.is_active,
         notes: website.notes || '',
@@ -343,6 +344,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         <div className="flex flex-wrap items-center gap-2">
                             {(website.company || user?.has_global_company_scope) && <CompanyBadge company={website.company} />}
                             {(website.branch || user?.has_global_branch_scope) && <BranchBadge branch={website.branch} />}
+                            <TierBadge tier={website.tier_priority} compact />
                             <StatusBadge status={website.connection_status} />
                         </div>
                     </div>
@@ -873,7 +875,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
             </ModalDialog>
 
             {/* Edit Website Modal */}
-            <ModalDialog open={showEdit} onClose={() => setShowEdit(false)} title="Edit Client Website">
+            <ModalDialog open={showEdit} onClose={() => setShowEdit(false)} title="Edit Client Website" maxWidth="max-w-2xl">
                 <form onSubmit={handleEdit} className="space-y-4">
                     <div className="space-y-1.5">
                         <label htmlFor="edit-name" className="block text-sm font-semibold text-zinc-800">Name</label>
@@ -981,13 +983,21 @@ export default function WebsitesShow({ website, permissions, employees, projects
                             />
                         </div>
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-4 sm:grid-cols-3">
                         <div className="space-y-1.5">
                             <label htmlFor="edit-env" className="block text-sm font-semibold text-zinc-800">Environment</label>
                             <select id="edit-env" value={editForm.data.environment} onChange={(e) => editForm.setData('environment', e.target.value)} className="min-h-[44px] w-full border px-3">
                                 <option value="production">Production</option>
                                 <option value="staging">Staging</option>
                                 <option value="development">Development</option>
+                            </select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <label htmlFor="edit-tier" className="block text-sm font-semibold text-zinc-800">Tier Priority</label>
+                            <select id="edit-tier" value={editForm.data.tier_priority} onChange={(e) => editForm.setData('tier_priority', e.target.value)} className="min-h-[44px] w-full border bg-white px-3 text-sm">
+                                {Object.entries(projectTiers).map(([val, label]) => (
+                                    <option key={val} value={val}>{label}</option>
+                                ))}
                             </select>
                         </div>
                         <div className="space-y-1.5">

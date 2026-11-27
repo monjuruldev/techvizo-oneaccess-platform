@@ -42,7 +42,7 @@ export const CSV_RESOURCE_META = {
     websites: {
         title: 'Client Websites',
         description: 'Bulk register WordPress & WooCommerce websites under companies, branches, and projects.',
-        columns: ['name*', 'url*', 'company_code', 'branch_code', 'project_code', 'platform_type', 'environment', 'admin_path', 'is_active', 'notes'],
+        columns: ['name*', 'url*', 'company_code', 'branch_code', 'project_code', 'platform_type', 'environment', 'tier_priority', 'admin_path', 'is_active', 'notes'],
     },
     permissions: {
         title: 'Website Permissions',
