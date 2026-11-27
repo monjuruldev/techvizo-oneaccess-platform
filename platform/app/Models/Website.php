@@ -23,6 +23,7 @@ class Website extends Model
 
     protected $fillable = [
         'project_id',
+        'company_id',
         'branch_id',
         'name',
         'url',
@@ -100,6 +101,11 @@ class Website extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class);
     }
 
     public function branch(): BelongsTo

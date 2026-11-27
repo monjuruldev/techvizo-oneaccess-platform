@@ -16,6 +16,7 @@ class Branch extends Model
     public const STATUS_INACTIVE = 'inactive';
 
     protected $fillable = [
+        'company_id',
         'name',
         'code',
         'status',
@@ -33,8 +34,14 @@ class Branch extends Model
     protected function casts(): array
     {
         return [
+            'company_id' => 'integer',
             'registration_key' => 'encrypted',
         ];
+    }
+
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class);
     }
 
     public function creator(): BelongsTo

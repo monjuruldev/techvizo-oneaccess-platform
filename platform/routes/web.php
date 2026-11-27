@@ -5,6 +5,7 @@ use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\TwoFactorController;
 use App\Http\Controllers\BranchController;
+use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\InstallController;
@@ -53,7 +54,20 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     // 1. Centralised Dashboard
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
-    // 1b. Multi-Branch Management (Server Super Admin, Server Admin, Master Admin)
+    // 1a. Multi-Company Tenant Management (Server Super Admin & Server Admin)
+    Route::middleware('permission:companies.view,companies.manage')->group(function (): void {
+        Route::get('/companies', [CompanyController::class, 'index'])->name('companies.index');
+    });
+    Route::middleware('permission:companies.manage')->group(function (): void {
+        Route::post('/companies', [CompanyController::class, 'store'])->name('companies.store');
+        Route::put('/companies/{company}', [CompanyController::class, 'update'])->name('companies.update');
+        Route::post('/companies/{company}/suspend', [CompanyController::class, 'suspend'])->name('companies.suspend');
+        Route::post('/companies/{company}/activate', [CompanyController::class, 'activate'])->name('companies.activate');
+        Route::post('/companies/{company}/rotate-key', [CompanyController::class, 'rotateApiKey'])->name('companies.rotate-key');
+        Route::delete('/companies/{company}', [CompanyController::class, 'destroy'])->name('companies.destroy');
+    });
+
+    // 1b. Multi-Branch Management (Server Super Admin, Server Admin, Company Master Admin)
     Route::middleware('permission:branches.view,branches.manage')->group(function (): void {
         Route::get('/branches', [BranchController::class, 'index'])->name('branches.index');
     });

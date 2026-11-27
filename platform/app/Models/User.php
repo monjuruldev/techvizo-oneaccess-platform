@@ -43,6 +43,7 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'company_id',
         'branch_id',
         'job_title',
         'department',
@@ -77,6 +78,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'company_id' => 'integer',
             'branch_id' => 'integer',
             'is_active' => 'boolean',
             'deactivated_at' => 'datetime',
@@ -174,9 +176,24 @@ class User extends Authenticatable
         };
     }
 
+    public function isServerScoped(): bool
+    {
+        return $this->isSuperAdmin() || $this->roleScope() === Role::SCOPE_SERVER;
+    }
+
+    public function hasGlobalCompanyScope(): bool
+    {
+        return $this->isServerScoped();
+    }
+
+    public function isCompanyScoped(): bool
+    {
+        return ! $this->isServerScoped() && $this->roleScope() === Role::SCOPE_ALL_BRANCHES;
+    }
+
     public function hasGlobalBranchScope(): bool
     {
-        return in_array($this->roleScope(), [Role::SCOPE_SERVER, Role::SCOPE_ALL_BRANCHES], true);
+        return $this->isServerScoped() || $this->isCompanyScoped();
     }
 
     public function isBranchScoped(): bool
@@ -216,9 +233,40 @@ class User extends Authenticatable
         return in_array($permission, $this->resolvedPermissions(), true);
     }
 
-    public function canAccessBranch(?int $branchId): bool
+    public function canAccessCompany(?int $companyId): bool
     {
-        if ($this->hasGlobalBranchScope()) {
+        if ($this->isServerScoped()) {
+            return true;
+        }
+
+        if ($this->company_id === null) {
+            return $companyId === null;
+        }
+
+        return $companyId !== null && (int) $this->company_id === (int) $companyId;
+    }
+
+    public function canAccessBranch(?int $branchId, ?int $companyId = null): bool
+    {
+        if ($this->isServerScoped()) {
+            return true;
+        }
+
+        if ($companyId !== null && ! $this->canAccessCompany($companyId)) {
+            return false;
+        }
+
+        if ($companyId === null && $branchId !== null && $this->company_id !== null) {
+            $branchCompanyId = Branch::query()->whereKey($branchId)->value('company_id');
+            if ($branchCompanyId !== null && (int) $branchCompanyId !== (int) $this->company_id) {
+                return false;
+            }
+            if ($branchCompanyId === null) {
+                return false;
+            }
+        }
+
+        if ($this->isCompanyScoped()) {
             return true;
         }
 
@@ -229,9 +277,34 @@ class User extends Authenticatable
         return $branchId !== null && (int) $this->branch_id === (int) $branchId;
     }
 
-    public function scopeBranchQuery(Builder $query, string $column = 'branch_id'): Builder
+    public function scopeCompanyQuery(Builder $query, string $companyColumn = 'company_id'): Builder
     {
-        if ($this->hasGlobalBranchScope()) {
+        if ($this->isServerScoped()) {
+            return $query;
+        }
+
+        if ($this->company_id === null) {
+            return $query->whereNull($companyColumn);
+        }
+
+        return $query->where($companyColumn, (int) $this->company_id);
+    }
+
+    public function scopeBranchQuery(Builder $query, string $column = 'branch_id', ?string $companyColumn = null): Builder
+    {
+        if ($this->isServerScoped()) {
+            return $query;
+        }
+
+        if ($companyColumn === null) {
+            $companyColumn = str_contains($column, '.')
+                ? explode('.', $column, 2)[0].'.company_id'
+                : 'company_id';
+        }
+
+        $this->scopeCompanyQuery($query, $companyColumn);
+
+        if ($this->isCompanyScoped()) {
             return $query;
         }
 
@@ -240,6 +313,11 @@ class User extends Authenticatable
         }
 
         return $query->where($column, (int) $this->branch_id);
+    }
+
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class);
     }
 
     public function branch(): BelongsTo
@@ -385,7 +463,7 @@ class User extends Authenticatable
      */
     public function canManageWebsite(Website $website): bool
     {
-        if (! $this->canAccessBranch($website->branch_id)) {
+        if (! $this->canAccessCompany($website->company_id) || ! $this->canAccessBranch($website->branch_id, $website->company_id)) {
             return false;
         }
 
@@ -411,7 +489,7 @@ class User extends Authenticatable
             return null;
         }
 
-        if (! $this->canAccessBranch($website->branch_id)) {
+        if (! $this->canAccessCompany($website->company_id) || ! $this->canAccessBranch($website->branch_id, $website->company_id)) {
             return null;
         }
 

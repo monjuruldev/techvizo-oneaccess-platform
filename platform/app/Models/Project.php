@@ -29,6 +29,7 @@ class Project extends Model
     ];
 
     protected $fillable = [
+        'company_id',
         'branch_id',
         'name',
         'code',
@@ -38,6 +39,11 @@ class Project extends Model
         'tier_priority',
         'created_by',
     ];
+
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class);
+    }
 
     public function branch(): BelongsTo
     {

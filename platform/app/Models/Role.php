@@ -109,13 +109,17 @@ class Role extends Model
 
         $actorLevel = $actor->roleHierarchyLevel();
         $isBranchScoped = $actor->isBranchScoped();
+        $isCompanyScoped = $actor->isCompanyScoped();
 
         return $catalog
-            ->filter(function (self $r) use ($actorLevel, $isBranchScoped): bool {
+            ->filter(function (self $r) use ($actorLevel, $isBranchScoped, $isCompanyScoped): bool {
                 if ($r->slug === User::ROLE_SUPER_ADMIN) {
                     return false;
                 }
                 if ($isBranchScoped && $r->scope !== self::SCOPE_BRANCH) {
+                    return false;
+                }
+                if ($isCompanyScoped && $r->scope === self::SCOPE_SERVER) {
                     return false;
                 }
 
@@ -156,6 +160,8 @@ class Role extends Model
         return [
             User::ROLE_SUPER_ADMIN => array_keys(config('oneaccess.permissions_catalog', [])),
             User::ROLE_ADMIN => [
+                'companies.view',
+                'companies.manage',
                 'branches.view',
                 'branches.manage',
                 'employees.view',

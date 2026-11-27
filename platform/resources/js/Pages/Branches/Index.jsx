@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     Building2,
     Check,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -26,7 +27,9 @@ import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function BranchesIndex({ branches, canManageBranches = false, filters = {} }) {
+export default function BranchesIndex({ branches, companies = [], canManageBranches = false, filters = {} }) {
+    const { auth } = usePage().props;
+    const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
     const [editingBranch, setEditingBranch] = useState(null);
     const [rotatingBranch, setRotatingBranch] = useState(null);
@@ -36,9 +39,11 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/branches', {
         search: filters.search || '',
         status: filters.status || '',
+        company_id: filters.company_id || '',
     });
 
     const createForm = useForm({
+        company_id: '',
         name: '',
         code: '',
         status: 'active',
@@ -48,6 +53,7 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
     });
 
     const editForm = useForm({
+        company_id: '',
         name: '',
         code: '',
         status: 'active',
@@ -59,6 +65,7 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
     const openEdit = (branch) => {
         setEditingBranch(branch);
         editForm.setData({
+            company_id: branch.company_id ? String(branch.company_id) : '',
             name: branch.name || '',
             code: branch.code || '',
             status: branch.status || 'active',
@@ -217,6 +224,22 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
                         </div>
                     </div>
 
+                    {user?.has_global_company_scope && (
+                        <div className="w-48 space-y-1">
+                            <label htmlFor="br-company" className="block text-xs font-semibold text-zinc-600">
+                                Company
+                            </label>
+                            <SearchableSelect
+                                id="br-company"
+                                name="company_id"
+                                value={f.company_id}
+                                onChange={(val) => updateInstant({ company_id: val })}
+                                options={buildCompanyFilterOptions(companies)}
+                                searchPlaceholder="Search company…"
+                            />
+                        </div>
+                    )}
+
                     <div className="w-44 space-y-1">
                         <label htmlFor="br-status" className="block text-xs font-semibold text-zinc-600">
                             Status
@@ -235,10 +258,10 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
                         />
                     </div>
 
-                    {(f.search || f.status) && (
+                    {(f.search || f.status || f.company_id) && (
                         <button
                             type="button"
-                            onClick={() => reset({ search: '', status: '' })}
+                            onClick={() => reset({ search: '', status: '', company_id: '' })}
                             className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
@@ -249,9 +272,10 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
 
             {/* Branches Table */}
             <ResponsiveTable
-                caption="Agency branches"
+                caption="Company branches"
                 headers={[
                     'Branch',
+                    ...(user?.has_global_company_scope ? ['Company'] : []),
                     'Status',
                     'Resources',
                     ...(canManageBranches ? ['Branch WP API Key'] : []),
@@ -295,6 +319,12 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
                                 </div>
                             </div>
                         </td>
+
+                        {user?.has_global_company_scope && (
+                            <td data-label="Company" className="px-4 py-3.5 align-top">
+                                <CompanyBadge company={branch.company} />
+                            </td>
+                        )}
 
                         <td data-label="Status" className="px-4 py-3.5 align-top">
                             <StatusBadge status={branch.status} />
@@ -388,6 +418,35 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
                 description="Each branch receives an isolated workspace and its own dedicated WordPress Auto-Connect API key."
             >
                 <form onSubmit={handleCreate} className="space-y-4">
+                    {user?.has_global_company_scope && (
+                        <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                                <label htmlFor="create-branch-company" className="block text-xs font-semibold text-zinc-700">
+                                    Company
+                                </label>
+                                {companies.length === 0 && (
+                                    <Link href="/companies" className="text-[11px] font-semibold text-sky-700 hover:underline">
+                                        + Create a company first
+                                    </Link>
+                                )}
+                            </div>
+                            <SearchableSelect
+                                id="create-branch-company"
+                                name="company_id"
+                                value={createForm.data.company_id}
+                                onChange={(val) => createForm.setData('company_id', val)}
+                                options={[
+                                    { value: '', label: 'Server / Unassigned Company' },
+                                    ...companies.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                                ]}
+                                searchPlaceholder="Search company…"
+                            />
+                            {createForm.errors.company_id && (
+                                <p className="text-xs text-rose-600">{createForm.errors.company_id}</p>
+                            )}
+                        </div>
+                    )}
+
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1">
                             <label htmlFor="create-branch-name" className="block text-xs font-semibold text-zinc-700">
@@ -510,6 +569,28 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
                 description="Update branch details, code, or operational status."
             >
                 <form onSubmit={handleUpdate} className="space-y-4">
+                    {user?.has_global_company_scope && (
+                        <div className="space-y-1">
+                            <label htmlFor="edit-branch-company" className="block text-xs font-semibold text-zinc-700">
+                                Company
+                            </label>
+                            <SearchableSelect
+                                id="edit-branch-company"
+                                name="company_id"
+                                value={editForm.data.company_id}
+                                onChange={(val) => editForm.setData('company_id', val)}
+                                options={[
+                                    { value: '', label: 'Server / Unassigned Company' },
+                                    ...companies.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                                ]}
+                                searchPlaceholder="Search company…"
+                            />
+                            {editForm.errors.company_id && (
+                                <p className="text-xs text-rose-600">{editForm.errors.company_id}</p>
+                            )}
+                        </div>
+                    )}
+
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1">
                             <label htmlFor="edit-branch-name" className="block text-xs font-semibold text-zinc-700">

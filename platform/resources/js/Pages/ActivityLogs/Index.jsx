@@ -4,13 +4,14 @@ import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Download, Eye, Globe, Loade
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ActivityLogModal from '@/Components/ActivityLogModal';
 import { buildBranchFilterOptions } from '@/Components/BranchBadge';
+import { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function ActivityLogsIndex({ logs, employees, websites, branches = [], activeWebsite, filters = {}, canBulkDelete }) {
+export default function ActivityLogsIndex({ logs, employees, websites, companies = [], branches = [], activeWebsite, filters = {}, canBulkDelete }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [selectedIds, setSelectedIds] = useState([]);
@@ -22,6 +23,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, branches 
         {
             search: filters.search || '',
             source: filters.source || '',
+            company_id: filters.company_id || '',
             branch_id: filters.branch_id || '',
             employee_id: filters.employee_id || '',
             website_id: filters.website_id || '',
@@ -167,6 +169,20 @@ export default function ActivityLogsIndex({ logs, employees, websites, branches 
                         />
                     </div>
 
+                    {user?.has_global_company_scope && (
+                        <div className="space-y-1">
+                            <label htmlFor="al-company" className="block text-xs font-medium text-zinc-600">Company</label>
+                            <SearchableSelect
+                                id="al-company"
+                                name="company_id"
+                                value={f.company_id}
+                                onChange={(val) => updateInstant({ company_id: val, branch_id: '', employee_id: '', website_id: '' })}
+                                options={buildCompanyFilterOptions(companies)}
+                                searchPlaceholder="Search company…"
+                            />
+                        </div>
+                    )}
+
                     {user?.has_global_branch_scope && (
                         <div className="space-y-1">
                             <label htmlFor="al-branch" className="block text-xs font-medium text-zinc-600">Branch</label>
@@ -223,6 +239,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, branches 
                                 { value: 'wp_activity', label: 'WordPress Activity' },
                                 { value: 'sso', label: 'One-Click WP Login (SSO)' },
                                 { value: 'auth', label: 'Central Auth' },
+                                { value: 'company', label: 'Companies' },
                                 { value: 'branch', label: 'Branches' },
                                 { value: 'website', label: 'Websites' },
                                 { value: 'employee', label: 'Employees & Users' },
@@ -284,6 +301,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, branches 
                                 reset({
                                     search: '',
                                     source: '',
+                                    company_id: '',
                                     branch_id: '',
                                     employee_id: '',
                                     website_id: '',

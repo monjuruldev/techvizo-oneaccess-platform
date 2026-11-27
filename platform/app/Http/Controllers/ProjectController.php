@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Branch;
+use App\Models\Company;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -26,12 +27,19 @@ class ProjectController extends Controller
         $search = trim((string) $request->query('search', ''));
         $status = (string) $request->query('status', '');
         $tierPriority = (string) $request->query('tier_priority', '');
+        $companyId = $user->hasGlobalCompanyScope() ? (string) $request->query('company_id', '') : '';
         $branchId = $user->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
         $query = $user->scopeBranchQuery(Project::query(), 'projects.branch_id')
-            ->with(['branch:id,name,code'])
+            ->with(['company:id,name,code', 'branch:id,name,code'])
             ->when(! $user->hasPermission('projects.manage'), fn ($q) => $q->whereIn('projects.id', $user->projects()->pluck('projects.id')))
             ->withCount(['websites', 'users']);
+
+        if ($companyId === 'hq') {
+            $query->whereNull('projects.company_id');
+        } elseif ($companyId !== '') {
+            $query->where('projects.company_id', (int) $companyId);
+        }
 
         if ($branchId === 'hq') {
             $query->whereNull('projects.branch_id');
@@ -58,6 +66,8 @@ class ProjectController extends Controller
         $projects = $query->orderBy('tier_priority')->orderByDesc('created_at')->paginate(20)->withQueryString()
             ->through(fn (Project $p) => [
                 'id' => $p->id,
+                'company_id' => $p->company_id,
+                'company' => $p->company?->only(['id', 'name', 'code']),
                 'branch_id' => $p->branch_id,
                 'branch' => $p->branch?->only(['id', 'name', 'code']),
                 'name' => $p->name,
@@ -72,18 +82,32 @@ class ProjectController extends Controller
                 'created_at' => $p->created_at?->toIso8601String(),
             ]);
 
-        $branches = $user->hasGlobalBranchScope()
-            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+        $companies = $user->hasGlobalCompanyScope()
+            ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
             : collect();
+
+        $allBranches = $user->hasGlobalBranchScope()
+            ? $user->scopeCompanyQuery(Branch::query())
+                ->orderBy('name')
+                ->get(['id', 'company_id', 'name', 'code', 'status'])
+            : collect();
+
+        $branches = $allBranches
+            ->when($companyId === 'hq', fn ($c) => $c->whereNull('company_id'))
+            ->when($companyId !== '' && $companyId !== 'hq', fn ($c) => $c->where('company_id', (int) $companyId))
+            ->values();
 
         return Inertia::render('Projects/Index', [
             'projects' => $projects,
+            'companies' => $companies,
             'branches' => $branches,
+            'allBranches' => $allBranches,
             'projectTiers' => config('oneaccess.project_tiers'),
             'filters' => [
                 'search' => $search,
                 'status' => $status,
                 'tier_priority' => $tierPriority,
+                'company_id' => $companyId,
                 'branch_id' => $branchId,
             ],
         ]);
@@ -102,12 +126,22 @@ class ProjectController extends Controller
             'description' => ['nullable', 'string', 'max:2000'],
             'status' => ['required', Rule::in([Project::STATUS_ACTIVE, Project::STATUS_ON_HOLD, Project::STATUS_ARCHIVED])],
             'tier_priority' => ['sometimes', 'nullable', Rule::in(Project::TIERS)],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
         ]);
 
+        $selectedBranch = ! empty($validated['branch_id']) ? Branch::query()->find((int) $validated['branch_id']) : null;
+        if ($selectedBranch && ! $actor->canAccessBranch($selectedBranch->id, $selectedBranch->company_id)) {
+            abort(403, 'Cannot assign a project to a branch outside your company or branch scope.');
+        }
+
         $branchId = $actor->isBranchScoped()
             ? $actor->branch_id
-            : (! empty($validated['branch_id']) ? (int) $validated['branch_id'] : null);
+            : $selectedBranch?->id;
+
+        $companyId = $actor->hasGlobalCompanyScope()
+            ? ($selectedBranch?->company_id ?? (! empty($validated['company_id']) ? (int) $validated['company_id'] : null))
+            : $actor->company_id;
 
         $code = ! empty($validated['code'])
             ? Str::upper(Str::slug($validated['code'], '-'))
@@ -118,6 +152,7 @@ class ProjectController extends Controller
         }
 
         $project = Project::query()->create([
+            'company_id' => $companyId,
             'branch_id' => $branchId,
             'name' => $validated['name'],
             'code' => $code,
@@ -131,6 +166,7 @@ class ProjectController extends Controller
         $this->audit->log('project', 'project.created', "Created client project {$project->name} ({$project->code}, {$project->tierLabel()}).", [
             'actor_id' => $actor->id,
             'project_id' => $project->id,
+            'company_id' => $project->company_id,
             'branch_id' => $project->branch_id,
             'metadata' => ['tier_priority' => $project->tier_priority],
         ], 'info', 'success', $request);
@@ -142,7 +178,7 @@ class ProjectController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        abort_unless($user->canAccessBranch($project->branch_id), 403);
+        abort_unless($user->canAccessCompany($project->company_id) && $user->canAccessBranch($project->branch_id, $project->company_id), 403);
         abort_unless(
             $user->hasPermission('projects.manage')
             || (($user->hasPermission('projects.view') || $user->isTeamLead()) && $user->projects()->where('projects.id', $project->id)->exists()),
@@ -150,12 +186,16 @@ class ProjectController extends Controller
         );
 
         $project->load([
+            'company:id,name,code',
             'branch:id,name,code',
-            'websites:id,project_id,branch_id,name,url,platform_type,environment,connection_status,is_active,last_connected_at',
-            'users:id,name,email,role,branch_id,job_title,is_active',
+            'websites:id,project_id,company_id,branch_id,name,url,platform_type,environment,connection_status,is_active,last_connected_at',
+            'users:id,name,email,role,company_id,branch_id,job_title,is_active',
         ]);
 
-        $employeesQuery = User::query()->where('is_active', true)->orderBy('name');
+        $employeesQuery = $user->scopeBranchQuery(User::query())->where('is_active', true)->orderBy('name');
+        if ($project->company_id !== null) {
+            $employeesQuery->where(fn ($q) => $q->where('company_id', $project->company_id)->orWhereNull('company_id'));
+        }
         if ($project->branch_id !== null) {
             $employeesQuery->where(function ($q) use ($project): void {
                 $q->where('branch_id', $project->branch_id)->orWhereNull('branch_id');
@@ -163,19 +203,23 @@ class ProjectController extends Controller
             if ($user->isBranchScoped()) {
                 $employeesQuery->where('branch_id', $user->branch_id);
             }
-        } elseif ($user->isBranchScoped()) {
-            $user->scopeBranchQuery($employeesQuery);
         }
 
         $allEmployees = $employeesQuery->get(['id', 'name', 'email', 'role', 'job_title']);
 
+        $companies = $user->hasGlobalCompanyScope()
+            ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
         $branches = $user->hasGlobalBranchScope()
-            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            ? $user->scopeCompanyQuery(Branch::query())->orderBy('name')->get(['id', 'company_id', 'name', 'code', 'status'])
             : collect();
 
         return Inertia::render('Projects/Show', [
             'project' => [
                 'id' => $project->id,
+                'company_id' => $project->company_id,
+                'company' => $project->company?->only(['id', 'name', 'code']),
                 'branch_id' => $project->branch_id,
                 'branch' => $project->branch?->only(['id', 'name', 'code']),
                 'name' => $project->name,
@@ -198,6 +242,7 @@ class ProjectController extends Controller
                 ]),
             ],
             'employees' => $allEmployees,
+            'companies' => $companies,
             'branches' => $branches,
             'wpRoles' => config('oneaccess.wp_roles'),
             'projectTiers' => config('oneaccess.project_tiers'),
@@ -209,7 +254,12 @@ class ProjectController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->hasPermission('projects.manage') && $actor->canAccessBranch($project->branch_id), 403);
+        abort_unless(
+            $actor->hasPermission('projects.manage')
+            && $actor->canAccessCompany($project->company_id)
+            && $actor->canAccessBranch($project->branch_id, $project->company_id),
+            403
+        );
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -218,16 +268,29 @@ class ProjectController extends Controller
             'description' => ['nullable', 'string', 'max:2000'],
             'status' => ['required', Rule::in([Project::STATUS_ACTIVE, Project::STATUS_ON_HOLD, Project::STATUS_ARCHIVED])],
             'tier_priority' => ['sometimes', 'nullable', Rule::in(Project::TIERS)],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
         ]);
 
+        $selectedBranch = array_key_exists('branch_id', $validated) && ! empty($validated['branch_id'])
+            ? Branch::query()->find((int) $validated['branch_id'])
+            : null;
+        if ($selectedBranch && ! $actor->canAccessBranch($selectedBranch->id, $selectedBranch->company_id)) {
+            abort(403, 'Cannot assign a project to a branch outside your company or branch scope.');
+        }
+
         $branchId = $actor->isBranchScoped()
             ? $project->branch_id
-            : (array_key_exists('branch_id', $validated)
-                ? (! empty($validated['branch_id']) ? (int) $validated['branch_id'] : null)
-                : $project->branch_id);
+            : (array_key_exists('branch_id', $validated) ? $selectedBranch?->id : $project->branch_id);
+
+        $companyId = $actor->hasGlobalCompanyScope()
+            ? ($selectedBranch?->company_id ?? (array_key_exists('company_id', $validated)
+                ? (! empty($validated['company_id']) ? (int) $validated['company_id'] : null)
+                : $project->company_id))
+            : $project->company_id;
 
         $project->update([
+            'company_id' => $companyId,
             'branch_id' => $branchId,
             'name' => $validated['name'],
             'code' => Str::upper(Str::slug($validated['code'], '-')),
@@ -240,6 +303,7 @@ class ProjectController extends Controller
         $this->audit->log('project', 'project.updated', "Updated project {$project->name} ({$project->tierLabel()}).", [
             'actor_id' => $actor->id,
             'project_id' => $project->id,
+            'company_id' => $project->company_id,
             'branch_id' => $project->branch_id,
             'metadata' => ['tier_priority' => $project->tier_priority],
         ], 'info', 'success', $request);
@@ -251,7 +315,7 @@ class ProjectController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->canAccessBranch($project->branch_id), 403);
+        abort_unless($actor->canAccessCompany($project->company_id) && $actor->canAccessBranch($project->branch_id, $project->company_id), 403);
         abort_unless(
             $actor->hasPermission('projects.manage')
             || (($actor->hasPermission('permissions.manage') || $actor->isTeamLead()) && $actor->managedProjects()->where('projects.id', $project->id)->exists()),
@@ -268,8 +332,11 @@ class ProjectController extends Controller
         }
 
         $member = User::query()->findOrFail($validated['user_id']);
-        if (! $actor->canAccessBranch($member->branch_id)) {
-            abort(403, 'Cannot assign an employee from another branch.');
+        if (! $actor->canAccessCompany($member->company_id) || ! $actor->canAccessBranch($member->branch_id, $member->company_id)) {
+            abort(403, 'Cannot assign an employee from another company or branch.');
+        }
+        if ($project->company_id !== null && ! $member->isServerScoped() && (int) $member->company_id !== (int) $project->company_id) {
+            abort(403, 'Selected employee belongs to a different company than this project.');
         }
         if ($project->branch_id !== null && $member->isBranchScoped() && (int) $member->branch_id !== (int) $project->branch_id) {
             abort(403, 'Selected employee belongs to a different branch than this project.');
@@ -296,7 +363,7 @@ class ProjectController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->canAccessBranch($project->branch_id), 403);
+        abort_unless($actor->canAccessCompany($project->company_id) && $actor->canAccessBranch($project->branch_id, $project->company_id), 403);
         abort_unless(
             $actor->hasPermission('projects.manage')
             || (($actor->hasPermission('permissions.manage') || $actor->isTeamLead()) && $actor->managedProjects()->where('projects.id', $project->id)->exists()),
@@ -309,6 +376,7 @@ class ProjectController extends Controller
             'actor_id' => $actor->id,
             'target_user_id' => $employee->id,
             'project_id' => $project->id,
+            'company_id' => $project->company_id,
             'branch_id' => $project->branch_id,
         ], 'info', 'success', $request);
 
@@ -319,14 +387,16 @@ class ProjectController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->hasPermission('projects.manage') && $actor->canAccessBranch($project->branch_id), 403);
+        abort_unless($actor->hasPermission('projects.manage') && $actor->canAccessCompany($project->company_id) && $actor->canAccessBranch($project->branch_id, $project->company_id), 403);
 
         $name = $project->name;
+        $companyId = $project->company_id;
         $branchId = $project->branch_id;
         $project->delete();
 
         $this->audit->log('project', 'project.deleted', "Deleted project {$name}.", [
             'actor_id' => $actor->id,
+            'company_id' => $companyId,
             'branch_id' => $branchId,
             'metadata' => ['name' => $name],
         ], 'warning', 'success', $request);

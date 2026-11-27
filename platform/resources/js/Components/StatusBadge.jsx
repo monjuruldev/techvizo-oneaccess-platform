@@ -7,6 +7,7 @@ const STATUS_MAP = {
     completed: { cls: 'bg-emerald-50 text-emerald-800 border-emerald-200', icon: CheckCircle2, label: 'Completed' },
     approved: { cls: 'bg-emerald-50 text-emerald-800 border-emerald-200', icon: CheckCircle2, label: 'Approved' },
     pending: { cls: 'bg-amber-50 text-amber-800 border-amber-200', icon: Clock, label: 'Pending' },
+    suspended: { cls: 'bg-amber-50 text-amber-800 border-amber-200', icon: AlertTriangle, label: 'Suspended' },
     on_hold: { cls: 'bg-amber-50 text-amber-800 border-amber-200', icon: Clock, label: 'On Hold' },
     warning: { cls: 'bg-amber-50 text-amber-800 border-amber-200', icon: AlertTriangle, label: 'Warning' },
     disconnected: { cls: 'bg-slate-100 text-slate-700 border-slate-300', icon: XCircle, label: 'Disconnected' },

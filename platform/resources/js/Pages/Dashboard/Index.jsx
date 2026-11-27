@@ -3,6 +3,7 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import {
     Activity,
     ArrowUpRight,
+    Briefcase,
     Building2,
     Check,
     CheckCircle2,
@@ -23,6 +24,7 @@ import ActionIconButton from '@/Components/ActionIconButton';
 import ActivityLogModal from '@/Components/ActivityLogModal';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
+import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -30,16 +32,18 @@ import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function DashboardIndex({ stats, websites, recentActivities, branches = [], filters = {} }) {
+export default function DashboardIndex({ stats, websites, recentActivities, companies = [], branches = [], filters = {} }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [selectedLog, setSelectedLog] = useState(null);
     const [copiedBranchKey, setCopiedBranchKey] = useState(false);
+    const [copiedCompanyKey, setCopiedCompanyKey] = useState(false);
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/dashboard', {
         search: filters.search || '',
         platform: filters.platform || '',
         status: filters.status || '',
+        company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
     });
 
@@ -49,6 +53,17 @@ export default function DashboardIndex({ stats, websites, recentActivities, bran
             await navigator.clipboard.writeText(user.branch.api_key);
             setCopiedBranchKey(true);
             setTimeout(() => setCopiedBranchKey(false), 2000);
+        } catch {
+            // Clipboard unavailable
+        }
+    };
+
+    const copyCompanyKey = async () => {
+        if (!user?.company?.api_key) return;
+        try {
+            await navigator.clipboard.writeText(user.company.api_key);
+            setCopiedCompanyKey(true);
+            setTimeout(() => setCopiedCompanyKey(false), 2000);
         } catch {
             // Clipboard unavailable
         }
@@ -130,6 +145,38 @@ export default function DashboardIndex({ stats, websites, recentActivities, bran
             }
         >
             <Head title="Dashboard" />
+
+            {/* Company WP Auto-Connect Key Strip for Company Master Admins */}
+            {user?.company?.api_key && !user?.branch?.api_key && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200/80 bg-sky-50/60 px-5 py-3.5 text-sm">
+                    <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white">
+                            <Briefcase className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <div>
+                            <p className="text-xs font-semibold text-sky-950">
+                                {user.company.name} ({user.company.code}) — Company WordPress Auto-Connect API Key
+                            </p>
+                            <p className="text-[11px] text-sky-800/80">
+                                Paste this key into Techvizo/RMB Connect on any WordPress site to register it directly under your company.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <code className="max-w-[180px] truncate rounded-lg border border-sky-200 bg-white px-2.5 py-1 font-mono text-xs text-zinc-800">
+                            {user.company.api_key}
+                        </code>
+                        <button
+                            type="button"
+                            onClick={copyCompanyKey}
+                            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3 text-xs font-semibold text-white transition hover:bg-zinc-800"
+                        >
+                            {copiedCompanyKey ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                            <span>{copiedCompanyKey ? 'Copied' : 'Copy Key'}</span>
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {/* Branch WP Auto-Connect Key Strip for Branch Website Managers */}
             {user?.branch?.api_key && (
@@ -270,6 +317,20 @@ export default function DashboardIndex({ stats, websites, recentActivities, bran
                                 />
                             </div>
 
+                            {user?.has_global_company_scope && (
+                                <SearchableSelect
+                                    id="dash-company"
+                                    name="company_id"
+                                    compact
+                                    className="w-44"
+                                    ariaLabel="Filter by company"
+                                    value={f.company_id}
+                                    onChange={(val) => updateInstant({ company_id: val, branch_id: '' })}
+                                    options={buildCompanyFilterOptions(companies)}
+                                    searchPlaceholder="Search company…"
+                                />
+                            )}
+
                             {user?.has_global_branch_scope && (
                                 <SearchableSelect
                                     id="dash-branch"
@@ -318,10 +379,10 @@ export default function DashboardIndex({ stats, websites, recentActivities, bran
                                 searchPlaceholder="Search status…"
                             />
 
-                            {(f.search || f.platform || f.status || f.branch_id) && (
+                            {(f.search || f.platform || f.status || f.company_id || f.branch_id) && (
                                 <button
                                     type="button"
-                                    onClick={() => reset({ search: '', platform: '', status: '', branch_id: '' })}
+                                    onClick={() => reset({ search: '', platform: '', status: '', company_id: '', branch_id: '' })}
                                     className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
                                 >
                                     Reset
@@ -373,6 +434,7 @@ export default function DashboardIndex({ stats, websites, recentActivities, bran
                                                         {site.name}
                                                     </Link>
                                                     <StatusBadge status={site.connection_status} />
+                                                    {user?.has_global_company_scope && site.company && <CompanyBadge company={site.company} fallback={null} />}
                                                     {site.branch && <BranchBadge branch={site.branch} fallback={null} />}
                                                     {site.total_updates_count > 0 && (
                                                         <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">

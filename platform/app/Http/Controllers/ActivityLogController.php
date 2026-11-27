@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\Branch;
+use App\Models\Company;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Database\Eloquent\Builder;
@@ -50,6 +51,7 @@ class ActivityLogController extends Controller
                 'actor' => $l->actor?->only(['id', 'name', 'email']),
                 'target_user' => $l->targetUser?->only(['id', 'name', 'email']),
                 'website' => $l->website?->only(['id', 'name', 'url']),
+                'company' => $l->company?->only(['id', 'name', 'code']),
                 'branch' => $l->branch?->only(['id', 'name', 'code']),
                 'ip_address' => $l->ip_address,
                 'metadata' => $l->metadata,
@@ -65,14 +67,23 @@ class ActivityLogController extends Controller
             ? $websites->firstWhere('id', (int) $filters['website_id'])
             : null;
 
+        $companies = $user->hasGlobalCompanyScope()
+            ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
         $branches = $user->hasGlobalBranchScope()
-            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            ? $user->scopeCompanyQuery(Branch::query())
+                ->when($filters['company_id'] === 'hq', fn ($q) => $q->whereNull('company_id'))
+                ->when($filters['company_id'] !== '' && $filters['company_id'] !== 'hq', fn ($q) => $q->where('company_id', (int) $filters['company_id']))
+                ->orderBy('name')
+                ->get(['id', 'company_id', 'name', 'code', 'status'])
             : collect();
 
         return Inertia::render('ActivityLogs/Index', [
             'logs' => $logs,
             'employees' => $employees,
             'websites' => $websites,
+            'companies' => $companies,
             'branches' => $branches,
             'activeWebsite' => $activeWebsite,
             'filters' => array_merge($filters, ['per_page' => (string) $perPage]),
@@ -160,6 +171,7 @@ class ActivityLogController extends Controller
         return [
             'search' => trim((string) $request->query('search', '')),
             'source' => (string) $request->query('source', ''),
+            'company_id' => (string) $request->query('company_id', ''),
             'branch_id' => (string) $request->query('branch_id', ''),
             'employee_id' => (string) $request->query('employee_id', ''),
             'website_id' => (string) $request->query('website_id', ''),
@@ -179,10 +191,17 @@ class ActivityLogController extends Controller
     private function buildFilteredQuery(User $user, array $filters): Builder
     {
         $query = ActivityLog::query()
-            ->with(['actor:id,name,email', 'targetUser:id,name,email', 'website:id,name,url', 'branch:id,name,code']);
+            ->with(['actor:id,name,email', 'targetUser:id,name,email', 'website:id,name,url', 'company:id,name,code', 'branch:id,name,code']);
 
         if ($user->hasPermission('activity_logs.view_all')) {
             $user->scopeBranchQuery($query, 'activity_logs.branch_id');
+            if ($user->hasGlobalCompanyScope()) {
+                if ($filters['company_id'] === 'hq') {
+                    $query->whereNull('activity_logs.company_id');
+                } elseif ($filters['company_id'] !== '') {
+                    $query->where('activity_logs.company_id', (int) $filters['company_id']);
+                }
+            }
             if ($user->hasGlobalBranchScope()) {
                 if ($filters['branch_id'] === 'hq') {
                     $query->whereNull('activity_logs.branch_id');

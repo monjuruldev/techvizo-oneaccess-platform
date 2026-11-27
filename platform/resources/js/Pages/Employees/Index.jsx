@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Ban, Eye, Loader2, Lock, Search, ShieldCheck, Trash2, UserCheck, UserPlus } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
+import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
@@ -17,7 +18,9 @@ export default function EmployeesIndex({
     roles = {},
     allRoles = {},
     roleScopesBySlug = {},
+    companies = [],
     branches = [],
+    allBranches = null,
     canManageEmployees = true,
     userManagementPolicy,
     filters = {},
@@ -34,6 +37,7 @@ export default function EmployeesIndex({
         search: filters.search || '',
         role: filters.role || '',
         status: filters.status || '',
+        company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
     });
 
@@ -41,6 +45,7 @@ export default function EmployeesIndex({
         name: '',
         email: '',
         role: defaultRole,
+        company_id: '',
         branch_id: '',
         job_title: '',
         department: '',
@@ -50,7 +55,14 @@ export default function EmployeesIndex({
     });
 
     const selectedRoleScope = roleScopesBySlug[form.data.role] || 'branch';
+    const showCompanySelect = Boolean(user?.has_global_company_scope) && selectedRoleScope !== 'server';
     const showBranchSelect = Boolean(user?.has_global_branch_scope) && selectedRoleScope === 'branch';
+
+    const modalBranches = useMemo(() => {
+        const list = allBranches ?? branches;
+        if (!user?.has_global_company_scope || !form.data.company_id) return list;
+        return list.filter((b) => String(b.company_id ?? '') === String(form.data.company_id));
+    }, [allBranches, branches, user?.has_global_company_scope, form.data.company_id]);
 
     const handleFilter = (e) => {
         e.preventDefault();
@@ -162,6 +174,20 @@ export default function EmployeesIndex({
                         </div>
                     </div>
 
+                    {user?.has_global_company_scope && (
+                        <div className="w-48 space-y-1">
+                            <label htmlFor="emp-company" className="block text-xs font-semibold text-slate-600">Company</label>
+                            <SearchableSelect
+                                id="emp-company"
+                                name="company_id"
+                                value={f.company_id}
+                                onChange={(val) => updateInstant({ company_id: val, branch_id: '' })}
+                                options={buildCompanyFilterOptions(companies)}
+                                searchPlaceholder="Search company…"
+                            />
+                        </div>
+                    )}
+
                     {user?.has_global_branch_scope && (
                         <div className="w-48 space-y-1">
                             <label htmlFor="emp-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
@@ -207,10 +233,10 @@ export default function EmployeesIndex({
                         />
                     </div>
 
-                    {(f.search || f.role || f.status || f.branch_id) && (
+                    {(f.search || f.role || f.status || f.company_id || f.branch_id) && (
                         <button
                             type="button"
-                            onClick={() => reset({ search: '', role: '', status: '', branch_id: '' })}
+                            onClick={() => reset({ search: '', role: '', status: '', company_id: '', branch_id: '' })}
                             className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
@@ -224,6 +250,7 @@ export default function EmployeesIndex({
                 headers={[
                     'Employee / User',
                     'Role',
+                    ...(user?.has_global_company_scope ? ['Company'] : []),
                     ...(user?.has_global_branch_scope ? ['Branch'] : []),
                     'Status',
                     '2FA',
@@ -250,6 +277,11 @@ export default function EmployeesIndex({
                         <td data-label="Role" className="px-4 py-3.5 text-xs font-semibold text-slate-700">
                             {emp.role_label}
                         </td>
+                        {user?.has_global_company_scope && (
+                            <td data-label="Company" className="px-4 py-3.5">
+                                <CompanyBadge company={emp.company} fallback="Server / Global" />
+                            </td>
+                        )}
                         {user?.has_global_branch_scope && (
                             <td data-label="Branch" className="px-4 py-3.5">
                                 <BranchBadge branch={emp.branch} fallback={emp.branch_id ? 'Branch' : 'Global / HQ'} />
@@ -352,6 +384,7 @@ export default function EmployeesIndex({
                                     form.setData((prev) => ({
                                         ...prev,
                                         role: nextRole,
+                                        company_id: nextScope === 'server' ? '' : prev.company_id,
                                         branch_id: nextScope === 'branch' ? prev.branch_id : '',
                                     }));
                                 }}
@@ -366,13 +399,46 @@ export default function EmployeesIndex({
                         </div>
                     </div>
 
+                    {showCompanySelect && (
+                        <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                                <label htmlFor="c-company" className="block text-sm font-semibold text-slate-800">
+                                    Assigned Company
+                                </label>
+                                {companies.length === 0 && (
+                                    <Link href="/companies" className="text-xs font-semibold text-sky-700 hover:underline">
+                                        + Create a company first
+                                    </Link>
+                                )}
+                            </div>
+                            <SearchableSelect
+                                id="c-company"
+                                name="company_id"
+                                value={form.data.company_id}
+                                onChange={(val) =>
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        company_id: val,
+                                        branch_id: '',
+                                    }))
+                                }
+                                options={[
+                                    { value: '', label: 'Server / Unassigned Company' },
+                                    ...companies.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                                ]}
+                                searchPlaceholder="Search company…"
+                            />
+                            {form.errors.company_id && <p role="alert" className="text-xs text-rose-600">{form.errors.company_id}</p>}
+                        </div>
+                    )}
+
                     {showBranchSelect && (
                         <div className="space-y-1.5">
                             <div className="flex items-center justify-between gap-2">
                                 <label htmlFor="c-branch" className="block text-sm font-semibold text-slate-800">
                                     Assigned Branch {form.data.role === 'branch_admin' && <span className="text-rose-600">*</span>}
                                 </label>
-                                {branches.length === 0 && (
+                                {modalBranches.length === 0 && (
                                     <Link href="/branches" className="text-xs font-semibold text-sky-700 hover:underline">
                                         + Create a branch first
                                     </Link>
@@ -391,7 +457,7 @@ export default function EmployeesIndex({
                                                 ? 'Select branch for this Branch Admin…'
                                                 : 'HQ / Unassigned Branch',
                                     },
-                                    ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                    ...modalBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
                                 ]}
                                 searchPlaceholder="Search branch…"
                             />

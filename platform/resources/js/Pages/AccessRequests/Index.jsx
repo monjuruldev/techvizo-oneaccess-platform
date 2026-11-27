@@ -4,6 +4,7 @@ import { CheckCircle2, Clock, Globe, KeyRound, Loader2, Search, Send, ShieldChec
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { buildBranchFilterOptions } from '@/Components/BranchBadge';
+import { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
@@ -20,6 +21,7 @@ export default function AccessRequestsIndex({
     pendingIncomingCount,
     requestableWebsites,
     myRequests,
+    companies = [],
     branches = [],
     wpRoles,
     filters = {},
@@ -32,6 +34,7 @@ export default function AccessRequestsIndex({
     const { values: qf, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/access-requests', {
         status: filters.status || 'pending',
         search: filters.search || '',
+        company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
     });
 
@@ -220,6 +223,22 @@ export default function AccessRequestsIndex({
                                 </div>
                             </div>
 
+                            {user?.has_global_company_scope && (
+                                <div className="w-48 space-y-1">
+                                    <label htmlFor="ar-company" className="block text-xs font-semibold text-slate-600">
+                                        Company
+                                    </label>
+                                    <SearchableSelect
+                                        id="ar-company"
+                                        name="company_id"
+                                        value={qf.company_id}
+                                        onChange={(val) => updateInstant({ company_id: val, branch_id: '' })}
+                                        options={buildCompanyFilterOptions(companies)}
+                                        searchPlaceholder="Search company…"
+                                    />
+                                </div>
+                            )}
+
                             {user?.has_global_branch_scope && (
                                 <div className="w-48 space-y-1">
                                     <label htmlFor="ar-branch" className="block text-xs font-semibold text-slate-600">
@@ -256,10 +275,10 @@ export default function AccessRequestsIndex({
                                 />
                             </div>
 
-                            {(qf.search || qf.branch_id || qf.status !== 'pending') && (
+                            {(qf.search || qf.company_id || qf.branch_id || qf.status !== 'pending') && (
                                 <button
                                     type="button"
-                                    onClick={() => reset({ status: 'pending', search: '', branch_id: '' })}
+                                    onClick={() => reset({ status: 'pending', search: '', company_id: '', branch_id: '' })}
                                     className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                                 >
                                     Reset

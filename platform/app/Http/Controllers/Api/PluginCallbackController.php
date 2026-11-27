@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
+use App\Models\Company;
 use App\Models\LoginToken;
 use App\Models\PluginRelease;
 use App\Models\SiteUnlockTombstone;
@@ -146,6 +147,7 @@ class PluginCallbackController extends Controller
         }
 
         $actor = null;
+        $matchedCompany = null;
         $matchedBranch = null;
         $authorized = false;
         $authMethod = 'none';
@@ -165,10 +167,20 @@ class PluginCallbackController extends Controller
                 $authorized = true;
                 $authMethod = 'api_key';
             } else {
-                $matchedBranch = Branch::findActiveByRegistrationKey($incomingKey);
-                if ($matchedBranch !== null) {
+                $matchedCompany = Company::findActiveByRegistrationKey($incomingKey);
+                if ($matchedCompany !== null) {
                     $authorized = true;
-                    $authMethod = 'branch_api_key';
+                    $authMethod = 'company_api_key';
+                } else {
+                    $matchedBranch = Branch::findActiveByRegistrationKey($incomingKey);
+                    if ($matchedBranch !== null) {
+                        $parentCompany = $matchedBranch->company;
+                        if ($parentCompany === null || $parentCompany->isActive()) {
+                            $matchedCompany = $parentCompany;
+                            $authorized = true;
+                            $authMethod = 'branch_api_key';
+                        }
+                    }
                 }
             }
         } elseif (! empty($validated['admin_email']) && ! empty($validated['admin_password'])) {
@@ -177,9 +189,14 @@ class PluginCallbackController extends Controller
                 ->where('is_active', true)
                 ->first();
 
-            if ($candidate && $candidate->hasPermission('websites.manage') && Hash::check($validated['admin_password'], $candidate->password)) {
+            $companyActive = ! $candidate?->company_id || ($candidate->company && $candidate->company->isActive());
+
+            if ($candidate && $companyActive && $candidate->hasPermission('websites.manage') && Hash::check($validated['admin_password'], $candidate->password)) {
                 $authorized = true;
                 $actor = $candidate;
+                if ($candidate->company_id) {
+                    $matchedCompany = $candidate->company;
+                }
                 if ($candidate->isBranchScoped() && $candidate->branch_id) {
                     $matchedBranch = Branch::query()->find($candidate->branch_id);
                 }
@@ -193,7 +210,7 @@ class PluginCallbackController extends Controller
             ], 'warning', 'failure', $request);
 
             return response()->json([
-                'message' => 'Authentication failed. Provide a valid Agency Registration Key or Administrator / Super Administrator credentials.',
+                'message' => 'Authentication failed. Provide a valid Server, Company, or Branch API Key or authorized credentials.',
             ], 403);
         }
 
@@ -205,8 +222,14 @@ class PluginCallbackController extends Controller
             ], 'warning', 'failure', $request);
 
             return response()->json([
-                'message' => 'This website is already connected and locked in OneAccess. An Administrator or Super Administrator must disconnect it in OneAccess first.',
+                'message' => 'This website is already connected and locked in OneAccess. An Administrator must disconnect it in OneAccess first.',
             ], 409);
+        }
+
+        if (! $existing && $matchedCompany && ! $matchedCompany->canAddWebsite()) {
+            return response()->json([
+                'message' => "Company '{$matchedCompany->name}' has reached its maximum website limit ({$matchedCompany->max_websites}).",
+            ], 403);
         }
 
         $siteKey = $existing ? $existing->site_key : $this->signer->generateSiteKey();
@@ -214,6 +237,7 @@ class PluginCallbackController extends Controller
 
         if ($existing) {
             $existing->forceFill([
+                'company_id' => $matchedCompany?->id ?? $matchedBranch?->company_id ?? $existing->company_id,
                 'branch_id' => $matchedBranch?->id ?? $existing->branch_id,
                 'name' => $validated['site_name'],
                 'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
@@ -234,6 +258,7 @@ class PluginCallbackController extends Controller
             $website = $existing;
         } else {
             $website = Website::query()->create([
+                'company_id' => $matchedCompany?->id ?? $matchedBranch?->company_id,
                 'branch_id' => $matchedBranch?->id,
                 'name' => $validated['site_name'],
                 'url' => $normalizedUrl,
@@ -277,6 +302,8 @@ class PluginCallbackController extends Controller
             'website_id' => $website->id,
             'site_key' => $website->site_key,
             'site_secret' => $siteSecret,
+            'company_name' => $matchedCompany?->name ?? $website->company?->name,
+            'branch_name' => $matchedBranch?->name ?? $website->branch?->name,
             'default_wp_user_id' => $website->default_wp_user_id,
             'default_wp_user_login' => $website->default_wp_user_login,
             'default_wp_role' => $website->default_wp_role,

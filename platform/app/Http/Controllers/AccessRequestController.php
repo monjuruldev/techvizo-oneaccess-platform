@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AccessRequest;
 use App\Models\Branch;
+use App\Models\Company;
 use App\Models\User;
 use App\Models\Website;
 use App\Models\WebsitePermission;
@@ -28,6 +29,7 @@ class AccessRequestController extends Controller
         $user = $request->user();
         $canReview = $user->hasPermission('access_requests.review');
         $canRequest = ! $user->hasPermission('websites.direct_login');
+        $companyId = $user->hasGlobalCompanyScope() ? (string) $request->query('company_id', '') : '';
         $branchId = $user->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
         $statusFilter = (string) $request->query('status', 'pending');
@@ -36,12 +38,17 @@ class AccessRequestController extends Controller
         }
         $search = trim((string) $request->query('search', ''));
 
-        // Incoming approval queue for reviewers (scoped by branch & managed projects)
+        // Incoming approval queue for reviewers (scoped by company, branch & managed projects)
         $incomingRequests = null;
         $pendingIncomingCount = 0;
 
         if ($canReview) {
             $scopedSitesQuery = $user->scopeBranchQuery(Website::query());
+            if ($companyId === 'hq') {
+                $scopedSitesQuery->whereNull('company_id');
+            } elseif ($companyId !== '') {
+                $scopedSitesQuery->where('company_id', (int) $companyId);
+            }
             if ($branchId === 'hq') {
                 $scopedSitesQuery->whereNull('branch_id');
             } elseif ($branchId !== '') {
@@ -49,7 +56,7 @@ class AccessRequestController extends Controller
             }
 
             if ($user->hasPermission('websites.manage')) {
-                $manageableSiteIds = ($user->isBranchScoped() || $branchId !== '')
+                $manageableSiteIds = (! $user->isServerScoped() || $companyId !== '' || $branchId !== '')
                     ? (clone $scopedSitesQuery)->pluck('id')
                     : null;
             } else {
@@ -142,8 +149,16 @@ class AccessRequestController extends Controller
                 ->through(fn (AccessRequest $r) => $this->serializeRequest($r));
         }
 
+        $companies = $user->hasGlobalCompanyScope()
+            ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
         $branches = $user->hasGlobalBranchScope()
-            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            ? $user->scopeCompanyQuery(Branch::query())
+                ->when($companyId === 'hq', fn ($q) => $q->whereNull('company_id'))
+                ->when($companyId !== '' && $companyId !== 'hq', fn ($q) => $q->where('company_id', (int) $companyId))
+                ->orderBy('name')
+                ->get(['id', 'company_id', 'name', 'code', 'status'])
             : collect();
 
         return Inertia::render('AccessRequests/Index', [
@@ -153,11 +168,13 @@ class AccessRequestController extends Controller
             'pendingIncomingCount' => $pendingIncomingCount,
             'requestableWebsites' => $requestableWebsites,
             'myRequests' => $myRequests,
+            'companies' => $companies,
             'branches' => $branches,
             'wpRoles' => config('oneaccess.wp_roles'),
             'filters' => [
                 'status' => $statusFilter,
                 'search' => $search,
+                'company_id' => $companyId,
                 'branch_id' => $branchId,
             ],
         ]);
@@ -185,8 +202,8 @@ class AccessRequestController extends Controller
             return back()->with('error', 'The selected website is not active or available for access requests.');
         }
 
-        if (! $actor->canAccessBranch($website->branch_id)) {
-            abort(403, 'You can only request access to websites within your own branch.');
+        if (! $actor->canAccessCompany($website->company_id) || ! $actor->canAccessBranch($website->branch_id, $website->company_id)) {
+            abort(403, 'You can only request access to websites within your own company and branch.');
         }
 
         // Prevent requesting access to a site the user already has active permission for

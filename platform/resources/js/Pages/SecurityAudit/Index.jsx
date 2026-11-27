@@ -3,13 +3,14 @@ import { Loader2, LogOut, RefreshCw, Search, ShieldAlert, ShieldCheck } from 'lu
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { buildBranchFilterOptions } from '@/Components/BranchBadge';
+import { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function SecurityAuditIndex({ metrics, securityEvents, revocationTasks, activeSessions, branches = [], filters = {} }) {
+export default function SecurityAuditIndex({ metrics, securityEvents, revocationTasks, activeSessions, companies = [], branches = [], filters = {} }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const revRows = revocationTasks?.data || [];
@@ -18,6 +19,7 @@ export default function SecurityAuditIndex({ metrics, securityEvents, revocation
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/security-audit', {
         search: filters.search || '',
+        company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
         severity: filters.severity || '',
         status: filters.status || '',
@@ -66,6 +68,20 @@ export default function SecurityAuditIndex({ metrics, securityEvents, revocation
                         </div>
                     </div>
 
+                    {user?.has_global_company_scope && (
+                        <div className="w-48 space-y-1">
+                            <label htmlFor="sa-company" className="block text-xs font-semibold text-slate-600">Company</label>
+                            <SearchableSelect
+                                id="sa-company"
+                                name="company_id"
+                                value={f.company_id}
+                                onChange={(val) => updateInstant({ company_id: val, branch_id: '' })}
+                                options={buildCompanyFilterOptions(companies)}
+                                searchPlaceholder="Search company…"
+                            />
+                        </div>
+                    )}
+
                     {user?.has_global_branch_scope && (
                         <div className="w-48 space-y-1">
                             <label htmlFor="sa-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
@@ -113,10 +129,10 @@ export default function SecurityAuditIndex({ metrics, securityEvents, revocation
                         />
                     </div>
 
-                    {(f.search || f.branch_id || f.severity || f.status) && (
+                    {(f.search || f.company_id || f.branch_id || f.severity || f.status) && (
                         <button
                             type="button"
-                            onClick={() => reset({ search: '', branch_id: '', severity: '', status: '' })}
+                            onClick={() => reset({ search: '', company_id: '', branch_id: '', severity: '', status: '' })}
                             className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset

@@ -3,6 +3,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import {
     Activity,
     AlertTriangle,
+    Briefcase,
     Building2,
     Check,
     CheckCircle2,
@@ -66,6 +67,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
         {
             heading: 'Management',
             items: [
+                { label: 'Companies', href: '/companies', icon: Briefcase, show: user?.can_view_companies },
                 { label: 'Branches', href: '/branches', icon: Building2, show: user?.can_view_branches },
                 { label: 'Employees & Users', href: '/employees', icon: Users, show: user?.can_manage_employees },
                 { label: 'Projects', href: '/projects', icon: FolderKanban, show: user?.can_manage_projects },
@@ -168,8 +170,12 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                         <ShieldCheck className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 leading-tight">
-                        <p className="truncate text-sm font-semibold tracking-tight text-zinc-950">{appName}</p>
-                        <p className="truncate text-[11px] text-zinc-400">Access &amp; SSO Control</p>
+                        <p className="truncate text-sm font-semibold tracking-tight text-zinc-950">
+                            {user?.company ? user.company.name : appName}
+                        </p>
+                        <p className="truncate text-[11px] text-zinc-400">
+                            {user?.company ? `${appName} • ${user.company.code}` : 'Access & SSO Control'}
+                        </p>
                     </div>
                 </div>
 
@@ -183,18 +189,26 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                         <div className="min-w-0">
                             <p className="truncate text-xs font-semibold text-zinc-900">{user?.name}</p>
                             <p className="truncate text-[11px] text-zinc-500">{user?.role_label}</p>
-                            {(user?.branch || user?.has_global_branch_scope) && (
-                                <span className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md border border-zinc-200/80 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600">
-                                    <Building2 className="h-2.5 w-2.5 shrink-0 text-zinc-400" aria-hidden="true" />
-                                    <span className="truncate">
-                                        {user?.branch
-                                            ? user.branch.name
-                                            : user?.role_scope === 'server'
-                                              ? 'Server Global'
-                                              : 'All Branches'}
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                                {user?.company && (
+                                    <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-sky-200/80 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900">
+                                        <Briefcase className="h-2.5 w-2.5 shrink-0 text-sky-600" aria-hidden="true" />
+                                        <span className="truncate">{user.company.name}</span>
                                     </span>
-                                </span>
-                            )}
+                                )}
+                                {(user?.branch || user?.has_global_branch_scope) && (
+                                    <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-zinc-200/80 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600">
+                                        <Building2 className="h-2.5 w-2.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                                        <span className="truncate">
+                                            {user?.branch
+                                                ? user.branch.name
+                                                : user?.has_global_company_scope
+                                                  ? 'Server Global'
+                                                  : 'All Branches'}
+                                        </span>
+                                    </span>
+                                )}
+                            </div>
                         </div>
                     </div>
                     <button

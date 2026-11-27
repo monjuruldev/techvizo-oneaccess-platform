@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeft, Trash2, UserMinus, UserPlus } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge from '@/Components/BranchBadge';
+import CompanyBadge from '@/Components/CompanyBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -11,7 +12,7 @@ import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 
-export default function ProjectsShow({ project, employees, branches = [], projectTiers = {}, canEditProject }) {
+export default function ProjectsShow({ project, employees, companies = [], branches = [], projectTiers = {}, canEditProject }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showDelete, setShowDelete] = useState(false);
@@ -30,8 +31,14 @@ export default function ProjectsShow({ project, employees, branches = [], projec
         description: project.description || '',
         status: project.status,
         tier_priority: project.tier_priority || 'tier_3',
+        company_id: project.company_id ? String(project.company_id) : '',
         branch_id: project.branch_id ? String(project.branch_id) : '',
     });
+
+    const editBranches = useMemo(() => {
+        if (!user?.has_global_company_scope || !editForm.data.company_id) return branches;
+        return branches.filter((b) => String(b.company_id ?? '') === String(editForm.data.company_id));
+    }, [branches, user?.has_global_company_scope, editForm.data.company_id]);
 
     const addMember = (e) => {
         e.preventDefault();
@@ -72,6 +79,7 @@ export default function ProjectsShow({ project, employees, branches = [], projec
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                         <h2 className="text-base font-bold text-slate-900">Project Details</h2>
                         <div className="flex flex-wrap items-center gap-2">
+                            {(project.company || user?.has_global_company_scope) && <CompanyBadge company={project.company} />}
                             {(project.branch || user?.has_global_branch_scope) && <BranchBadge branch={project.branch} />}
                             <TierBadge tier={project.tier_priority} />
                             <StatusBadge status={project.status} />
@@ -112,6 +120,28 @@ export default function ProjectsShow({ project, employees, branches = [], projec
                                     </select>
                                 </div>
                             </div>
+                            {user?.has_global_company_scope && (
+                                <div className="space-y-1">
+                                    <label htmlFor="pe-company" className="block text-xs font-semibold text-slate-600">Company</label>
+                                    <SearchableSelect
+                                        id="pe-company"
+                                        name="company_id"
+                                        value={editForm.data.company_id}
+                                        onChange={(val) =>
+                                            editForm.setData((prev) => ({
+                                                ...prev,
+                                                company_id: val,
+                                                branch_id: '',
+                                            }))
+                                        }
+                                        options={[
+                                            { value: '', label: 'Server / Unassigned Company' },
+                                            ...companies.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                                        ]}
+                                        searchPlaceholder="Search company…"
+                                    />
+                                </div>
+                            )}
                             {user?.has_global_branch_scope && (
                                 <div className="space-y-1">
                                     <label htmlFor="pe-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
@@ -121,8 +151,8 @@ export default function ProjectsShow({ project, employees, branches = [], projec
                                         value={editForm.data.branch_id}
                                         onChange={(val) => editForm.setData('branch_id', val)}
                                         options={[
-                                            { value: '', label: 'HQ / Server (Unassigned Branch)' },
-                                            ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                            { value: '', label: 'HQ / Unassigned Branch' },
+                                            ...editBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
                                         ]}
                                         searchPlaceholder="Search branch…"
                                     />

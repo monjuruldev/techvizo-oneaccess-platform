@@ -4,6 +4,7 @@ import { ArrowLeft, Ban, KeyRound, Lock, Pencil, Search, ShieldOff, Trash2, User
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge from '@/Components/BranchBadge';
+import CompanyBadge from '@/Components/CompanyBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
@@ -22,6 +23,7 @@ export default function EmployeesShow({
     availableProjects,
     roles = {},
     roleScopesBySlug = {},
+    companies = [],
     branches = [],
     wpRoles,
     canManageEmployee = true,
@@ -41,6 +43,7 @@ export default function EmployeesShow({
         name: employee.name,
         email: employee.email,
         role: employee.role,
+        company_id: employee.company_id ? String(employee.company_id) : '',
         branch_id: employee.branch_id ? String(employee.branch_id) : '',
         job_title: employee.job_title || '',
         department: employee.department || '',
@@ -50,7 +53,13 @@ export default function EmployeesShow({
     });
 
     const editRoleScope = roleScopesBySlug[editForm.data.role] || 'branch';
+    const showEditCompanySelect = Boolean(auth?.user?.has_global_company_scope) && editRoleScope !== 'server';
     const showEditBranchSelect = Boolean(auth?.user?.has_global_branch_scope) && editRoleScope === 'branch';
+
+    const editBranches = useMemo(() => {
+        if (!auth?.user?.has_global_company_scope || !editForm.data.company_id) return branches;
+        return branches.filter((b) => String(b.company_id ?? '') === String(editForm.data.company_id));
+    }, [branches, auth?.user?.has_global_company_scope, editForm.data.company_id]);
 
     const grantForm = useForm({
         user_id: employee.id,
@@ -220,6 +229,9 @@ export default function EmployeesShow({
                             <dt className="text-xs font-semibold text-slate-500">Platform Role</dt>
                             <dd className="mt-0.5 flex flex-wrap items-center gap-2 font-medium text-slate-900">
                                 <span>{employee.role_label}</span>
+                                {(employee.company || auth?.user?.has_global_company_scope) && (
+                                    <CompanyBadge company={employee.company} fallback="Server / Global" />
+                                )}
                                 <BranchBadge branch={employee.branch} fallback="Global / HQ" />
                             </dd>
                         </div>
@@ -504,6 +516,7 @@ export default function EmployeesShow({
                                     editForm.setData((prev) => ({
                                         ...prev,
                                         role: nextRole,
+                                        company_id: nextScope === 'server' ? '' : prev.company_id,
                                         branch_id: nextScope === 'branch' ? prev.branch_id : '',
                                     }));
                                 }}
@@ -522,6 +535,31 @@ export default function EmployeesShow({
                             <input id="ee-dept" type="text" value={editForm.data.department} onChange={(e) => editForm.setData('department', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5" />
                         </div>
                     </div>
+                    {showEditCompanySelect && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="ee-company" className="block text-sm font-semibold text-slate-800">
+                                Assigned Company
+                            </label>
+                            <SearchableSelect
+                                id="ee-company"
+                                name="company_id"
+                                value={editForm.data.company_id}
+                                onChange={(val) =>
+                                    editForm.setData((prev) => ({
+                                        ...prev,
+                                        company_id: val,
+                                        branch_id: '',
+                                    }))
+                                }
+                                options={[
+                                    { value: '', label: 'Server / Unassigned Company' },
+                                    ...companies.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                                ]}
+                                searchPlaceholder="Search company…"
+                            />
+                            {editForm.errors.company_id && <p role="alert" className="text-xs text-rose-600">{editForm.errors.company_id}</p>}
+                        </div>
+                    )}
                     {showEditBranchSelect && (
                         <div className="space-y-1.5">
                             <label htmlFor="ee-branch" className="block text-sm font-semibold text-slate-800">
@@ -540,7 +578,7 @@ export default function EmployeesShow({
                                                 ? 'Select branch for this Branch Admin…'
                                                 : 'HQ / Unassigned Branch',
                                     },
-                                    ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                    ...editBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
                                 ]}
                                 searchPlaceholder="Search branch…"
                             />

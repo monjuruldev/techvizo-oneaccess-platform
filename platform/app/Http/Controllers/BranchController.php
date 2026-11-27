@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Branch;
+use App\Models\Company;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
@@ -24,8 +25,17 @@ class BranchController extends Controller
 
         $search = trim((string) $request->query('search', ''));
         $status = (string) $request->query('status', '');
+        $companyId = $user->hasGlobalCompanyScope() ? (string) $request->query('company_id', '') : '';
 
-        $query = Branch::query()->withCount(['users', 'projects', 'websites']);
+        $query = $user->scopeCompanyQuery(Branch::query(), 'branches.company_id')
+            ->with(['company:id,name,code,status'])
+            ->withCount(['users', 'projects', 'websites']);
+
+        if ($companyId === 'hq') {
+            $query->whereNull('branches.company_id');
+        } elseif ($companyId !== '') {
+            $query->where('branches.company_id', (int) $companyId);
+        }
 
         if ($search !== '') {
             $query->where(function ($q) use ($search): void {
@@ -44,6 +54,8 @@ class BranchController extends Controller
         $branches = $query->orderBy('name')->paginate(20)->withQueryString()
             ->through(fn (Branch $b) => [
                 'id' => $b->id,
+                'company_id' => $b->company_id,
+                'company' => $b->company?->only(['id', 'name', 'code', 'status']),
                 'name' => $b->name,
                 'code' => $b->code,
                 'status' => $b->status,
@@ -57,12 +69,18 @@ class BranchController extends Controller
                 'created_at' => $b->created_at?->toIso8601String(),
             ]);
 
+        $companies = $user->hasGlobalCompanyScope()
+            ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
         return Inertia::render('Branches/Index', [
             'branches' => $branches,
+            'companies' => $companies,
             'canManageBranches' => $canManage,
             'filters' => [
                 'search' => $search,
                 'status' => $status,
+                'company_id' => $companyId,
             ],
         ]);
     }
@@ -74,6 +92,7 @@ class BranchController extends Controller
         abort_unless($actor->hasPermission('branches.manage') && $actor->hasGlobalBranchScope(), 403);
 
         $validated = $request->validate([
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'name' => ['required', 'string', 'max:150'],
             'code' => ['nullable', 'string', 'max:50', 'unique:branches,code'],
             'status' => ['required', Rule::in([Branch::STATUS_ACTIVE, Branch::STATUS_INACTIVE])],
@@ -81,6 +100,19 @@ class BranchController extends Controller
             'contact_email' => ['nullable', 'email', 'max:190'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
+
+        $companyId = $actor->hasGlobalCompanyScope()
+            ? (! empty($validated['company_id']) ? (int) $validated['company_id'] : null)
+            : $actor->company_id;
+
+        if ($companyId !== null) {
+            $company = Company::query()->findOrFail($companyId);
+            if (! $company->canAddBranch()) {
+                return back()->withErrors([
+                    'name' => "Company '{$company->name}' has reached its maximum branch limit ({$company->max_branches}).",
+                ]);
+            }
+        }
 
         $code = ! empty($validated['code'])
             ? Str::upper(Str::slug($validated['code'], '-'))
@@ -91,6 +123,7 @@ class BranchController extends Controller
         }
 
         $branch = Branch::query()->create([
+            'company_id' => $companyId,
             'name' => trim($validated['name']),
             'code' => $code,
             'status' => $validated['status'],
@@ -103,6 +136,7 @@ class BranchController extends Controller
 
         $this->audit->log('branch', 'branch.created', "Created branch {$branch->name} ({$branch->code}).", [
             'actor_id' => $actor->id,
+            'company_id' => $branch->company_id,
             'branch_id' => $branch->id,
         ], 'info', 'success', $request);
 
@@ -113,9 +147,15 @@ class BranchController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->hasPermission('branches.manage') && $actor->hasGlobalBranchScope(), 403);
+        abort_unless(
+            $actor->hasPermission('branches.manage')
+            && $actor->hasGlobalBranchScope()
+            && $actor->canAccessCompany($branch->company_id),
+            403
+        );
 
         $validated = $request->validate([
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'name' => ['required', 'string', 'max:150'],
             'code' => ['required', 'string', 'max:50', Rule::unique('branches', 'code')->ignore($branch->id)],
             'status' => ['required', Rule::in([Branch::STATUS_ACTIVE, Branch::STATUS_INACTIVE])],
@@ -124,7 +164,14 @@ class BranchController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
+        $companyId = $actor->hasGlobalCompanyScope()
+            ? (array_key_exists('company_id', $validated)
+                ? (! empty($validated['company_id']) ? (int) $validated['company_id'] : null)
+                : $branch->company_id)
+            : $branch->company_id;
+
         $branch->update([
+            'company_id' => $companyId,
             'name' => trim($validated['name']),
             'code' => Str::upper(Str::slug($validated['code'], '-')),
             'status' => $validated['status'],
@@ -135,6 +182,7 @@ class BranchController extends Controller
 
         $this->audit->log('branch', 'branch.updated', "Updated branch {$branch->name} ({$branch->code}).", [
             'actor_id' => $actor->id,
+            'company_id' => $branch->company_id,
             'branch_id' => $branch->id,
         ], 'info', 'success', $request);
 
@@ -145,7 +193,12 @@ class BranchController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->hasPermission('branches.manage') && $actor->hasGlobalBranchScope(), 403);
+        abort_unless(
+            $actor->hasPermission('branches.manage')
+            && $actor->hasGlobalBranchScope()
+            && $actor->canAccessCompany($branch->company_id),
+            403
+        );
 
         $branch->forceFill([
             'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
@@ -153,6 +206,7 @@ class BranchController extends Controller
 
         $this->audit->log('security', 'branch.api_key_rotated', "Rotated WordPress Auto-Connect API key for branch {$branch->name}.", [
             'actor_id' => $actor->id,
+            'company_id' => $branch->company_id,
             'branch_id' => $branch->id,
         ], 'warning', 'success', $request);
 
@@ -163,7 +217,12 @@ class BranchController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->hasPermission('branches.manage') && $actor->hasGlobalBranchScope(), 403);
+        abort_unless(
+            $actor->hasPermission('branches.manage')
+            && $actor->hasGlobalBranchScope()
+            && $actor->canAccessCompany($branch->company_id),
+            403
+        );
 
         $usersCount = $branch->users()->count();
         $projectsCount = $branch->projects()->count();
@@ -177,10 +236,12 @@ class BranchController extends Controller
         }
 
         $name = $branch->name;
+        $companyId = $branch->company_id;
         $branch->delete();
 
         $this->audit->log('branch', 'branch.deleted', "Deleted empty branch {$name}.", [
             'actor_id' => $actor->id,
+            'company_id' => $companyId,
         ], 'warning', 'success', $request);
 
         return back()->with('success', "Branch '{$name}' deleted.");

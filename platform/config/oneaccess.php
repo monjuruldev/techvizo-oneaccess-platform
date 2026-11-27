@@ -26,13 +26,15 @@ return [
     ],
 
     'role_scopes' => [
-        'server' => 'Server (Global + Server Controls)',
-        'all_branches' => 'All Branches (Master Operations)',
+        'server' => 'Server (All Companies & Server Controls)',
+        'all_branches' => 'Company (All Branches within Company)',
         'branch' => 'Specific Branch Only',
     ],
 
     'permissions_catalog' => [
-        'branches.view' => ['group' => 'Branches', 'label' => 'View Branches', 'description' => 'View the branches directory and per-branch counts.'],
+        'companies.view' => ['group' => 'Companies', 'label' => 'View Companies', 'description' => 'Browse tenant companies and resource counts across the server.'],
+        'companies.manage' => ['group' => 'Companies', 'label' => 'Manage Companies', 'description' => 'Create, edit, suspend/activate, delete companies and rotate company WP API keys.'],
+        'branches.view' => ['group' => 'Branches', 'label' => 'View Branches', 'description' => 'View the branches directory and per-branch counts within scope.'],
         'branches.manage' => ['group' => 'Branches', 'label' => 'Manage Branches', 'description' => 'Create, edit, activate/deactivate branches and rotate branch WP API keys.'],
         'employees.view' => ['group' => 'Employees', 'label' => 'View Employees', 'description' => 'Browse employee directory and profiles within assigned scope.'],
         'employees.manage' => ['group' => 'Employees', 'label' => 'Manage Employees', 'description' => 'Create, edit, activate/offboard employees and reset 2FA within scope.'],

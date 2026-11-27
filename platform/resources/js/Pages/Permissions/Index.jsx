@@ -4,6 +4,7 @@ import { Clock, KeyRound, Loader2, Plus, Search, ShieldOff } from 'lucide-react'
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { buildBranchFilterOptions } from '@/Components/BranchBadge';
+import { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -12,7 +13,7 @@ import StatusBadge from '@/Components/StatusBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function PermissionsIndex({ permissions, websites, projects, employees, branches = [], wpRoles, filters = {} }) {
+export default function PermissionsIndex({ permissions, websites, projects, employees, companies = [], branches = [], wpRoles, filters = {} }) {
     const { auth, alerts } = usePage().props;
     const user = auth?.user;
     const [showGrant, setShowGrant] = useState(false);
@@ -20,6 +21,7 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/permissions', {
         search: filters.search || '',
+        company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
         website_id: filters.website_id || '',
         user_id: filters.user_id || '',
@@ -146,6 +148,19 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
                             />
                         </div>
                     </div>
+                    {user?.has_global_company_scope && (
+                        <div className="w-44 space-y-1">
+                            <label htmlFor="pf-company" className="block text-xs font-semibold text-slate-600">Company</label>
+                            <SearchableSelect
+                                id="pf-company"
+                                name="company_id"
+                                value={f.company_id}
+                                onChange={(val) => updateInstant({ company_id: val, branch_id: '', user_id: '', website_id: '' })}
+                                options={buildCompanyFilterOptions(companies)}
+                                searchPlaceholder="Search company…"
+                            />
+                        </div>
+                    )}
                     {user?.has_global_branch_scope && (
                         <div className="w-44 space-y-1">
                             <label htmlFor="pf-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
@@ -216,10 +231,10 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
                             searchPlaceholder="Search status…"
                         />
                     </div>
-                    {(f.search || f.branch_id || f.user_id || f.website_id || f.wp_role || f.status !== 'active') && (
+                    {(f.search || f.company_id || f.branch_id || f.user_id || f.website_id || f.wp_role || f.status !== 'active') && (
                         <button
                             type="button"
-                            onClick={() => reset({ search: '', branch_id: '', website_id: '', user_id: '', wp_role: '', status: 'active' })}
+                            onClick={() => reset({ search: '', company_id: '', branch_id: '', website_id: '', user_id: '', wp_role: '', status: 'active' })}
                             className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset

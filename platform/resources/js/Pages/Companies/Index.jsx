@@ -1,0 +1,948 @@
+import { useState } from 'react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import {
+    Ban,
+    Briefcase,
+    Building2,
+    Check,
+    CheckCircle2,
+    Copy,
+    Edit3,
+    FolderKanban,
+    Globe,
+    KeyRound,
+    Loader2,
+    Mail,
+    MapPin,
+    Plus,
+    RefreshCw,
+    Search,
+    ShieldCheck,
+    Trash2,
+    Users,
+} from 'lucide-react';
+import ActionIconButton from '@/Components/ActionIconButton';
+import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import ModalDialog from '@/Components/ModalDialog';
+import Pagination from '@/Components/Pagination';
+import PasswordInput from '@/Components/PasswordInput';
+import ResponsiveTable from '@/Components/ResponsiveTable';
+import SearchableSelect from '@/Components/SearchableSelect';
+import StatusBadge from '@/Components/StatusBadge';
+import ToggleSwitch from '@/Components/ToggleSwitch';
+import useLiveFilter from '@/hooks/useLiveFilter';
+
+export default function CompaniesIndex({ companies, canManageCompanies = false, filters = {} }) {
+    const [showCreate, setShowCreate] = useState(false);
+    const [editingCompany, setEditingCompany] = useState(null);
+    const [suspendingCompany, setSuspendingCompany] = useState(null);
+    const [rotatingCompany, setRotatingCompany] = useState(null);
+    const [deletingCompany, setDeletingCompany] = useState(null);
+    const [copiedId, setCopiedId] = useState(null);
+
+    const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/companies', {
+        search: filters.search || '',
+        status: filters.status || '',
+    });
+
+    const createForm = useForm({
+        name: '',
+        code: '',
+        status: 'active',
+        contact_email: '',
+        website_url: '',
+        location: '',
+        max_branches: '',
+        max_websites: '',
+        max_users: '',
+        notes: '',
+        create_master_admin: false,
+        master_admin_name: '',
+        master_admin_email: '',
+        master_admin_password: '',
+        master_admin_password_confirmation: '',
+    });
+
+    const editForm = useForm({
+        name: '',
+        code: '',
+        status: 'active',
+        contact_email: '',
+        website_url: '',
+        location: '',
+        max_branches: '',
+        max_websites: '',
+        max_users: '',
+        notes: '',
+    });
+
+    const openEdit = (company) => {
+        setEditingCompany(company);
+        editForm.setData({
+            name: company.name || '',
+            code: company.code || '',
+            status: company.status || 'active',
+            contact_email: company.contact_email || '',
+            website_url: company.website_url || '',
+            location: company.location || '',
+            max_branches: company.max_branches ?? '',
+            max_websites: company.max_websites ?? '',
+            max_users: company.max_users ?? '',
+            notes: company.notes || '',
+        });
+        editForm.clearErrors();
+    };
+
+    const handleCreate = (e) => {
+        e.preventDefault();
+        createForm.post('/companies', {
+            preserveScroll: true,
+            onSuccess: () => {
+                createForm.reset();
+                setShowCreate(false);
+            },
+        });
+    };
+
+    const handleUpdate = (e) => {
+        e.preventDefault();
+        if (!editingCompany) return;
+        editForm.put(`/companies/${editingCompany.id}`, {
+            preserveScroll: true,
+            onSuccess: () => setEditingCompany(null),
+        });
+    };
+
+    const handleSuspend = () => {
+        if (!suspendingCompany) return;
+        router.post(
+            `/companies/${suspendingCompany.id}/suspend`,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => setSuspendingCompany(null),
+            }
+        );
+    };
+
+    const handleRotateKey = () => {
+        if (!rotatingCompany) return;
+        router.post(
+            `/companies/${rotatingCompany.id}/rotate-key`,
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => setRotatingCompany(null),
+            }
+        );
+    };
+
+    const handleDelete = () => {
+        if (!deletingCompany) return;
+        router.delete(`/companies/${deletingCompany.id}`, {
+            preserveScroll: true,
+            onSuccess: () => setDeletingCompany(null),
+        });
+    };
+
+    const copyApiKey = async (company) => {
+        if (!company?.api_key) return;
+        try {
+            await navigator.clipboard.writeText(company.api_key);
+            setCopiedId(company.id);
+            setTimeout(() => setCopiedId(null), 2000);
+        } catch {
+            // Clipboard unavailable
+        }
+    };
+
+    const totalCompanies = companies?.total ?? companies?.data?.length ?? 0;
+    const activeCount = (companies?.data || []).filter((c) => c.status === 'active').length;
+    const suspendedCount = (companies?.data || []).filter((c) => c.status === 'suspended').length;
+
+    return (
+        <AppLayout
+            title="Companies"
+            subtitle="Multi-tenant company workspaces. Each company isolates its own Master Admin, branches, teams, projects, websites, and WordPress Auto-Connect key."
+            actions={
+                canManageCompanies && (
+                    <button
+                        type="button"
+                        onClick={() => setShowCreate(true)}
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-zinc-800"
+                    >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <span>New Company</span>
+                    </button>
+                )
+            }
+        >
+            <Head title="Companies" />
+
+            {/* Overview Strip */}
+            <div className="grid gap-4 sm:grid-cols-3">
+                <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                        <p className="text-xs font-medium text-zinc-500">Registered Companies</p>
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-700">
+                            <Briefcase className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                    </div>
+                    <p className="mt-2 text-2xl font-semibold tracking-tight text-zinc-950">{totalCompanies}</p>
+                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                        {activeCount} active{suspendedCount > 0 ? ` • ${suspendedCount} suspended` : ''}
+                    </p>
+                </div>
+
+                <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                        <p className="text-xs font-medium text-zinc-500">Strict Tenant Isolation</p>
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                    </div>
+                    <p className="mt-2 text-sm font-semibold text-zinc-950">Company → Branch Scoping</p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500">
+                        Each company&apos;s Master Admin sees only their own company&apos;s branches and data — zero cross-company visibility.
+                    </p>
+                </div>
+
+                <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                        <p className="text-xs font-medium text-zinc-500">Dedicated WP Auto-Connect</p>
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700">
+                            <KeyRound className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                    </div>
+                    <p className="mt-2 text-sm font-semibold text-zinc-950">Company &amp; Branch API Keys</p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500">
+                        Connect WordPress sites using a company key or a specific branch key for instant workspace routing.
+                    </p>
+                </div>
+            </div>
+
+            {/* Filter Bar */}
+            <search>
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        dispatch(f);
+                    }}
+                    method="GET"
+                    action="/companies"
+                    className="flex flex-wrap items-end gap-3 rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-2xs"
+                >
+                    <div className="min-w-[220px] flex-1 space-y-1">
+                        <label htmlFor="co-search" className="block text-xs font-semibold text-zinc-600">
+                            Search Company Name, Code, Email, or Location
+                        </label>
+                        <div className="relative">
+                            {isFiltering ? (
+                                <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
+                            ) : (
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
+                            )}
+                            <input
+                                id="co-search"
+                                name="search"
+                                type="search"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                value={f.search}
+                                onChange={(e) => updateDebounced({ search: e.target.value })}
+                                placeholder="Live search companies…"
+                                className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                            />
+                        </div>
+                    </div>
+
+                    <div className="w-44 space-y-1">
+                        <label htmlFor="co-status" className="block text-xs font-semibold text-zinc-600">
+                            Status
+                        </label>
+                        <SearchableSelect
+                            id="co-status"
+                            name="status"
+                            value={f.status}
+                            onChange={(val) => updateInstant({ status: val })}
+                            options={[
+                                { value: '', label: 'All Statuses' },
+                                { value: 'active', label: 'Active' },
+                                { value: 'suspended', label: 'Suspended' },
+                                { value: 'inactive', label: 'Inactive' },
+                            ]}
+                            searchPlaceholder="Search status…"
+                        />
+                    </div>
+
+                    {(f.search || f.status) && (
+                        <button
+                            type="button"
+                            onClick={() => reset({ search: '', status: '' })}
+                            className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Reset
+                        </button>
+                    )}
+                </form>
+            </search>
+
+            {/* Companies Table */}
+            <ResponsiveTable
+                caption="Registered tenant companies"
+                headers={[
+                    'Company',
+                    'Status',
+                    'Resources & Limits',
+                    ...(canManageCompanies ? ['Company WP API Key'] : []),
+                    'Created',
+                    ...(canManageCompanies ? ['Actions'] : []),
+                ]}
+                isEmpty={(companies?.data || []).length === 0}
+                emptyText="No companies have been created yet. Click 'New Company' to onboard your first tenant organization."
+            >
+                {(companies?.data || []).map((company) => (
+                    <tr key={company.id} className="hover:bg-zinc-50/70">
+                        <td data-label="Company" className="px-4 py-3.5 align-top">
+                            <div className="flex items-start gap-3">
+                                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-200/80 bg-sky-50 text-sky-700">
+                                    <Briefcase className="h-4 w-4" aria-hidden="true" />
+                                </span>
+                                <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-semibold text-zinc-950">{company.name}</span>
+                                        <span className="rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-zinc-600">
+                                            {company.code}
+                                        </span>
+                                    </div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-zinc-500">
+                                        {company.location && (
+                                            <span className="inline-flex items-center gap-1">
+                                                <MapPin className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                                                {company.location}
+                                            </span>
+                                        )}
+                                        {company.contact_email && (
+                                            <span className="inline-flex items-center gap-1">
+                                                <Mail className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                                                {company.contact_email}
+                                            </span>
+                                        )}
+                                    </div>
+                                    {company.notes && (
+                                        <p className="mt-1 line-clamp-1 text-xs text-zinc-400">{company.notes}</p>
+                                    )}
+                                </div>
+                            </div>
+                        </td>
+
+                        <td data-label="Status" className="px-4 py-3.5 align-top">
+                            <StatusBadge status={company.status} />
+                        </td>
+
+                        <td data-label="Resources & Limits" className="px-4 py-3.5 align-top">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <Link
+                                    href={`/branches?company_id=${company.id}`}
+                                    title="Branches"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50"
+                                >
+                                    <Building2 className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
+                                    <span>
+                                        {company.branches_count}
+                                        {company.max_branches ? `/${company.max_branches}` : ''}
+                                    </span>
+                                </Link>
+                                <Link
+                                    href={`/employees?company_id=${company.id}`}
+                                    title="Employees & Users"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50"
+                                >
+                                    <Users className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
+                                    <span>
+                                        {company.users_count}
+                                        {company.max_users ? `/${company.max_users}` : ''}
+                                    </span>
+                                </Link>
+                                <Link
+                                    href={`/projects?company_id=${company.id}`}
+                                    title="Projects"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50"
+                                >
+                                    <FolderKanban className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
+                                    <span>{company.projects_count}</span>
+                                </Link>
+                                <Link
+                                    href={`/websites?company_id=${company.id}`}
+                                    title="Websites"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50"
+                                >
+                                    <Globe className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+                                    <span>
+                                        {company.websites_count}
+                                        {company.max_websites ? `/${company.max_websites}` : ''}
+                                    </span>
+                                </Link>
+                            </div>
+                        </td>
+
+                        {canManageCompanies && (
+                            <td data-label="Company WP API Key" className="px-4 py-3.5 align-top">
+                                {company.api_key ? (
+                                    <div className="flex items-center gap-1.5">
+                                        <code className="max-w-[140px] truncate rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 font-mono text-[11px] text-zinc-700">
+                                            {company.api_key}
+                                        </code>
+                                        <ActionIconButton
+                                            icon={copiedId === company.id ? Check : Copy}
+                                            label={copiedId === company.id ? 'Copied Company API Key' : 'Copy Company WP API Key'}
+                                            onClick={() => copyApiKey(company)}
+                                            variant={copiedId === company.id ? 'success' : 'neutral'}
+                                        />
+                                        <ActionIconButton
+                                            icon={RefreshCw}
+                                            label={`Rotate API Key for ${company.name}`}
+                                            onClick={() => setRotatingCompany(company)}
+                                            variant="warning"
+                                        />
+                                    </div>
+                                ) : (
+                                    <span className="text-xs text-zinc-400">—</span>
+                                )}
+                            </td>
+                        )}
+
+                        <td data-label="Created" className="px-4 py-3.5 align-top text-xs whitespace-nowrap text-zinc-500">
+                            {formatDateTime(company.created_at)}
+                        </td>
+
+                        {canManageCompanies && (
+                            <td data-label="Actions" className="px-4 py-3.5 align-top text-right whitespace-nowrap">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                    <ActionIconButton
+                                        icon={Edit3}
+                                        label={`Edit ${company.name}`}
+                                        onClick={() => openEdit(company)}
+                                        variant="neutral"
+                                    />
+                                    {company.status === 'active' ? (
+                                        <ActionIconButton
+                                            icon={Ban}
+                                            label={`Suspend ${company.name}`}
+                                            onClick={() => setSuspendingCompany(company)}
+                                            variant="warning"
+                                        />
+                                    ) : (
+                                        <ActionIconButton
+                                            icon={CheckCircle2}
+                                            label={`Activate ${company.name}`}
+                                            onClick={() => router.post(`/companies/${company.id}/activate`, {}, { preserveScroll: true })}
+                                            variant="success"
+                                        />
+                                    )}
+                                    <ActionIconButton
+                                        icon={Trash2}
+                                        label={`Delete ${company.name}`}
+                                        onClick={() => setDeletingCompany(company)}
+                                        variant="danger"
+                                    />
+                                </div>
+                            </td>
+                        )}
+                    </tr>
+                ))}
+            </ResponsiveTable>
+
+            <Pagination paginator={companies} />
+
+            {/* Create Company Modal */}
+            <ModalDialog
+                open={showCreate}
+                onClose={() => setShowCreate(false)}
+                title="Create New Company"
+                description="Provision an isolated multi-branch company workspace with its own WordPress Auto-Connect key and optional initial Master Admin."
+                maxWidth="max-w-2xl"
+            >
+                <form onSubmit={handleCreate} className="space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1">
+                            <label htmlFor="create-co-name" className="block text-xs font-semibold text-zinc-700">
+                                Company Name *
+                            </label>
+                            <input
+                                id="create-co-name"
+                                type="text"
+                                required
+                                value={createForm.data.name}
+                                onChange={(e) => createForm.setData('name', e.target.value)}
+                                placeholder="e.g. Acme Digital Ltd"
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm focus:border-zinc-950 focus:outline-none"
+                            />
+                            {createForm.errors.name && <p className="text-xs text-rose-600">{createForm.errors.name}</p>}
+                        </div>
+
+                        <div className="space-y-1">
+                            <label htmlFor="create-co-code" className="block text-xs font-semibold text-zinc-700">
+                                Company Code (optional)
+                            </label>
+                            <input
+                                id="create-co-code"
+                                type="text"
+                                value={createForm.data.code}
+                                onChange={(e) => createForm.setData('code', e.target.value)}
+                                placeholder="Auto-generated if empty"
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase focus:border-zinc-950 focus:outline-none"
+                            />
+                            {createForm.errors.code && <p className="text-xs text-rose-600">{createForm.errors.code}</p>}
+                        </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-3">
+                        <div className="space-y-1">
+                            <label htmlFor="create-co-email" className="block text-xs font-semibold text-zinc-700">
+                                Contact Email
+                            </label>
+                            <input
+                                id="create-co-email"
+                                type="email"
+                                value={createForm.data.contact_email}
+                                onChange={(e) => createForm.setData('contact_email', e.target.value)}
+                                placeholder="ops@company.com"
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm focus:border-zinc-950 focus:outline-none"
+                            />
+                        </div>
+
+                        <div className="space-y-1">
+                            <label htmlFor="create-co-location" className="block text-xs font-semibold text-zinc-700">
+                                Location / HQ
+                            </label>
+                            <input
+                                id="create-co-location"
+                                type="text"
+                                value={createForm.data.location}
+                                onChange={(e) => createForm.setData('location', e.target.value)}
+                                placeholder="e.g. London, UK"
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm focus:border-zinc-950 focus:outline-none"
+                            />
+                        </div>
+
+                        <div className="space-y-1">
+                            <label htmlFor="create-co-status" className="block text-xs font-semibold text-zinc-700">
+                                Status
+                            </label>
+                            <select
+                                id="create-co-status"
+                                value={createForm.data.status}
+                                onChange={(e) => createForm.setData('status', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm focus:border-zinc-950 focus:outline-none"
+                            >
+                                <option value="active">Active</option>
+                                <option value="suspended">Suspended</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div className="space-y-1">
+                        <label htmlFor="create-co-url" className="block text-xs font-semibold text-zinc-700">
+                            Company Website URL
+                        </label>
+                        <input
+                            id="create-co-url"
+                            type="url"
+                            value={createForm.data.website_url}
+                            onChange={(e) => createForm.setData('website_url', e.target.value)}
+                            placeholder="https://company.com"
+                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm focus:border-zinc-950 focus:outline-none"
+                        />
+                        {createForm.errors.website_url && <p className="text-xs text-rose-600">{createForm.errors.website_url}</p>}
+                    </div>
+
+                    {/* Optional Resource Limits */}
+                    <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/60 p-3.5">
+                        <p className="text-xs font-semibold text-zinc-800">Optional Resource Limits (leave blank for unlimited)</p>
+                        <div className="mt-2.5 grid gap-3 sm:grid-cols-3">
+                            <div className="space-y-1">
+                                <label htmlFor="create-co-max-branches" className="block text-[11px] font-medium text-zinc-600">Max Branches</label>
+                                <input
+                                    id="create-co-max-branches"
+                                    type="number"
+                                    min={1}
+                                    value={createForm.data.max_branches}
+                                    onChange={(e) => createForm.setData('max_branches', e.target.value)}
+                                    placeholder="Unlimited"
+                                    className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 text-xs"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <label htmlFor="create-co-max-websites" className="block text-[11px] font-medium text-zinc-600">Max Websites</label>
+                                <input
+                                    id="create-co-max-websites"
+                                    type="number"
+                                    min={1}
+                                    value={createForm.data.max_websites}
+                                    onChange={(e) => createForm.setData('max_websites', e.target.value)}
+                                    placeholder="Unlimited"
+                                    className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 text-xs"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <label htmlFor="create-co-max-users" className="block text-[11px] font-medium text-zinc-600">Max Users</label>
+                                <input
+                                    id="create-co-max-users"
+                                    type="number"
+                                    min={1}
+                                    value={createForm.data.max_users}
+                                    onChange={(e) => createForm.setData('max_users', e.target.value)}
+                                    placeholder="Unlimited"
+                                    className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 text-xs"
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Optional Initial Master Admin Provisioning */}
+                    <div className="rounded-xl border border-zinc-200/80 bg-white p-3.5">
+                        <ToggleSwitch
+                            id="create-master-admin-toggle"
+                            checked={createForm.data.create_master_admin}
+                            onChange={(val) => createForm.setData('create_master_admin', val)}
+                            label="Provision Initial Company Master Admin"
+                            description="Automatically create a Master Admin user scoped to this new company."
+                        />
+                        {createForm.data.create_master_admin && (
+                            <div className="mt-4 space-y-3 border-t border-zinc-100 pt-3.5">
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div className="space-y-1">
+                                        <label htmlFor="ma-name" className="block text-xs font-semibold text-zinc-700">Master Admin Name *</label>
+                                        <input
+                                            id="ma-name"
+                                            type="text"
+                                            required
+                                            value={createForm.data.master_admin_name}
+                                            onChange={(e) => createForm.setData('master_admin_name', e.target.value)}
+                                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                                        />
+                                        {createForm.errors.master_admin_name && <p className="text-xs text-rose-600">{createForm.errors.master_admin_name}</p>}
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label htmlFor="ma-email" className="block text-xs font-semibold text-zinc-700">Master Admin Email *</label>
+                                        <input
+                                            id="ma-email"
+                                            type="email"
+                                            required
+                                            value={createForm.data.master_admin_email}
+                                            onChange={(e) => createForm.setData('master_admin_email', e.target.value)}
+                                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                                        />
+                                        {createForm.errors.master_admin_email && <p className="text-xs text-rose-600">{createForm.errors.master_admin_email}</p>}
+                                    </div>
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <PasswordInput
+                                        id="ma-pass"
+                                        name="master_admin_password"
+                                        label="Initial Password"
+                                        autoComplete="new-password"
+                                        required
+                                        minLength={10}
+                                        value={createForm.data.master_admin_password}
+                                        onChange={(e) => createForm.setData('master_admin_password', e.target.value)}
+                                        error={createForm.errors.master_admin_password}
+                                    />
+                                    <PasswordInput
+                                        id="ma-pass-conf"
+                                        name="master_admin_password_confirmation"
+                                        label="Confirm Password"
+                                        autoComplete="new-password"
+                                        required
+                                        minLength={10}
+                                        value={createForm.data.master_admin_password_confirmation}
+                                        onChange={(e) => createForm.setData('master_admin_password_confirmation', e.target.value)}
+                                    />
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="space-y-1">
+                        <label htmlFor="create-co-notes" className="block text-xs font-semibold text-zinc-700">
+                            Notes
+                        </label>
+                        <textarea
+                            id="create-co-notes"
+                            rows={2}
+                            value={createForm.data.notes}
+                            onChange={(e) => createForm.setData('notes', e.target.value)}
+                            className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm focus:border-zinc-950 focus:outline-none"
+                        />
+                    </div>
+
+                    <div className="flex justify-end gap-2 border-t border-zinc-100 pt-4">
+                        <button
+                            type="button"
+                            onClick={() => setShowCreate(false)}
+                            className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={createForm.processing}
+                            className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                        >
+                            {createForm.processing ? 'Creating…' : 'Create Company'}
+                        </button>
+                    </div>
+                </form>
+            </ModalDialog>
+
+            {/* Edit Company Modal */}
+            <ModalDialog
+                open={Boolean(editingCompany)}
+                onClose={() => setEditingCompany(null)}
+                title={`Edit Company — ${editingCompany?.name || ''}`}
+                description="Update company profile, operational status, or resource limits."
+                maxWidth="max-w-xl"
+            >
+                <form onSubmit={handleUpdate} className="space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-1">
+                            <label htmlFor="edit-co-name" className="block text-xs font-semibold text-zinc-700">Company Name *</label>
+                            <input
+                                id="edit-co-name"
+                                type="text"
+                                required
+                                value={editForm.data.name}
+                                onChange={(e) => editForm.setData('name', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                            />
+                            {editForm.errors.name && <p className="text-xs text-rose-600">{editForm.errors.name}</p>}
+                        </div>
+                        <div className="space-y-1">
+                            <label htmlFor="edit-co-code" className="block text-xs font-semibold text-zinc-700">Company Code *</label>
+                            <input
+                                id="edit-co-code"
+                                type="text"
+                                required
+                                value={editForm.data.code}
+                                onChange={(e) => editForm.setData('code', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase"
+                            />
+                            {editForm.errors.code && <p className="text-xs text-rose-600">{editForm.errors.code}</p>}
+                        </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-3">
+                        <div className="space-y-1">
+                            <label htmlFor="edit-co-email" className="block text-xs font-semibold text-zinc-700">Contact Email</label>
+                            <input
+                                id="edit-co-email"
+                                type="email"
+                                value={editForm.data.contact_email}
+                                onChange={(e) => editForm.setData('contact_email', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <label htmlFor="edit-co-location" className="block text-xs font-semibold text-zinc-700">Location</label>
+                            <input
+                                id="edit-co-location"
+                                type="text"
+                                value={editForm.data.location}
+                                onChange={(e) => editForm.setData('location', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <label htmlFor="edit-co-status" className="block text-xs font-semibold text-zinc-700">Status</label>
+                            <select
+                                id="edit-co-status"
+                                value={editForm.data.status}
+                                onChange={(e) => editForm.setData('status', e.target.value)}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                            >
+                                <option value="active">Active</option>
+                                <option value="suspended">Suspended</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div className="space-y-1">
+                        <label htmlFor="edit-co-url" className="block text-xs font-semibold text-zinc-700">Website URL</label>
+                        <input
+                            id="edit-co-url"
+                            type="url"
+                            value={editForm.data.website_url}
+                            onChange={(e) => editForm.setData('website_url', e.target.value)}
+                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                        />
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="space-y-1">
+                            <label htmlFor="edit-co-max-branches" className="block text-xs font-semibold text-zinc-700">Max Branches</label>
+                            <input
+                                id="edit-co-max-branches"
+                                type="number"
+                                min={1}
+                                value={editForm.data.max_branches}
+                                onChange={(e) => editForm.setData('max_branches', e.target.value)}
+                                placeholder="Unlimited"
+                                className="min-h-[38px] w-full rounded-xl border border-zinc-200 px-3 text-xs"
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <label htmlFor="edit-co-max-websites" className="block text-xs font-semibold text-zinc-700">Max Websites</label>
+                            <input
+                                id="edit-co-max-websites"
+                                type="number"
+                                min={1}
+                                value={editForm.data.max_websites}
+                                onChange={(e) => editForm.setData('max_websites', e.target.value)}
+                                placeholder="Unlimited"
+                                className="min-h-[38px] w-full rounded-xl border border-zinc-200 px-3 text-xs"
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <label htmlFor="edit-co-max-users" className="block text-xs font-semibold text-zinc-700">Max Users</label>
+                            <input
+                                id="edit-co-max-users"
+                                type="number"
+                                min={1}
+                                value={editForm.data.max_users}
+                                onChange={(e) => editForm.setData('max_users', e.target.value)}
+                                placeholder="Unlimited"
+                                className="min-h-[38px] w-full rounded-xl border border-zinc-200 px-3 text-xs"
+                            />
+                        </div>
+                    </div>
+
+                    <div className="space-y-1">
+                        <label htmlFor="edit-co-notes" className="block text-xs font-semibold text-zinc-700">Notes</label>
+                        <textarea
+                            id="edit-co-notes"
+                            rows={2}
+                            value={editForm.data.notes}
+                            onChange={(e) => editForm.setData('notes', e.target.value)}
+                            className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+                        />
+                    </div>
+
+                    <div className="flex justify-end gap-2 border-t border-zinc-100 pt-4">
+                        <button
+                            type="button"
+                            onClick={() => setEditingCompany(null)}
+                            className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={editForm.processing}
+                            className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                        >
+                            {editForm.processing ? 'Saving…' : 'Save Changes'}
+                        </button>
+                    </div>
+                </form>
+            </ModalDialog>
+
+            {/* Suspend Company Modal */}
+            <ModalDialog
+                open={Boolean(suspendingCompany)}
+                onClose={() => setSuspendingCompany(null)}
+                title={`Suspend ${suspendingCompany?.name || 'Company'}?`}
+                description="Suspending immediately blocks login and terminates active sessions for all users assigned to this company."
+                maxWidth="max-w-md"
+            >
+                <div className="flex justify-end gap-2 pt-2">
+                    <button
+                        type="button"
+                        autoFocus
+                        onClick={() => setSuspendingCompany(null)}
+                        className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleSuspend}
+                        className="min-h-[38px] rounded-xl bg-amber-600 px-4 text-xs font-semibold text-white hover:bg-amber-700"
+                    >
+                        Suspend Company
+                    </button>
+                </div>
+            </ModalDialog>
+
+            {/* Rotate Company API Key Modal */}
+            <ModalDialog
+                open={Boolean(rotatingCompany)}
+                onClose={() => setRotatingCompany(null)}
+                title="Rotate Company WordPress API Key?"
+                description="Already-connected websites stay online. Only new auto-connections require the newly generated key."
+                maxWidth="max-w-md"
+            >
+                <div className="flex justify-end gap-2 pt-2">
+                    <button
+                        type="button"
+                        autoFocus
+                        onClick={() => setRotatingCompany(null)}
+                        className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        onClick={handleRotateKey}
+                        className="min-h-[38px] rounded-xl bg-amber-600 px-4 text-xs font-semibold text-white hover:bg-amber-700"
+                    >
+                        Rotate Key
+                    </button>
+                </div>
+            </ModalDialog>
+
+            {/* Delete Company Modal */}
+            <ModalDialog
+                open={Boolean(deletingCompany)}
+                onClose={() => setDeletingCompany(null)}
+                title={`Delete ${deletingCompany?.name || 'Company'}?`}
+                description="Companies can only be deleted once all branches, users, projects, and websites have been removed or reassigned."
+                maxWidth="max-w-md"
+            >
+                <div className="space-y-4">
+                    {(deletingCompany?.branches_count > 0 ||
+                        deletingCompany?.users_count > 0 ||
+                        deletingCompany?.projects_count > 0 ||
+                        deletingCompany?.websites_count > 0) && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                            This company still holds <strong>{deletingCompany.branches_count} branch(es)</strong>,{' '}
+                            <strong>{deletingCompany.users_count} user(s)</strong>,{' '}
+                            <strong>{deletingCompany.projects_count} project(s)</strong>, and{' '}
+                            <strong>{deletingCompany.websites_count} website(s)</strong>.
+                        </div>
+                    )}
+                    <div className="flex justify-end gap-2">
+                        <button
+                            type="button"
+                            autoFocus
+                            onClick={() => setDeletingCompany(null)}
+                            className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleDelete}
+                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
+                        >
+                            Delete Company
+                        </button>
+                    </div>
+                </div>
+            </ModalDialog>
+        </AppLayout>
+    );
+}

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\Branch;
+use App\Models\Company;
 use App\Models\LoginToken;
 use App\Models\RevocationTask;
 use App\Models\SystemSetting;
@@ -31,12 +32,21 @@ class SecurityAuditController extends Controller
         abort_unless($actor->hasPermission('security_audit.view'), 403);
 
         $search = trim((string) $request->query('search', ''));
+        $companyId = $actor->hasGlobalCompanyScope() ? (string) $request->query('company_id', '') : '';
         $branchId = $actor->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
         $severity = (string) $request->query('severity', '');
         $status = (string) $request->query('status', '');
 
         $scopedUsers = $actor->scopeBranchQuery(User::query());
         $scopedWebsites = $actor->scopeBranchQuery(Website::query());
+
+        if ($companyId === 'hq') {
+            $scopedUsers->whereNull('company_id');
+            $scopedWebsites->whereNull('company_id');
+        } elseif ($companyId !== '') {
+            $scopedUsers->where('company_id', (int) $companyId);
+            $scopedWebsites->where('company_id', (int) $companyId);
+        }
 
         if ($branchId === 'hq') {
             $scopedUsers->whereNull('branch_id');
@@ -46,8 +56,8 @@ class SecurityAuditController extends Controller
             $scopedWebsites->where('branch_id', (int) $branchId);
         }
 
-        $applyBranchFilter = $actor->isBranchScoped() || $branchId !== '';
-        $scopedSiteIds = $applyBranchFilter ? (clone $scopedWebsites)->pluck('id') : null;
+        $applyTenantFilter = ! $actor->isServerScoped() || $companyId !== '' || $branchId !== '';
+        $scopedSiteIds = $applyTenantFilter ? (clone $scopedWebsites)->pluck('id') : null;
 
         $activeUsersCount = (clone $scopedUsers)->where('is_active', true)->count();
         $server2faEnabled = SystemSetting::getBool('two_factor_server_enabled', true);
@@ -74,6 +84,8 @@ class SecurityAuditController extends Controller
         $httpsWebsites = (clone $scopedWebsites)->where('is_https', true)->count();
 
         $failedEventsQuery = $actor->scopeBranchQuery(ActivityLog::query(), 'activity_logs.branch_id')
+            ->when($companyId === 'hq', fn ($q) => $q->whereNull('activity_logs.company_id'))
+            ->when($companyId !== '' && $companyId !== 'hq', fn ($q) => $q->where('activity_logs.company_id', (int) $companyId))
             ->when($branchId === 'hq', fn ($q) => $q->whereNull('activity_logs.branch_id'))
             ->when($branchId !== '' && $branchId !== 'hq', fn ($q) => $q->where('activity_logs.branch_id', (int) $branchId));
 
@@ -91,6 +103,8 @@ class SecurityAuditController extends Controller
             ->count();
 
         $securityEventsQuery = $actor->scopeBranchQuery(ActivityLog::query(), 'activity_logs.branch_id')
+            ->when($companyId === 'hq', fn ($q) => $q->whereNull('activity_logs.company_id'))
+            ->when($companyId !== '' && $companyId !== 'hq', fn ($q) => $q->where('activity_logs.company_id', (int) $companyId))
             ->when($branchId === 'hq', fn ($q) => $q->whereNull('activity_logs.branch_id'))
             ->when($branchId !== '' && $branchId !== 'hq', fn ($q) => $q->where('activity_logs.branch_id', (int) $branchId))
             ->where(function ($q): void {
@@ -169,7 +183,7 @@ class SecurityAuditController extends Controller
 
         $activeSessions = null;
         if (config('session.driver') === 'database') {
-            $scopedUserIds = $applyBranchFilter ? (clone $scopedUsers)->pluck('id') : null;
+            $scopedUserIds = $applyTenantFilter ? (clone $scopedUsers)->pluck('id') : null;
             $matchingUserIds = $search !== ''
                 ? User::query()
                     ->where('name', 'like', "%{$search}%")
@@ -211,8 +225,16 @@ class SecurityAuditController extends Controller
             });
         }
 
+        $companies = $actor->hasGlobalCompanyScope()
+            ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
         $branches = $actor->hasGlobalBranchScope()
-            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            ? $actor->scopeCompanyQuery(Branch::query())
+                ->when($companyId === 'hq', fn ($q) => $q->whereNull('company_id'))
+                ->when($companyId !== '' && $companyId !== 'hq', fn ($q) => $q->where('company_id', (int) $companyId))
+                ->orderBy('name')
+                ->get(['id', 'company_id', 'name', 'code', 'status'])
             : collect();
 
         return Inertia::render('SecurityAudit/Index', [
@@ -232,9 +254,11 @@ class SecurityAuditController extends Controller
             'securityEvents' => $securityEvents,
             'revocationTasks' => $revocationTasks,
             'activeSessions' => $activeSessions,
+            'companies' => $companies,
             'branches' => $branches,
             'filters' => [
                 'search' => $search,
+                'company_id' => $companyId,
                 'branch_id' => $branchId,
                 'severity' => $severity,
                 'status' => $status,
@@ -249,7 +273,7 @@ class SecurityAuditController extends Controller
         abort_unless($actor->hasPermission('security_audit.view'), 403);
 
         $task->load(['user', 'website']);
-        abort_unless($task->website && $actor->canAccessBranch($task->website->branch_id), 403);
+        abort_unless($task->website && $actor->canAccessCompany($task->website->company_id) && $actor->canAccessBranch($task->website->branch_id, $task->website->company_id), 403);
         $updated = $this->connector->revokeEmployeeOnWebsite($task->user, $task->website, $task->reason, $actor, $task);
 
         return back()->with(
@@ -266,10 +290,10 @@ class SecurityAuditController extends Controller
         $actor = $request->user();
         abort_unless($actor->hasPermission('security_audit.view'), 403);
 
-        if ($actor->isBranchScoped()) {
+        if (! $actor->isServerScoped()) {
             $sessionUserId = DB::table(config('session.table', 'sessions'))->where('id', $sessionId)->value('user_id');
             $targetUser = $sessionUserId ? User::query()->find($sessionUserId) : null;
-            abort_unless($targetUser && $actor->canAccessBranch($targetUser->branch_id), 403);
+            abort_unless($targetUser && $actor->canAccessCompany($targetUser->company_id) && $actor->canAccessBranch($targetUser->branch_id, $targetUser->company_id), 403);
         }
 
         if ($sessionId === $request->session()->getId()) {

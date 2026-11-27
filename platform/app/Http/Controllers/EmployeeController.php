@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\Branch;
+use App\Models\Company;
 use App\Models\Project;
 use App\Models\Role;
 use App\Models\SystemSetting;
@@ -58,7 +59,8 @@ class EmployeeController extends Controller
     private function assertCanMutateEmployee(User $actor, User $employee): void
     {
         abort_unless($actor->hasPermission('employees.manage'), 403);
-        abort_unless($actor->canAccessBranch($employee->branch_id), 403, 'You can only manage employees inside your own branch.');
+        abort_unless($actor->canAccessCompany($employee->company_id), 403, 'You can only manage users inside your own company.');
+        abort_unless($actor->canAccessBranch($employee->branch_id, $employee->company_id), 403, 'You can only manage employees inside your own branch.');
 
         if ($employee->isSuperAdmin() && ! $actor->isSuperAdmin()) {
             abort(403, 'Only Server Super Administrators can modify a Server Super Administrator account.');
@@ -78,11 +80,18 @@ class EmployeeController extends Controller
         $search = trim((string) $request->query('search', ''));
         $role = (string) $request->query('role', '');
         $status = (string) $request->query('status', '');
+        $companyId = $actor->hasGlobalCompanyScope() ? (string) $request->query('company_id', '') : '';
         $branchId = $actor->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
         $query = $actor->scopeBranchQuery(User::query(), 'users.branch_id')
-            ->with(['branch:id,name,code'])
+            ->with(['company:id,name,code', 'branch:id,name,code'])
             ->withCount(['activeWebsitePermissions as websites_count', 'projects as projects_count']);
+
+        if ($companyId === 'hq') {
+            $query->whereNull('users.company_id');
+        } elseif ($companyId !== '') {
+            $query->where('users.company_id', (int) $companyId);
+        }
 
         if ($branchId === 'hq') {
             $query->whereNull('users.branch_id');
@@ -122,6 +131,8 @@ class EmployeeController extends Controller
                 'email' => $u->email,
                 'role' => $u->role,
                 'role_label' => $u->roleLabel(),
+                'company_id' => $u->company_id,
+                'company' => $u->company?->only(['id', 'name', 'code']),
                 'branch_id' => $u->branch_id,
                 'branch' => $u->branch?->only(['id', 'name', 'code']),
                 'job_title' => $u->job_title,
@@ -145,22 +156,36 @@ class EmployeeController extends Controller
         $assignableRoles = Role::assignableMapFor($actor);
         $roleScopesBySlug = Role::allCached()->mapWithKeys(fn (Role $r) => [$r->slug => $r->scope])->all();
 
-        $branches = $actor->hasGlobalBranchScope()
-            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+        $companies = $actor->hasGlobalCompanyScope()
+            ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
             : collect();
+
+        $allBranches = $actor->hasGlobalBranchScope()
+            ? $actor->scopeCompanyQuery(Branch::query())
+                ->orderBy('name')
+                ->get(['id', 'company_id', 'name', 'code', 'status'])
+            : collect();
+
+        $branches = $allBranches
+            ->when($companyId === 'hq', fn ($c) => $c->whereNull('company_id'))
+            ->when($companyId !== '' && $companyId !== 'hq', fn ($c) => $c->where('company_id', (int) $companyId))
+            ->values();
 
         return Inertia::render('Employees/Index', [
             'employees' => $employees,
             'roles' => $assignableRoles,
             'allRoles' => Role::allLabelsMap(),
             'roleScopesBySlug' => $roleScopesBySlug,
+            'companies' => $companies,
             'branches' => $branches,
+            'allBranches' => $allBranches,
             'canManageEmployees' => $actor->hasPermission('employees.manage'),
             'userManagementPolicy' => $this->userManagementPolicyFor($actor),
             'filters' => [
                 'search' => $search,
                 'role' => $role,
                 'status' => $status,
+                'company_id' => $companyId,
                 'branch_id' => $branchId,
             ],
         ]);
@@ -189,6 +214,7 @@ class EmployeeController extends Controller
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'string', 'email', 'max:190', 'unique:users,email'],
             'role' => ['required', Rule::in(array_unique($assignableSlugs))],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'job_title' => ['nullable', 'string', 'max:120'],
             'department' => ['nullable', 'string', 'max:120'],
@@ -199,15 +225,38 @@ class EmployeeController extends Controller
         $targetRoleModel = Role::findBySlug($validated['role']);
         $targetScope = $targetRoleModel?->scope ?? Role::SCOPE_BRANCH;
 
-        if ($actor->isBranchScoped()) {
-            $branchId = $actor->branch_id;
-        } elseif ($targetScope !== Role::SCOPE_BRANCH) {
+        if ($targetScope === Role::SCOPE_SERVER) {
+            $companyId = null;
             $branchId = null;
+        } elseif ($actor->isBranchScoped()) {
+            $companyId = $actor->company_id;
+            $branchId = $actor->branch_id;
+        } elseif ($targetScope === Role::SCOPE_ALL_BRANCHES) {
+            $branchId = null;
+            $companyId = $actor->hasGlobalCompanyScope()
+                ? (! empty($validated['company_id']) ? (int) $validated['company_id'] : null)
+                : $actor->company_id;
         } else {
-            $branchId = ! empty($validated['branch_id']) ? (int) $validated['branch_id'] : null;
+            $selectedBranch = ! empty($validated['branch_id']) ? Branch::query()->find((int) $validated['branch_id']) : null;
+            if ($selectedBranch && ! $actor->canAccessBranch($selectedBranch->id, $selectedBranch->company_id)) {
+                abort(403, 'Cannot assign user to a branch outside your company.');
+            }
+            $branchId = $selectedBranch?->id;
             if ($validated['role'] === User::ROLE_BRANCH_ADMIN && $branchId === null) {
                 return back()->withErrors([
                     'branch_id' => 'Please select a branch for a Branch Admin account.',
+                ]);
+            }
+            $companyId = $actor->hasGlobalCompanyScope()
+                ? ($selectedBranch?->company_id ?? (! empty($validated['company_id']) ? (int) $validated['company_id'] : null))
+                : $actor->company_id;
+        }
+
+        if ($companyId !== null) {
+            $company = Company::query()->findOrFail($companyId);
+            if (! $company->canAddUser()) {
+                return back()->withErrors([
+                    'email' => "Company '{$company->name}' has reached its maximum user limit ({$company->max_users}).",
                 ]);
             }
         }
@@ -216,6 +265,7 @@ class EmployeeController extends Controller
             'name' => $validated['name'],
             'email' => strtolower(trim($validated['email'])),
             'role' => $validated['role'],
+            'company_id' => $companyId,
             'branch_id' => $branchId,
             'job_title' => $validated['job_title'] ?? null,
             'department' => $validated['department'] ?? null,
@@ -227,6 +277,7 @@ class EmployeeController extends Controller
         $this->audit->log('employee', 'employee.created', "Created employee account {$employee->email} ({$employee->roleLabel()}).", [
             'actor_id' => $actor->id,
             'target_user_id' => $employee->id,
+            'company_id' => $employee->company_id,
             'branch_id' => $employee->branch_id,
         ], 'info', 'success', $request);
 
@@ -238,9 +289,14 @@ class EmployeeController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless(($actor->hasPermission('employees.view') || $actor->hasPermission('employees.manage')) && $actor->canAccessBranch($employee->branch_id), 403);
+        abort_unless(
+            ($actor->hasPermission('employees.view') || $actor->hasPermission('employees.manage'))
+            && $actor->canAccessCompany($employee->company_id)
+            && $actor->canAccessBranch($employee->branch_id, $employee->company_id),
+            403
+        );
 
-        $employee->load(['branch:id,name,code']);
+        $employee->load(['company:id,name,code', 'branch:id,name,code']);
 
         $permissions = $employee->websitePermissions()
             ->with(['website:id,name,url,platform_type,connection_status,project_id', 'website.project:id,name', 'granter:id,name'])
@@ -314,13 +370,21 @@ class EmployeeController extends Controller
 
         $availableSitesQuery = $actor->scopeBranchQuery(Website::query())->where('is_active', true);
         $availableProjectsQuery = $actor->scopeBranchQuery(Project::query())->where('status', Project::STATUS_ACTIVE);
+        if (! $employee->isServerScoped() && $employee->company_id !== null) {
+            $availableSitesQuery->where('company_id', $employee->company_id);
+            $availableProjectsQuery->where('company_id', $employee->company_id);
+        }
         if ($employee->isBranchScoped() && $employee->branch_id !== null) {
             $availableSitesQuery->where('branch_id', $employee->branch_id);
             $availableProjectsQuery->where('branch_id', $employee->branch_id);
         }
 
+        $companies = $actor->hasGlobalCompanyScope()
+            ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
         $branches = $actor->hasGlobalBranchScope()
-            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            ? $actor->scopeCompanyQuery(Branch::query())->orderBy('name')->get(['id', 'company_id', 'name', 'code', 'status'])
             : collect();
 
         $canMutate = $actor->hasPermission('employees.manage')
@@ -333,6 +397,8 @@ class EmployeeController extends Controller
                 'email' => $employee->email,
                 'role' => $employee->role,
                 'role_label' => $employee->roleLabel(),
+                'company_id' => $employee->company_id,
+                'company' => $employee->company?->only(['id', 'name', 'code']),
                 'branch_id' => $employee->branch_id,
                 'branch' => $employee->branch?->only(['id', 'name', 'code']),
                 'job_title' => $employee->job_title,
@@ -355,6 +421,7 @@ class EmployeeController extends Controller
             'availableProjects' => $availableProjectsQuery->orderBy('name')->get(['id', 'name', 'code', 'client_name']),
             'roles' => $assignableRoles,
             'roleScopesBySlug' => $roleScopesBySlug,
+            'companies' => $companies,
             'branches' => $branches,
             'wpRoles' => config('oneaccess.wp_roles'),
             'canManageEmployee' => $canMutate,
@@ -385,6 +452,7 @@ class EmployeeController extends Controller
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'string', 'email', 'max:190', Rule::unique('users', 'email')->ignore($employee->id)],
             'role' => ['required', Rule::in(array_unique($assignableSlugs))],
+            'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'job_title' => ['nullable', 'string', 'max:120'],
             'department' => ['nullable', 'string', 'max:120'],
@@ -408,26 +476,44 @@ class EmployeeController extends Controller
         $targetRoleModel = Role::findBySlug($validated['role']);
         $targetScope = $targetRoleModel?->scope ?? Role::SCOPE_BRANCH;
 
-        if ($actor->isBranchScoped()) {
-            $branchId = $employee->branch_id;
-        } elseif ($targetScope !== Role::SCOPE_BRANCH) {
+        if ($targetScope === Role::SCOPE_SERVER) {
+            $companyId = null;
             $branchId = null;
+        } elseif ($actor->isBranchScoped()) {
+            $companyId = $employee->company_id;
+            $branchId = $employee->branch_id;
+        } elseif ($targetScope === Role::SCOPE_ALL_BRANCHES) {
+            $branchId = null;
+            $companyId = $actor->hasGlobalCompanyScope()
+                ? (array_key_exists('company_id', $validated)
+                    ? (! empty($validated['company_id']) ? (int) $validated['company_id'] : null)
+                    : $employee->company_id)
+                : $employee->company_id;
         } else {
-            $branchId = array_key_exists('branch_id', $validated)
-                ? (! empty($validated['branch_id']) ? (int) $validated['branch_id'] : null)
-                : $employee->branch_id;
-
+            $selectedBranch = array_key_exists('branch_id', $validated)
+                ? (! empty($validated['branch_id']) ? Branch::query()->find((int) $validated['branch_id']) : null)
+                : $employee->branch;
+            if ($selectedBranch && ! $actor->canAccessBranch($selectedBranch->id, $selectedBranch->company_id)) {
+                abort(403, 'Cannot assign user to a branch outside your company.');
+            }
+            $branchId = $selectedBranch?->id;
             if ($validated['role'] === User::ROLE_BRANCH_ADMIN && $branchId === null) {
                 return back()->withErrors([
                     'branch_id' => 'Please select a branch for a Branch Admin account.',
                 ]);
             }
+            $companyId = $actor->hasGlobalCompanyScope()
+                ? ($selectedBranch?->company_id ?? (array_key_exists('company_id', $validated)
+                    ? (! empty($validated['company_id']) ? (int) $validated['company_id'] : null)
+                    : $employee->company_id))
+                : $employee->company_id;
         }
 
         $updateData = [
             'name' => $validated['name'],
             'email' => strtolower(trim($validated['email'])),
             'role' => $validated['role'],
+            'company_id' => $companyId,
             'branch_id' => $branchId,
             'job_title' => $validated['job_title'] ?? null,
             'department' => $validated['department'] ?? null,
@@ -443,6 +529,7 @@ class EmployeeController extends Controller
         $this->audit->log('employee', 'employee.updated', "Updated employee {$employee->email} ({$employee->roleLabel()}).", [
             'actor_id' => $actor->id,
             'target_user_id' => $employee->id,
+            'company_id' => $employee->company_id,
             'branch_id' => $employee->branch_id,
             'metadata' => ['password_changed' => ! empty($validated['password'])],
         ], 'info', 'success', $request);

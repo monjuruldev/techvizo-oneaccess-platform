@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { Eye, FolderPlus, Loader2, Search } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
+import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -12,7 +13,7 @@ import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function ProjectsIndex({ projects, branches = [], projectTiers = {}, filters = {} }) {
+export default function ProjectsIndex({ projects, companies = [], branches = [], allBranches = null, projectTiers = {}, filters = {} }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
@@ -20,6 +21,7 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
         search: filters.search || '',
         status: filters.status || '',
         tier_priority: filters.tier_priority || '',
+        company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
     });
 
@@ -30,8 +32,15 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
         description: '',
         status: 'active',
         tier_priority: 'tier_3',
+        company_id: '',
         branch_id: '',
     });
+
+    const modalBranches = useMemo(() => {
+        const list = allBranches ?? branches;
+        if (!user?.has_global_company_scope || !form.data.company_id) return list;
+        return list.filter((b) => String(b.company_id ?? '') === String(form.data.company_id));
+    }, [allBranches, branches, user?.has_global_company_scope, form.data.company_id]);
 
     const handleFilter = (e) => {
         e.preventDefault();
@@ -102,6 +111,19 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
                             searchPlaceholder="Search tier…"
                         />
                     </div>
+                    {user?.has_global_company_scope && (
+                        <div className="w-44 space-y-1">
+                            <label htmlFor="pr-company" className="block text-xs font-semibold text-slate-600">Company</label>
+                            <SearchableSelect
+                                id="pr-company"
+                                name="company_id"
+                                value={f.company_id}
+                                onChange={(val) => updateInstant({ company_id: val, branch_id: '' })}
+                                options={buildCompanyFilterOptions(companies)}
+                                searchPlaceholder="Search company…"
+                            />
+                        </div>
+                    )}
                     {user?.has_global_branch_scope && (
                         <div className="w-44 space-y-1">
                             <label htmlFor="pr-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
@@ -131,10 +153,10 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
                             searchPlaceholder="Search status…"
                         />
                     </div>
-                    {(f.search || f.status || f.tier_priority || f.branch_id) && (
+                    {(f.search || f.status || f.tier_priority || f.company_id || f.branch_id) && (
                         <button
                             type="button"
-                            onClick={() => reset({ search: '', status: '', tier_priority: '', branch_id: '' })}
+                            onClick={() => reset({ search: '', status: '', tier_priority: '', company_id: '', branch_id: '' })}
                             className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
@@ -148,6 +170,7 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
                 headers={[
                     'Project',
                     'Client',
+                    ...(user?.has_global_company_scope ? ['Company'] : []),
                     ...(user?.has_global_branch_scope ? ['Branch'] : []),
                     'Code',
                     'Tier Priority',
@@ -168,6 +191,11 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
                             </Link>
                         </th>
                         <td data-label="Client" className="px-4 py-3.5 text-slate-700">{project.client_name}</td>
+                        {user?.has_global_company_scope && (
+                            <td data-label="Company" className="px-4 py-3.5">
+                                <CompanyBadge company={project.company} />
+                            </td>
+                        )}
                         {user?.has_global_branch_scope && (
                             <td data-label="Branch" className="px-4 py-3.5">
                                 <BranchBadge branch={project.branch} />
@@ -229,6 +257,29 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
                             </select>
                         </div>
                     </div>
+                    {user?.has_global_company_scope && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="p-company" className="block text-sm font-semibold text-slate-800">Company Assignment</label>
+                            <SearchableSelect
+                                id="p-company"
+                                name="company_id"
+                                value={form.data.company_id}
+                                onChange={(val) =>
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        company_id: val,
+                                        branch_id: '',
+                                    }))
+                                }
+                                options={[
+                                    { value: '', label: 'Server / Unassigned Company' },
+                                    ...companies.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                                ]}
+                                searchPlaceholder="Search company…"
+                            />
+                            {form.errors.company_id && <p role="alert" className="text-xs text-rose-600">{form.errors.company_id}</p>}
+                        </div>
+                    )}
                     {user?.has_global_branch_scope && (
                         <div className="space-y-1.5">
                             <label htmlFor="p-branch" className="block text-sm font-semibold text-slate-800">Branch Assignment</label>
@@ -238,8 +289,8 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
                                 value={form.data.branch_id}
                                 onChange={(val) => form.setData('branch_id', val)}
                                 options={[
-                                    { value: '', label: 'HQ / Server (Unassigned Branch)' },
-                                    ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                    { value: '', label: 'HQ / Unassigned Branch' },
+                                    ...modalBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
                                 ]}
                                 searchPlaceholder="Search branch…"
                             />

@@ -191,13 +191,25 @@ class SuperAdminAuthorizer
         $candidates = User::query()
             ->where('is_active', true)
             ->where(function ($q) use ($website): void {
-                $q->whereIn('role', [User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN, User::ROLE_MASTER_ADMIN])
+                $q->whereIn('role', [User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN])
                     ->orWhereHas('activeWebsitePermissions', fn ($pq) => $pq->where('website_id', $website->id));
+
+                $q->orWhere(function ($mq) use ($website): void {
+                    $mq->where('role', User::ROLE_MASTER_ADMIN);
+                    if ($website->company_id !== null) {
+                        $mq->where('company_id', $website->company_id);
+                    } else {
+                        $mq->whereNull('company_id');
+                    }
+                });
 
                 if ($website->branch_id) {
                     $q->orWhere(function ($bq) use ($website): void {
                         $bq->where('role', User::ROLE_BRANCH_ADMIN)
                             ->where('branch_id', $website->branch_id);
+                        if ($website->company_id !== null) {
+                            $bq->where('company_id', $website->company_id);
+                        }
                     });
                 }
 

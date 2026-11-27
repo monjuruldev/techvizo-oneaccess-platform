@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Eye, KeyRound, Loader2, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
+import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
@@ -13,7 +14,17 @@ import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function WebsitesIndex({ websites, projects, branches = [], projectTiers = {}, filters = {}, platforms }) {
+export default function WebsitesIndex({
+    websites,
+    projects,
+    allProjects = null,
+    companies = [],
+    branches = [],
+    allBranches = null,
+    projectTiers = {},
+    filters = {},
+    platforms,
+}) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
@@ -24,6 +35,7 @@ export default function WebsitesIndex({ websites, projects, branches = [], proje
         platform: filters.platform || '',
         project_id: filters.project_id || '',
         tier_priority: filters.tier_priority || '',
+        company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
     });
 
@@ -31,12 +43,25 @@ export default function WebsitesIndex({ websites, projects, branches = [], proje
         name: '',
         url: 'https://',
         project_id: '',
+        company_id: '',
         branch_id: '',
         platform_type: 'wordpress',
         environment: 'production',
         admin_path: '/wp-admin/',
         notes: '',
     });
+
+    const modalBranches = useMemo(() => {
+        const list = allBranches ?? branches;
+        if (!user?.has_global_company_scope || !form.data.company_id) return list;
+        return list.filter((b) => String(b.company_id ?? '') === String(form.data.company_id));
+    }, [allBranches, branches, user?.has_global_company_scope, form.data.company_id]);
+
+    const modalProjects = useMemo(() => {
+        const list = allProjects ?? projects;
+        if (!user?.has_global_company_scope || !form.data.company_id) return list;
+        return list.filter((p) => String(p.company_id ?? '') === String(form.data.company_id));
+    }, [allProjects, projects, user?.has_global_company_scope, form.data.company_id]);
 
     const handleFilter = (e) => {
         e.preventDefault();
@@ -111,6 +136,20 @@ export default function WebsitesIndex({ websites, projects, branches = [], proje
                             />
                         </div>
                     </div>
+
+                    {user?.has_global_company_scope && (
+                        <div className="w-44 space-y-1">
+                            <label htmlFor="ws-company" className="block text-xs font-semibold text-slate-600">Company</label>
+                            <SearchableSelect
+                                id="ws-company"
+                                name="company_id"
+                                value={f.company_id}
+                                onChange={(val) => updateInstant({ company_id: val, branch_id: '', project_id: '' })}
+                                options={buildCompanyFilterOptions(companies)}
+                                searchPlaceholder="Search company…"
+                            />
+                        </div>
+                    )}
 
                     {user?.has_global_branch_scope && (
                         <div className="w-44 space-y-1">
@@ -189,10 +228,10 @@ export default function WebsitesIndex({ websites, projects, branches = [], proje
                         />
                     </div>
 
-                    {(f.search || f.project_id || f.tier_priority || f.platform || f.status || f.branch_id) && (
+                    {(f.search || f.project_id || f.tier_priority || f.platform || f.status || f.company_id || f.branch_id) && (
                         <button
                             type="button"
-                            onClick={() => reset({ search: '', project_id: '', tier_priority: '', platform: '', status: '', branch_id: '' })}
+                            onClick={() => reset({ search: '', project_id: '', tier_priority: '', platform: '', status: '', company_id: '', branch_id: '' })}
                             className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
@@ -214,6 +253,7 @@ export default function WebsitesIndex({ websites, projects, branches = [], proje
                                 <Link href={`/websites/${site.id}`} className="font-semibold text-slate-900 hover:text-sky-700">
                                     {site.name}
                                 </Link>
+                                {user?.has_global_company_scope && site.company && <CompanyBadge company={site.company} fallback={null} />}
                                 {site.branch && <BranchBadge branch={site.branch} fallback={null} />}
                             </div>
                             <div className="text-xs font-normal text-slate-500">{site.url}</div>
@@ -397,7 +437,7 @@ export default function WebsitesIndex({ websites, projects, branches = [], proje
                                 className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
                             >
                                 <option value="">No project assigned</option>
-                                {projects.map((p) => (
+                                {modalProjects.map((p) => (
                                     <option key={p.id} value={p.id}>{p.name} ({p.client_name})</option>
                                 ))}
                             </select>
@@ -421,6 +461,33 @@ export default function WebsitesIndex({ websites, projects, branches = [], proje
                         </div>
                     </div>
 
+                    {user?.has_global_company_scope && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="site-company" className="block text-sm font-semibold text-slate-800">
+                                Company Assignment
+                            </label>
+                            <SearchableSelect
+                                id="site-company"
+                                name="company_id"
+                                value={form.data.company_id}
+                                onChange={(val) =>
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        company_id: val,
+                                        branch_id: '',
+                                        project_id: '',
+                                    }))
+                                }
+                                options={[
+                                    { value: '', label: 'Server / Unassigned Company (or inherit from Project/Branch)' },
+                                    ...companies.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                                ]}
+                                searchPlaceholder="Search company…"
+                            />
+                            {form.errors.company_id && <p role="alert" className="text-xs text-rose-600">{form.errors.company_id}</p>}
+                        </div>
+                    )}
+
                     {user?.has_global_branch_scope && (
                         <div className="space-y-1.5">
                             <label htmlFor="site-branch" className="block text-sm font-semibold text-slate-800">
@@ -432,8 +499,8 @@ export default function WebsitesIndex({ websites, projects, branches = [], proje
                                 value={form.data.branch_id}
                                 onChange={(val) => form.setData('branch_id', val)}
                                 options={[
-                                    { value: '', label: 'HQ / Server (or inherit from selected Project)' },
-                                    ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                    { value: '', label: 'HQ / Unassigned Branch (or inherit from selected Project)' },
+                                    ...modalBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
                                 ]}
                                 searchPlaceholder="Search branch…"
                             />

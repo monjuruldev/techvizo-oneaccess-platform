@@ -6,6 +6,7 @@ use App\Mail\TwoFactorOtpMail;
 use App\Models\AccessRequest;
 use App\Models\ActivityLog;
 use App\Models\Branch;
+use App\Models\Company;
 use App\Models\LoginToken;
 use App\Models\PluginRelease;
 use App\Models\Project;
@@ -2057,5 +2058,487 @@ class OneAccessPlatformTest extends TestCase
             'event' => 'employee.deleted',
             'branch_id' => $branchA->id,
         ]);
+    }
+
+    public function test_companies_crud_initial_master_admin_provisioning_and_resource_quotas(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $serverAdmin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
+        $existingCompany = Company::query()->create([
+            'name' => 'Legacy Co',
+            'code' => 'LEGACY',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $existingBranch = Branch::query()->create([
+            'company_id' => $existingCompany->id,
+            'name' => 'Legacy Branch',
+            'code' => 'LEG-B1',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $legacyMaster = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $existingCompany->id]);
+        $legacyBranchAdmin = $this->createUser(User::ROLE_BRANCH_ADMIN, [
+            'company_id' => $existingCompany->id,
+            'branch_id' => $existingBranch->id,
+        ]);
+
+        // 1. Only Server Super Admin & Server Admin can access /companies
+        $this->actingAs($legacyMaster)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/companies')->assertForbidden();
+        $this->actingAs($legacyBranchAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/companies')->assertForbidden();
+
+        $this->actingAs($serverAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/companies')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Companies/Index')
+                ->where('canManageCompanies', true)
+            );
+
+        // 2. Create Company A with resource quotas AND optional initial Master Admin provisioning
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/companies', [
+                'name' => 'Acme Holdings',
+                'code' => 'ACME',
+                'status' => Company::STATUS_ACTIVE,
+                'contact_email' => 'ops@acme.test',
+                'max_branches' => 1,
+                'max_websites' => 1,
+                'max_users' => 2,
+                'create_master_admin' => true,
+                'master_admin_name' => 'Acme Master',
+                'master_admin_email' => 'master@acme.test',
+                'master_admin_password' => 'StrongPass123!',
+                'master_admin_password_confirmation' => 'StrongPass123!',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success');
+
+        $acme = Company::query()->where('code', 'ACME')->firstOrFail();
+        $acmeMaster = User::query()->where('email', 'master@acme.test')->firstOrFail();
+        $this->assertSame(User::ROLE_MASTER_ADMIN, $acmeMaster->role);
+        $this->assertSame($acme->id, $acmeMaster->company_id);
+        $this->assertNull($acmeMaster->branch_id);
+
+        // 3. Company A Master Admin creates 1 branch, 1 website, 1 employee (hitting all 3 quotas)
+        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/branches', [
+                'name' => 'Acme London',
+                'code' => 'ACME-LON',
+                'status' => Branch::STATUS_ACTIVE,
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $acmeBranch = Branch::query()->where('code', 'ACME-LON')->firstOrFail();
+        $this->assertSame($acme->id, $acmeBranch->company_id);
+
+        // 2nd branch exceeds max_branches = 1
+        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/branches', [
+                'name' => 'Acme Paris',
+                'code' => 'ACME-PAR',
+                'status' => Branch::STATUS_ACTIVE,
+            ])->assertSessionHasErrors('name');
+        $this->assertSame(1, $acme->branches()->count());
+
+        // 1st website succeeds; 2nd website exceeds max_websites = 1
+        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/websites', [
+                'name' => 'Acme Store 1',
+                'url' => 'https://store1.acme.test',
+                'branch_id' => $acmeBranch->id,
+                'platform_type' => 'wordpress',
+                'environment' => 'production',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(1, $acme->websites()->count());
+
+        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/websites', [
+                'name' => 'Acme Store 2',
+                'url' => 'https://store2.acme.test',
+                'branch_id' => $acmeBranch->id,
+                'platform_type' => 'wordpress',
+                'environment' => 'production',
+            ])->assertSessionHasErrors('name');
+        $this->assertSame(1, $acme->websites()->count());
+
+        // 2nd user (Master Admin + 1 Employee = 2) succeeds; 3rd user exceeds max_users = 2
+        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/employees', [
+                'name' => 'Acme Dev 1',
+                'email' => 'dev1@acme.test',
+                'role' => User::ROLE_EMPLOYEE,
+                'branch_id' => $acmeBranch->id,
+                'password' => 'StrongPass123!',
+                'password_confirmation' => 'StrongPass123!',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(2, $acme->users()->count());
+
+        $this->actingAs($acmeMaster)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/employees', [
+                'name' => 'Acme Dev 2',
+                'email' => 'dev2@acme.test',
+                'role' => User::ROLE_EMPLOYEE,
+                'branch_id' => $acmeBranch->id,
+                'password' => 'StrongPass123!',
+                'password_confirmation' => 'StrongPass123!',
+            ])->assertSessionHasErrors('email');
+        $this->assertSame(2, $acme->users()->count());
+
+        // 4. Safe delete blocks deleting non-empty Company A, succeeds on empty Company B
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/companies/{$acme->id}")
+            ->assertRedirect()
+            ->assertSessionHas('error');
+        $this->assertNotNull(Company::query()->find($acme->id));
+
+        $emptyCo = Company::query()->create([
+            'name' => 'Empty Venture',
+            'code' => 'EMPTY-CO',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/companies/{$emptyCo->id}")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $this->assertNull(Company::query()->find($emptyCo->id));
+    }
+
+    public function test_strict_cross_company_data_isolation_between_companies_and_server_filtering(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+
+        // Company Alpha with 2 branches
+        $companyA = Company::query()->create([
+            'name' => 'Alpha Digital',
+            'code' => 'ALPHA',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $branchA1 = Branch::query()->create([
+            'company_id' => $companyA->id,
+            'name' => 'Alpha North',
+            'code' => 'ALP-N',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $branchA2 = Branch::query()->create([
+            'company_id' => $companyA->id,
+            'name' => 'Alpha South',
+            'code' => 'ALP-S',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $masterA = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $companyA->id]);
+        $empA1 = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $companyA->id, 'branch_id' => $branchA1->id]);
+        $projectA = Project::query()->create([
+            'company_id' => $companyA->id,
+            'branch_id' => $branchA1->id,
+            'name' => 'Alpha Portal',
+            'code' => 'ALP-P1',
+            'client_name' => 'Alpha Client',
+            'status' => Project::STATUS_ACTIVE,
+        ]);
+        $siteA1 = $this->createWebsite(['name' => 'Alpha North Site', 'company_id' => $companyA->id, 'branch_id' => $branchA1->id, 'project_id' => $projectA->id]);
+        $siteA2 = $this->createWebsite(['name' => 'Alpha South Site', 'company_id' => $companyA->id, 'branch_id' => $branchA2->id]);
+        $reqA = AccessRequest::query()->create([
+            'user_id' => $empA1->id,
+            'website_id' => $siteA1->id,
+            'requested_wp_role' => 'editor',
+            'reason' => 'Alpha content updates',
+            'status' => AccessRequest::STATUS_PENDING,
+        ]);
+        ActivityLog::query()->create([
+            'actor_id' => $empA1->id,
+            'company_id' => $companyA->id,
+            'branch_id' => $branchA1->id,
+            'website_id' => $siteA1->id,
+            'source' => 'platform',
+            'category' => 'security',
+            'event' => 'alpha.security.event',
+            'severity' => 'warning',
+            'status' => 'failure',
+            'message' => 'Alpha only audit alert',
+        ]);
+
+        // Company Beta with 1 branch
+        $companyB = Company::query()->create([
+            'name' => 'Beta Commerce',
+            'code' => 'BETA',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $branchB1 = Branch::query()->create([
+            'company_id' => $companyB->id,
+            'name' => 'Beta East',
+            'code' => 'BET-E',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $empB1 = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $companyB->id, 'branch_id' => $branchB1->id]);
+        $projectB = Project::query()->create([
+            'company_id' => $companyB->id,
+            'branch_id' => $branchB1->id,
+            'name' => 'Beta Portal',
+            'code' => 'BET-P1',
+            'client_name' => 'Beta Client',
+            'status' => Project::STATUS_ACTIVE,
+        ]);
+        $siteB1 = $this->createWebsite(['name' => 'Beta East Site', 'company_id' => $companyB->id, 'branch_id' => $branchB1->id, 'project_id' => $projectB->id]);
+        $reqB = AccessRequest::query()->create([
+            'user_id' => $empB1->id,
+            'website_id' => $siteB1->id,
+            'requested_wp_role' => 'editor',
+            'reason' => 'Beta content updates',
+            'status' => AccessRequest::STATUS_PENDING,
+        ]);
+        ActivityLog::query()->create([
+            'actor_id' => $empB1->id,
+            'company_id' => $companyB->id,
+            'branch_id' => $branchB1->id,
+            'website_id' => $siteB1->id,
+            'source' => 'platform',
+            'category' => 'security',
+            'event' => 'beta.security.event',
+            'severity' => 'warning',
+            'status' => 'failure',
+            'message' => 'Beta only audit alert',
+        ]);
+
+        // 1. Master Admin A sees ALL branches/data in Company A and ZERO data from Company B
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/branches')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('branches.data', 2)
+                ->where('branches.data', fn ($rows) => collect($rows)->pluck('company_id')->every(fn ($id) => $id === $companyA->id))
+            );
+
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/websites')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('websites.data', 2)
+                ->where('websites.data', fn ($rows) => collect($rows)->pluck('id')->sort()->values()->all() === collect([$siteA1->id, $siteA2->id])->sort()->values()->all())
+            );
+
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/projects')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('projects.data', 1)
+                ->where('projects.data.0.id', $projectA->id)
+            );
+
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/employees')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->where('employees.data', fn ($rows) => collect($rows)->every(fn ($r) => ($r['company_id'] ?? null) === $companyA->id))
+            );
+
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/access-requests')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('incomingRequests.data', 1)
+                ->where('incomingRequests.data.0.id', $reqA->id)
+            );
+
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/activity-logs?category=security')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('logs.data', 1)
+                ->where('logs.data.0.event', 'alpha.security.event')
+            );
+
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/security-audit')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->where('securityEvents.data', fn ($rows) => collect($rows)->pluck('event')->doesntContain('beta.security.event'))
+            );
+
+        // 2. Master Admin A gets 403 trying to view or mutate ANY Company B resource
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/branches/{$branchB1->id}", ['name' => 'Hijack', 'code' => 'BET-E', 'status' => Branch::STATUS_ACTIVE])->assertForbidden();
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/branches/{$branchB1->id}/rotate-key")->assertForbidden();
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/branches/{$branchB1->id}")->assertForbidden();
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/websites/{$siteB1->id}")->assertForbidden();
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/projects/{$projectB->id}")->assertForbidden();
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/employees/{$empB1->id}")->assertForbidden();
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/employees/{$empB1->id}/suspend")->assertForbidden();
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/access-requests/{$reqB->id}/approve", ['approved_wp_role' => 'editor'])->assertForbidden();
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/permissions', [
+                'user_id' => $empA1->id,
+                'website_ids' => [$siteB1->id],
+                'wp_role' => 'editor',
+            ])->assertForbidden();
+
+        // 3. Server Super Admin sees ALL companies and filters cleanly by ?company_id= with cascading branches
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/websites')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('companies', 2)
+                ->has('branches', 3)
+                ->has('websites.data', 3)
+            );
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/websites?company_id='.$companyA->id)
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->where('filters.company_id', (string) $companyA->id)
+                ->has('branches', 2)
+                ->has('allBranches', 3)
+                ->has('websites.data', 2)
+            );
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/websites?company_id='.$companyB->id)
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->where('filters.company_id', (string) $companyB->id)
+                ->has('branches', 1)
+                ->has('websites.data', 1)
+                ->where('websites.data.0.id', $siteB1->id)
+            );
+    }
+
+    public function test_company_suspension_blocks_logins_and_three_tier_wp_auto_connect_scoping(): void
+    {
+        $serverAdmin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
+
+        $company = Company::query()->create([
+            'name' => 'Nova Agency',
+            'code' => 'NOVA',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(24)),
+            'max_websites' => 2,
+        ]);
+        $branch = Branch::query()->create([
+            'company_id' => $company->id,
+            'name' => 'Nova West',
+            'code' => 'NOVA-W',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+        ]);
+        $masterAdmin = $this->createUser(User::ROLE_MASTER_ADMIN, [
+            'company_id' => $company->id,
+            'email' => 'master@nova.test',
+            'password' => 'StrongPass123!',
+        ]);
+        $employee = $this->createUser(User::ROLE_EMPLOYEE, [
+            'company_id' => $company->id,
+            'branch_id' => $branch->id,
+            'email' => 'emp@nova.test',
+            'password' => 'StrongPass123!',
+        ]);
+
+        // 1. Company API Key auto-connects site to Company (branch_id = null)
+        $companyApiKey = $company->encodedApiKey();
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => $companyApiKey,
+            'site_name' => 'Nova HQ Site',
+            'site_url' => 'https://hq.nova.test',
+        ])->assertOk()->assertJson([
+            'status' => 'connected',
+            'company_name' => 'Nova Agency',
+            'branch_name' => null,
+        ]);
+        $hqSite = Website::query()->where('url', 'https://hq.nova.test')->firstOrFail();
+        $this->assertSame($company->id, $hqSite->company_id);
+        $this->assertNull($hqSite->branch_id);
+
+        // 2. Branch API Key auto-connects site to Company AND Branch
+        $branchApiKey = $branch->encodedApiKey();
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => $branchApiKey,
+            'site_name' => 'Nova West Site',
+            'site_url' => 'https://west.nova.test',
+        ])->assertOk()->assertJson([
+            'status' => 'connected',
+            'company_name' => 'Nova Agency',
+            'branch_name' => 'Nova West',
+        ]);
+        $westSite = Website::query()->where('url', 'https://west.nova.test')->firstOrFail();
+        $this->assertSame($company->id, $westSite->company_id);
+        $this->assertSame($branch->id, $westSite->branch_id);
+
+        // 3. 3rd site exceeds company max_websites = 2 and is rejected with 403
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => $companyApiKey,
+            'site_name' => 'Nova Overflow Site',
+            'site_url' => 'https://overflow.nova.test',
+        ])->assertForbidden();
+
+        // 4. Rotate Company API key invalidates old key
+        $company->update(['max_websites' => null]);
+        $this->actingAs($serverAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/companies/{$company->id}/rotate-key")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => $companyApiKey,
+            'site_name' => 'Old Key Site',
+            'site_url' => 'https://oldkey.nova.test',
+        ])->assertForbidden();
+
+        $rotatedKey = $company->fresh()->encodedApiKey();
+        $this->assertNotSame($companyApiKey, $rotatedKey);
+
+        // 5. Suspending Company blocks logins, kicks active sessions, and blocks auto-connect
+        $this->actingAs($serverAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/companies/{$company->id}/suspend")
+            ->assertRedirect()
+            ->assertSessionHas('warning');
+        $this->assertSame(Company::STATUS_SUSPENDED, $company->fresh()->status);
+
+        // Active session middleware immediately logs out company user and redirects to /login
+        $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/dashboard')
+            ->assertRedirect('/login');
+
+        // Fresh login attempts by Master Admin & Branch Employee fail while company is suspended
+        $this->post('/login', ['email' => 'master@nova.test', 'password' => 'StrongPass123!'])
+            ->assertSessionHasErrors('email');
+        $this->post('/login', ['email' => 'emp@nova.test', 'password' => 'StrongPass123!'])
+            ->assertSessionHasErrors('email');
+
+        // Both Company key and Branch key are rejected while parent Company is suspended
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => $rotatedKey,
+            'site_name' => 'Blocked Co Site',
+            'site_url' => 'https://blocked-co.nova.test',
+        ])->assertForbidden();
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => $branchApiKey,
+            'site_name' => 'Blocked Br Site',
+            'site_url' => 'https://blocked-br.nova.test',
+        ])->assertForbidden();
+
+        // 6. Reactivating Company restores logins & auto-connect cleanly
+        $this->actingAs($serverAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/companies/{$company->id}/activate")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->post('/logout');
+        $this->post('/login', ['email' => 'master@nova.test', 'password' => 'StrongPass123!'])
+            ->assertRedirect(route('dashboard'));
     }
 }

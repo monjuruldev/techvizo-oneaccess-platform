@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AccessRequest;
 use App\Models\ActivityLog;
 use App\Models\Branch;
+use App\Models\Company;
 use App\Models\LoginToken;
 use App\Models\Project;
 use App\Models\RevocationTask;
@@ -23,9 +24,15 @@ class DashboardController extends Controller
         $search = trim((string) $request->query('search', ''));
         $platform = (string) $request->query('platform', '');
         $status = (string) $request->query('status', '');
+        $companyId = $user->hasGlobalCompanyScope() ? (string) $request->query('company_id', '') : '';
         $branchId = $user->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
         $baseSitesQuery = $user->viewableWebsitesQuery();
+        if ($companyId === 'hq') {
+            $baseSitesQuery->whereNull('websites.company_id');
+        } elseif ($companyId !== '') {
+            $baseSitesQuery->where('websites.company_id', (int) $companyId);
+        }
         if ($branchId === 'hq') {
             $baseSitesQuery->whereNull('websites.branch_id');
         } elseif ($branchId !== '') {
@@ -37,7 +44,7 @@ class DashboardController extends Controller
         $inactiveWebsites = $totalWebsites - $connectedWebsites;
 
         $websitesQuery = (clone $baseSitesQuery)
-            ->with(['project:id,name,code,client_name,tier_priority', 'branch:id,name,code'])
+            ->with(['project:id,name,code,client_name,tier_priority', 'company:id,name,code', 'branch:id,name,code'])
             ->withCount(['activePermissions as assigned_employees_count']);
 
         if ($search !== '') {
@@ -83,6 +90,7 @@ class DashboardController extends Controller
                     'total_updates_count' => $site->totalUpdatesCount(),
                     'last_connected_at' => $site->last_connected_at?->toIso8601String(),
                     'last_health_latency_ms' => $site->last_health_latency_ms,
+                    'company' => $site->company?->only(['id', 'name', 'code']),
                     'branch' => $site->branch?->only(['id', 'name', 'code']),
                     'project' => $site->project ? [
                         'id' => $site->project->id,
@@ -96,13 +104,18 @@ class DashboardController extends Controller
                 ];
             });
 
-        // Recent login & platform activities scoped by branch & role
+        // Recent login & platform activities scoped by company, branch & role
         $activityQuery = ActivityLog::query()
-            ->with(['actor:id,name,email', 'website:id,name,url', 'branch:id,name,code'])
+            ->with(['actor:id,name,email', 'website:id,name,url', 'company:id,name,code', 'branch:id,name,code'])
             ->latest('created_at');
 
         if ($user->hasPermission('activity_logs.view_all')) {
             $user->scopeBranchQuery($activityQuery, 'activity_logs.branch_id');
+            if ($companyId === 'hq') {
+                $activityQuery->whereNull('activity_logs.company_id');
+            } elseif ($companyId !== '') {
+                $activityQuery->where('activity_logs.company_id', (int) $companyId);
+            }
             if ($branchId === 'hq') {
                 $activityQuery->whereNull('activity_logs.branch_id');
             } elseif ($branchId !== '') {
@@ -143,7 +156,7 @@ class DashboardController extends Controller
             $reqQuery = AccessRequest::query()->where('status', AccessRequest::STATUS_PENDING);
             if ($user->hasPermission('websites.manage')) {
                 $scopedSiteIds = (clone $baseSitesQuery)->pluck('id');
-                if ($user->isBranchScoped() || $branchId !== '') {
+                if (! $user->isServerScoped() || $companyId !== '' || $branchId !== '') {
                     $reqQuery->whereIn('website_id', $scopedSiteIds);
                 }
             } else {
@@ -157,6 +170,11 @@ class DashboardController extends Controller
 
         $canViewEmployees = $user->hasPermission('employees.view') || $user->hasPermission('employees.manage');
         $empQuery = $user->scopeBranchQuery(User::query());
+        if ($companyId === 'hq') {
+            $empQuery->whereNull('company_id');
+        } elseif ($companyId !== '') {
+            $empQuery->where('company_id', (int) $companyId);
+        }
         if ($branchId === 'hq') {
             $empQuery->whereNull('branch_id');
         } elseif ($branchId !== '') {
@@ -167,6 +185,11 @@ class DashboardController extends Controller
             ? $user->scopeBranchQuery(Project::query())->where('status', Project::STATUS_ACTIVE)
             : $user->projects()->where('status', Project::STATUS_ACTIVE);
         if ($user->hasPermission('projects.manage')) {
+            if ($companyId === 'hq') {
+                $projQuery->whereNull('company_id');
+            } elseif ($companyId !== '') {
+                $projQuery->where('company_id', (int) $companyId);
+            }
             if ($branchId === 'hq') {
                 $projQuery->whereNull('branch_id');
             } elseif ($branchId !== '') {
@@ -174,7 +197,7 @@ class DashboardController extends Controller
             }
         }
 
-        $scopedSiteIdsForStats = ($user->isBranchScoped() || $branchId !== '') ? (clone $baseSitesQuery)->pluck('id') : null;
+        $scopedSiteIdsForStats = (! $user->isServerScoped() || $companyId !== '' || $branchId !== '') ? (clone $baseSitesQuery)->pluck('id') : null;
 
         $securityEventsQuery = ActivityLog::query()
             ->where('created_at', '>=', now()->subDay())
@@ -182,6 +205,11 @@ class DashboardController extends Controller
                 $q->where('status', 'failure')->orWhereIn('severity', ['warning', 'critical']);
             });
         $user->scopeBranchQuery($securityEventsQuery, 'activity_logs.branch_id');
+        if ($companyId === 'hq') {
+            $securityEventsQuery->whereNull('activity_logs.company_id');
+        } elseif ($companyId !== '') {
+            $securityEventsQuery->where('activity_logs.company_id', (int) $companyId);
+        }
         if ($branchId === 'hq') {
             $securityEventsQuery->whereNull('activity_logs.branch_id');
         } elseif ($branchId !== '') {
@@ -210,19 +238,29 @@ class DashboardController extends Controller
             'pending_access_requests' => $pendingAccessRequests,
         ];
 
+        $companies = $user->hasGlobalCompanyScope()
+            ? Company::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
         $branches = $user->hasGlobalBranchScope()
-            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            ? $user->scopeCompanyQuery(Branch::query())
+                ->when($companyId === 'hq', fn ($q) => $q->whereNull('company_id'))
+                ->when($companyId !== '' && $companyId !== 'hq', fn ($q) => $q->where('company_id', (int) $companyId))
+                ->orderBy('name')
+                ->get(['id', 'company_id', 'name', 'code', 'status'])
             : collect();
 
         return Inertia::render('Dashboard/Index', [
             'stats' => $stats,
             'websites' => $websites,
             'recentActivities' => $recentActivities,
+            'companies' => $companies,
             'branches' => $branches,
             'filters' => [
                 'search' => $search,
                 'platform' => $platform,
                 'status' => $status,
+                'company_id' => $companyId,
                 'branch_id' => $branchId,
             ],
             'platforms' => config('oneaccess.platforms'),

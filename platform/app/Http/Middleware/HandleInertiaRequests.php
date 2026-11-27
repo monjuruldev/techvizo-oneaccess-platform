@@ -37,9 +37,9 @@ class HandleInertiaRequests extends Middleware
                     $revQuery = RevocationTask::query()
                         ->whereIn('status', [RevocationTask::STATUS_PENDING, RevocationTask::STATUS_FAILED]);
 
-                    if ($user->isBranchScoped()) {
-                        $branchSiteIds = $user->scopeBranchQuery(Website::query())->pluck('id');
-                        $revQuery->whereIn('website_id', $branchSiteIds);
+                    if (! $user->isServerScoped()) {
+                        $scopedSiteIds = $user->scopeBranchQuery(Website::query())->pluck('id');
+                        $revQuery->whereIn('website_id', $scopedSiteIds);
                     }
 
                     $pendingRevocations = $revQuery->count();
@@ -55,9 +55,9 @@ class HandleInertiaRequests extends Middleware
                     $reqQuery = AccessRequest::query()->where('status', AccessRequest::STATUS_PENDING);
 
                     if ($user->hasPermission('websites.manage')) {
-                        if ($user->isBranchScoped()) {
-                            $branchSiteIds = $user->scopeBranchQuery(Website::query())->pluck('id');
-                            $reqQuery->whereIn('website_id', $branchSiteIds);
+                        if (! $user->isServerScoped()) {
+                            $scopedSiteIds = $user->scopeBranchQuery(Website::query())->pluck('id');
+                            $reqQuery->whereIn('website_id', $scopedSiteIds);
                         }
                     } else {
                         $managedSiteIds = $user->scopeBranchQuery(Website::query())
@@ -70,6 +70,26 @@ class HandleInertiaRequests extends Middleware
                 }
             } catch (\Throwable) {
                 $pendingAccessRequests = 0;
+            }
+        }
+
+        $companySummary = null;
+        if ($user && $user->company_id) {
+            try {
+                $company = $user->company;
+                if ($company) {
+                    $companySummary = [
+                        'id' => $company->id,
+                        'name' => $company->name,
+                        'code' => $company->code,
+                        'status' => $company->status,
+                        'api_key' => ($user->isCompanyScoped() && $user->hasPermission('websites.manage'))
+                            ? $company->encodedApiKey()
+                            : null,
+                    ];
+                }
+            } catch (\Throwable) {
+                $companySummary = null;
             }
         }
 
@@ -102,7 +122,10 @@ class HandleInertiaRequests extends Middleware
                     'role' => $user->role,
                     'role_label' => $user->roleLabel(),
                     'role_scope' => $user->roleScope(),
+                    'has_global_company_scope' => $user->hasGlobalCompanyScope(),
                     'has_global_branch_scope' => $user->hasGlobalBranchScope(),
+                    'company_id' => $user->company_id,
+                    'company' => $companySummary,
                     'branch_id' => $user->branch_id,
                     'branch' => $branchSummary,
                     'job_title' => $user->job_title,
@@ -110,6 +133,8 @@ class HandleInertiaRequests extends Middleware
                     'is_active' => $user->is_active,
                     'two_factor_enabled' => $user->hasTwoFactorEnabled(),
                     'permissions' => $user->resolvedPermissions(),
+                    'can_view_companies' => $user->hasPermission('companies.view') && $user->hasGlobalCompanyScope(),
+                    'can_manage_companies' => $user->hasPermission('companies.manage') && $user->hasGlobalCompanyScope(),
                     'can_view_branches' => $user->hasPermission('branches.view') && $user->hasGlobalBranchScope(),
                     'can_manage_branches' => $user->hasPermission('branches.manage') && $user->hasGlobalBranchScope(),
                     'can_manage_employees' => $user->hasPermission('employees.view') || $user->hasPermission('employees.manage'),

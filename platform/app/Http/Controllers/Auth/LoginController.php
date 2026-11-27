@@ -62,6 +62,18 @@ class LoginController extends Controller
             ]);
         }
 
+        if ($user && $user->company_id && $user->company && ! $user->company->isActive()) {
+            RateLimiter::hit($throttleKey, 60);
+            $this->audit->log('security', 'central.login.blocked_company_suspended', "Blocked login attempt for {$email}: company {$user->company->name} is {$user->company->status}.", [
+                'target_user_id' => $user->id,
+                'company_id' => $user->company_id,
+            ], 'warning', 'failure', $request);
+
+            throw ValidationException::withMessages([
+                'email' => 'Your company workspace is currently suspended or inactive. Contact your platform administrator.',
+            ]);
+        }
+
         if (! Auth::attempt(['email' => $email, 'password' => $credentials['password'], 'is_active' => true], (bool) ($credentials['remember'] ?? false))) {
             RateLimiter::hit($throttleKey, 60);
             $this->audit->log('auth', 'central.login.failed', "Failed central login attempt for {$email}.", [

@@ -21,6 +21,7 @@ import {
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge from '@/Components/BranchBadge';
+import CompanyBadge from '@/Components/CompanyBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
@@ -31,7 +32,7 @@ import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 
-export default function WebsitesShow({ website, permissions, employees, projects, branches = [], wpRoles, platforms }) {
+export default function WebsitesShow({ website, permissions, employees, projects, companies = [], branches = [], wpRoles, platforms }) {
     const { auth } = usePage().props;
     const user = auth?.user;
 
@@ -57,6 +58,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
         name: website.name,
         url: website.url,
         project_id: website.project_id || '',
+        company_id: website.company_id ? String(website.company_id) : '',
         branch_id: website.branch_id ? String(website.branch_id) : '',
         platform_type: website.platform_type,
         environment: website.environment,
@@ -64,6 +66,16 @@ export default function WebsitesShow({ website, permissions, employees, projects
         is_active: website.is_active,
         notes: website.notes || '',
     });
+
+    const editBranches = useMemo(() => {
+        if (!user?.has_global_company_scope || !editForm.data.company_id) return branches;
+        return branches.filter((b) => String(b.company_id ?? '') === String(editForm.data.company_id));
+    }, [branches, user?.has_global_company_scope, editForm.data.company_id]);
+
+    const editProjects = useMemo(() => {
+        if (!user?.has_global_company_scope || !editForm.data.company_id) return projects;
+        return projects.filter((p) => String(p.company_id ?? '') === String(editForm.data.company_id));
+    }, [projects, user?.has_global_company_scope, editForm.data.company_id]);
 
     const grantForm = useForm({
         user_id: '',
@@ -308,6 +320,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3.5">
                         <h2 className="text-base font-semibold text-zinc-950">Connection &amp; Telemetry Overview</h2>
                         <div className="flex flex-wrap items-center gap-2">
+                            {(website.company || user?.has_global_company_scope) && <CompanyBadge company={website.company} />}
                             {(website.branch || user?.has_global_branch_scope) && <BranchBadge branch={website.branch} />}
                             <StatusBadge status={website.connection_status} />
                         </div>
@@ -852,7 +865,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
                             <label htmlFor="edit-project" className="block text-sm font-semibold text-zinc-800">Project</label>
                             <select id="edit-project" value={editForm.data.project_id} onChange={(e) => editForm.setData('project_id', e.target.value)} className="min-h-[44px] w-full border px-3">
                                 <option value="">None</option>
-                                {projects.map((p) => (
+                                {editProjects.map((p) => (
                                     <option key={p.id} value={p.id}>{p.name}</option>
                                 ))}
                             </select>
@@ -872,6 +885,30 @@ export default function WebsitesShow({ website, permissions, employees, projects
                             <input id="edit-admin" type="text" value={editForm.data.admin_path} onChange={(e) => editForm.setData('admin_path', e.target.value)} className="min-h-[44px] w-full border px-3.5" />
                         </div>
                     </div>
+                    {user?.has_global_company_scope && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="edit-company" className="block text-sm font-semibold text-zinc-800">Company</label>
+                            <SearchableSelect
+                                id="edit-company"
+                                name="company_id"
+                                value={editForm.data.company_id}
+                                onChange={(val) =>
+                                    editForm.setData((prev) => ({
+                                        ...prev,
+                                        company_id: val,
+                                        branch_id: '',
+                                        project_id: '',
+                                    }))
+                                }
+                                options={[
+                                    { value: '', label: 'Server / Unassigned Company' },
+                                    ...companies.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                                ]}
+                                searchPlaceholder="Search company…"
+                            />
+                            {editForm.errors.company_id && <p role="alert" className="text-xs text-rose-600">{editForm.errors.company_id}</p>}
+                        </div>
+                    )}
                     {user?.has_global_branch_scope && (
                         <div className="space-y-1.5">
                             <label htmlFor="edit-branch" className="block text-sm font-semibold text-zinc-800">Branch</label>
@@ -881,8 +918,8 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                 value={editForm.data.branch_id}
                                 onChange={(val) => editForm.setData('branch_id', val)}
                                 options={[
-                                    { value: '', label: 'HQ / Server (or inherit from Project)' },
-                                    ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                    { value: '', label: 'HQ / Unassigned Branch (or inherit from Project)' },
+                                    ...editBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
                                 ]}
                                 searchPlaceholder="Search branch…"
                             />

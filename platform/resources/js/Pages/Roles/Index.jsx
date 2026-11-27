@@ -23,7 +23,7 @@ const SCOPE_META = {
         icon: Server,
     },
     all_branches: {
-        label: 'All Branches',
+        label: 'Company (All Branches)',
         badge: 'border-sky-200 bg-sky-50 text-sky-800',
         icon: Globe,
     },
