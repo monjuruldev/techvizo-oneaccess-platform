@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     Activity,
@@ -8,6 +8,8 @@ import {
     Building2,
     Check,
     CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
     Copy,
     Download,
     FolderKanban,
@@ -31,6 +33,17 @@ import {
 } from 'lucide-react';
 import UserAvatar from '@/Components/UserAvatar';
 
+const SIDEBAR_STORAGE_KEY = 'oneaccess_sidebar_collapsed';
+
+function readInitialSidebarCollapsed() {
+    if (typeof window === 'undefined') return false;
+    try {
+        return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
 export function formatDateTime(iso) {
     if (!iso) return '—';
     try {
@@ -47,11 +60,48 @@ export function formatDateTime(iso) {
 }
 
 export default function AppLayout({ title, subtitle, actions, children }) {
-    const { appName, auth, flash, alerts } = usePage().props;
+    const { appName, auth, flash, alerts, csrf_token: csrfToken } = usePage().props;
     const user = auth?.user;
     const currentUrl = usePage().url;
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [copiedField, setCopiedField] = useState(null);
+    const [sidebarCollapsed, setSidebarCollapsed] = useState(readInitialSidebarCollapsed);
+    const [tooltip, setTooltip] = useState(null);
+
+    // Keep <meta name="csrf-token"> synchronized across Inertia SPA navigations & session regenerations
+    useEffect(() => {
+        if (!csrfToken || typeof document === 'undefined') return;
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta && meta.getAttribute('content') !== csrfToken) {
+            meta.setAttribute('content', csrfToken);
+        }
+    }, [csrfToken]);
+
+    const toggleSidebar = () => {
+        setTooltip(null);
+        setSidebarCollapsed((prev) => {
+            const next = !prev;
+            try {
+                window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0');
+            } catch {
+                // Storage unavailable
+            }
+            return next;
+        });
+    };
+
+    const showTooltip = (e, label, sublabel = null, badge = null) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        setTooltip({
+            label,
+            sublabel,
+            badge,
+            top: rect.top + rect.height / 2,
+            left: rect.right + 12,
+        });
+    };
+
+    const hideTooltip = () => setTooltip(null);
 
     const navGroups = [
         {
@@ -142,8 +192,39 @@ export default function AppLayout({ title, subtitle, actions, children }) {
         router.post('/workspace/switch', { workspace_id: nextId }, { preserveScroll: true });
     };
 
-    const renderWorkspaceSwitcher = (idPrefix = 'desktop') => {
+    const renderWorkspaceSwitcher = (idPrefix = 'desktop', collapsed = false) => {
         if (userWorkspaces.length <= 1) return null;
+
+        if (collapsed) {
+            return (
+                <div className="flex justify-center border-b border-zinc-100 bg-zinc-50/70 py-2.5">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            hideTooltip();
+                            setSidebarCollapsed(false);
+                            try {
+                                window.localStorage.setItem(SIDEBAR_STORAGE_KEY, '0');
+                            } catch {
+                                // ignore
+                            }
+                        }}
+                        onMouseEnter={(e) => showTooltip(e, `Switch Workspace (${userWorkspaces.length})`, 'Click to expand sidebar')}
+                        onMouseLeave={hideTooltip}
+                        onFocus={(e) => showTooltip(e, `Switch Workspace (${userWorkspaces.length})`, 'Click to expand sidebar')}
+                        onBlur={hideTooltip}
+                        aria-label={`Switch Workspace (${userWorkspaces.length})`}
+                        className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-sky-700 transition hover:border-zinc-300 hover:bg-zinc-50"
+                    >
+                        <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+                        <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-sky-600 px-1 text-[9px] font-bold text-white">
+                            {userWorkspaces.length}
+                        </span>
+                    </button>
+                </div>
+            );
+        }
+
         return (
             <div className="border-b border-zinc-100 bg-zinc-50/70 px-3.5 py-2.5">
                 <label
@@ -171,14 +252,22 @@ export default function AppLayout({ title, subtitle, actions, children }) {
         );
     };
 
-    const renderNavLinks = (onNavigate) => (
-        <nav aria-label="Main navigation" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-            {navGroups.map((group) => (
+    const renderNavLinks = (onNavigate, collapsed = false) => (
+        <nav
+            aria-label="Main navigation"
+            onScroll={hideTooltip}
+            className={`flex-1 overflow-y-auto py-4 ${collapsed ? 'space-y-2.5 px-2' : 'space-y-5 px-3'}`}
+        >
+            {navGroups.map((group, groupIdx) => (
                 <div key={group.heading}>
-                    <p className="mb-1.5 px-3 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
-                        {group.heading}
-                    </p>
-                    <ul className="space-y-0.5">
+                    {collapsed ? (
+                        groupIdx > 0 && <div className="mx-2 mb-2.5 border-t border-zinc-100" aria-hidden="true" />
+                    ) : (
+                        <p className="mb-1.5 px-3 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                            {group.heading}
+                        </p>
+                    )}
+                    <ul className={collapsed ? 'space-y-1' : 'space-y-0.5'}>
                         {group.items.map((item) => {
                             const Icon = item.icon;
                             const active =
@@ -194,22 +283,51 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                                 <li key={item.href}>
                                     <Link
                                         href={item.href}
-                                        onClick={onNavigate}
+                                        onClick={() => {
+                                            hideTooltip();
+                                            if (onNavigate) onNavigate();
+                                        }}
+                                        onMouseEnter={collapsed ? (e) => showTooltip(e, item.label, null, item.badge) : undefined}
+                                        onMouseLeave={collapsed ? hideTooltip : undefined}
+                                        onFocus={collapsed ? (e) => showTooltip(e, item.label, null, item.badge) : undefined}
+                                        onBlur={collapsed ? hideTooltip : undefined}
+                                        aria-label={collapsed ? item.label : undefined}
                                         aria-current={active ? 'page' : undefined}
-                                        className="oa-nav-link group relative flex items-center justify-between rounded-xl px-3 py-2 text-[13.5px] font-medium text-zinc-600 transition hover:bg-zinc-100/80 hover:text-zinc-950 aria-[current=page]:bg-zinc-950 aria-[current=page]:font-semibold aria-[current=page]:text-white"
+                                        className={
+                                            collapsed
+                                                ? 'oa-nav-link group relative mx-auto flex h-10 w-10 items-center justify-center rounded-xl text-zinc-600 transition hover:bg-zinc-100/80 hover:text-zinc-950 aria-[current=page]:bg-zinc-950 aria-[current=page]:text-white'
+                                                : 'oa-nav-link group relative flex items-center justify-between rounded-xl px-3 py-2 text-[13.5px] font-medium text-zinc-600 transition hover:bg-zinc-100/80 hover:text-zinc-950 aria-[current=page]:bg-zinc-950 aria-[current=page]:font-semibold aria-[current=page]:text-white'
+                                        }
                                     >
-                                        <span className="flex items-center gap-2.5 truncate">
-                                            <Icon className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
-                                            <span className="truncate">{item.label}</span>
-                                        </span>
-                                        {item.badge && (
-                                            <span
-                                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                                                    item.badgeTone || 'bg-rose-500 text-white'
-                                                }`}
-                                            >
-                                                {item.badge}
-                                            </span>
+                                        {collapsed ? (
+                                            <>
+                                                <Icon className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                                                {item.badge && (
+                                                    <span
+                                                        className={`absolute -top-0.5 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold ring-2 ring-white ${
+                                                            item.badgeTone || 'bg-rose-500 text-white'
+                                                        }`}
+                                                    >
+                                                        {item.badge}
+                                                    </span>
+                                                )}
+                                            </>
+                                        ) : (
+                                            <>
+                                                <span className="flex items-center gap-2.5 truncate">
+                                                    <Icon className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
+                                                    <span className="truncate">{item.label}</span>
+                                                </span>
+                                                {item.badge && (
+                                                    <span
+                                                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                                            item.badgeTone || 'bg-rose-500 text-white'
+                                                        }`}
+                                                    >
+                                                        {item.badge}
+                                                    </span>
+                                                )}
+                                            </>
                                         )}
                                     </Link>
                                 </li>
@@ -221,76 +339,171 @@ export default function AppLayout({ title, subtitle, actions, children }) {
         </nav>
     );
 
-    const initials = (user?.name || 'U')
-        .split(' ')
-        .map((n) => n[0])
-        .slice(0, 2)
-        .join('')
-        .toUpperCase();
-
     return (
         <div className="min-h-screen bg-[#f8f9fb] text-zinc-900 lg:flex">
-            {/* Minimalist Desktop Left Sidebar */}
-            <aside className="hidden w-64 shrink-0 flex-col border-r border-zinc-200/80 bg-white lg:flex">
-                <div className="flex items-center gap-3 border-b border-zinc-100 px-5 py-4.5">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-950 text-white shadow-2xs">
+            {/* Collapsible Minimalist Desktop Left Sidebar */}
+            <aside
+                aria-label="Sidebar navigation"
+                className={`relative hidden shrink-0 flex-col border-r border-zinc-200/80 bg-white transition-[width] duration-200 ease-in-out lg:sticky lg:top-0 lg:flex lg:h-screen ${
+                    sidebarCollapsed ? 'w-[72px]' : 'w-64'
+                }`}
+            >
+                {/* Edge Collapse / Expand Toggle Button */}
+                <button
+                    type="button"
+                    onClick={toggleSidebar}
+                    onMouseEnter={(e) => showTooltip(e, sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar')}
+                    onMouseLeave={hideTooltip}
+                    onFocus={(e) => showTooltip(e, sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar')}
+                    onBlur={hideTooltip}
+                    aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                    aria-expanded={!sidebarCollapsed}
+                    className="absolute top-6 -right-3 z-30 flex h-6 w-6 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500 shadow-xs transition hover:border-zinc-400 hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-950"
+                >
+                    {sidebarCollapsed ? (
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                        <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                </button>
+
+                <div
+                    onMouseEnter={
+                        sidebarCollapsed
+                            ? (e) =>
+                                  showTooltip(
+                                      e,
+                                      user?.company ? user.company.name : appName,
+                                      user?.company ? `${appName} • ${user.company.code}` : 'Access & SSO Control'
+                                  )
+                            : undefined
+                    }
+                    onMouseLeave={sidebarCollapsed ? hideTooltip : undefined}
+                    className={`flex items-center border-b border-zinc-100 py-4.5 ${
+                        sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-5'
+                    }`}
+                >
+                    <Link
+                        href="/dashboard"
+                        aria-label={user?.company ? user.company.name : appName}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-950 text-white shadow-2xs transition hover:bg-zinc-800"
+                    >
                         <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0 leading-tight">
-                        <p className="truncate text-sm font-semibold tracking-tight text-zinc-950">
-                            {user?.company ? user.company.name : appName}
-                        </p>
-                        <p className="truncate text-[11px] text-zinc-400">
-                            {user?.company ? `${appName} • ${user.company.code}` : 'Access & SSO Control'}
-                        </p>
-                    </div>
+                    </Link>
+                    {!sidebarCollapsed && (
+                        <div className="min-w-0 leading-tight">
+                            <p className="truncate text-sm font-semibold tracking-tight text-zinc-950">
+                                {user?.company ? user.company.name : appName}
+                            </p>
+                            <p className="truncate text-[11px] text-zinc-400">
+                                {user?.company ? `${appName} • ${user.company.code}` : 'Access & SSO Control'}
+                            </p>
+                        </div>
+                    )}
                 </div>
 
-                {renderWorkspaceSwitcher('desktop')}
+                {renderWorkspaceSwitcher('desktop', sidebarCollapsed)}
 
-                {renderNavLinks()}
+                {renderNavLinks(undefined, sidebarCollapsed)}
 
-                <div className="border-t border-zinc-100 p-3.5">
-                    <Link
-                        href="/profile"
-                        className="mb-2.5 flex items-center gap-2.5 rounded-xl bg-zinc-50 px-3 py-2.5 transition hover:bg-zinc-100/80"
-                    >
-                        <UserAvatar user={user} size="sm" />
-                        <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-zinc-900">{user?.name}</p>
-                            <p className="truncate text-[11px] text-zinc-500">{user?.role_label}</p>
-                            <div className="mt-1 flex flex-wrap items-center gap-1">
-                                {user?.company && (
-                                    <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-sky-200/80 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900">
-                                        <Briefcase className="h-2.5 w-2.5 shrink-0 text-sky-600" aria-hidden="true" />
-                                        <span className="truncate">{user.company.name}</span>
-                                    </span>
-                                )}
-                                {(user?.branch || user?.has_global_branch_scope) && (
-                                    <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-zinc-200/80 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600">
-                                        <Building2 className="h-2.5 w-2.5 shrink-0 text-zinc-400" aria-hidden="true" />
-                                        <span className="truncate">
-                                            {user?.branch
-                                                ? user.branch.name
-                                                : user?.has_global_company_scope
-                                                  ? 'Server Global'
-                                                  : 'All Branches'}
-                                        </span>
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-                    </Link>
-                    <button
-                        type="button"
-                        onClick={handleLogout}
-                        className="flex min-h-[36px] w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-                    >
-                        <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Sign Out</span>
-                    </button>
+                <div className={`border-t border-zinc-100 ${sidebarCollapsed ? 'flex flex-col items-center gap-2 p-2.5' : 'p-3.5'}`}>
+                    {sidebarCollapsed ? (
+                        <>
+                            <Link
+                                href="/profile"
+                                onMouseEnter={(e) => showTooltip(e, user?.name || 'My Profile', user?.role_label || null)}
+                                onMouseLeave={hideTooltip}
+                                onFocus={(e) => showTooltip(e, user?.name || 'My Profile', user?.role_label || null)}
+                                onBlur={hideTooltip}
+                                aria-label={`Profile — ${user?.name || 'Account'}`}
+                                className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-50 transition hover:bg-zinc-100"
+                            >
+                                <UserAvatar user={user} size="sm" />
+                            </Link>
+                            <button
+                                type="button"
+                                onClick={handleLogout}
+                                onMouseEnter={(e) => showTooltip(e, 'Sign Out')}
+                                onMouseLeave={hideTooltip}
+                                onFocus={(e) => showTooltip(e, 'Sign Out')}
+                                onBlur={hideTooltip}
+                                aria-label="Sign Out"
+                                className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                            >
+                                <LogOut className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <Link
+                                href="/profile"
+                                className="mb-2.5 flex items-center gap-2.5 rounded-xl bg-zinc-50 px-3 py-2.5 transition hover:bg-zinc-100/80"
+                            >
+                                <UserAvatar user={user} size="sm" />
+                                <div className="min-w-0">
+                                    <p className="truncate text-xs font-semibold text-zinc-900">{user?.name}</p>
+                                    <p className="truncate text-[11px] text-zinc-500">{user?.role_label}</p>
+                                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                                        {user?.company && (
+                                            <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-sky-200/80 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900">
+                                                <Briefcase className="h-2.5 w-2.5 shrink-0 text-sky-600" aria-hidden="true" />
+                                                <span className="truncate">{user.company.name}</span>
+                                            </span>
+                                        )}
+                                        {(user?.branch || user?.has_global_branch_scope) && (
+                                            <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-zinc-200/80 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600">
+                                                <Building2 className="h-2.5 w-2.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                                                <span className="truncate">
+                                                    {user?.branch
+                                                        ? user.branch.name
+                                                        : user?.has_global_company_scope
+                                                          ? 'Server Global'
+                                                          : 'All Branches'}
+                                                </span>
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            </Link>
+                            <button
+                                type="button"
+                                onClick={handleLogout}
+                                className="flex min-h-[36px] w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                            >
+                                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Sign Out</span>
+                            </button>
+                        </>
+                    )}
                 </div>
             </aside>
+
+            {/* Floating Fixed Tooltip for Collapsed Sidebar (never clipped by nav overflow) */}
+            {tooltip && (
+                <div
+                    role="tooltip"
+                    style={{ top: `${tooltip.top}px`, left: `${tooltip.left}px` }}
+                    className="pointer-events-none fixed z-50 -translate-y-1/2 rounded-lg bg-zinc-950 px-2.5 py-1.5 text-xs font-semibold text-white shadow-lg ring-1 ring-white/10"
+                >
+                    <span
+                        aria-hidden="true"
+                        className="absolute top-1/2 -left-1 h-2 w-2 -translate-y-1/2 rotate-45 bg-zinc-950"
+                    />
+                    <div className="flex items-center gap-2 whitespace-nowrap">
+                        <span>{tooltip.label}</span>
+                        {tooltip.badge && (
+                            <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold">
+                                {tooltip.badge}
+                            </span>
+                        )}
+                    </div>
+                    {tooltip.sublabel && (
+                        <p className="mt-0.5 whitespace-nowrap text-[10px] font-normal text-zinc-300">
+                            {tooltip.sublabel}
+                        </p>
+                    )}
+                </div>
+            )}
 
             {/* Mobile Header + Drawer */}
             <div className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200/80 bg-white/95 px-4 py-3 backdrop-blur-md lg:hidden">

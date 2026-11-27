@@ -121,8 +121,8 @@ class DashboardController extends Controller
                     'wp_role' => $perm?->wp_role ?? ($user->hasPermission('websites.direct_login') ? ($site->default_wp_role ?: 'administrator') : null),
                     'can_login' => $permittedRole !== null,
                     'can_cpanel_login' => $user->canLoginCpanelFor($site),
-                    'cpanel_enabled' => (bool) $site->cpanel_enabled,
-                    'cpanel_auth_type' => $site->cpanel_auth_type ?: Website::CPANEL_AUTH_CREDENTIALS,
+                    'cpanel_enabled' => (bool) ($site->cpanel_enabled ?? false),
+                    'cpanel_auth_type' => $site->cpanel_auth_type ?: 'credentials',
                     'cpanel_host_label' => $site->cpanelHostLabel(),
                     'can_manage' => $user->canManageWebsite($site),
                 ];
@@ -146,7 +146,7 @@ class DashboardController extends Controller
                 $activityQuery->where('activity_logs.branch_id', (int) $branchId);
             }
         } elseif ($user->hasPermission('permissions.manage') || $user->isTeamLead()) {
-            $siteIds = $user->viewableWebsitesQuery()->pluck('id');
+            $siteIds = $user->viewableWebsitesQuery()->pluck('websites.id');
             $activityQuery->where(function ($q) use ($user, $siteIds): void {
                 $q->where('actor_id', $user->id)->orWhereIn('website_id', $siteIds);
             });
@@ -179,14 +179,14 @@ class DashboardController extends Controller
         if ($user->hasPermission('access_requests.review')) {
             $reqQuery = AccessRequest::query()->where('status', AccessRequest::STATUS_PENDING);
             if ($user->hasPermission('websites.manage')) {
-                $scopedSiteIds = (clone $baseSitesQuery)->pluck('id');
+                $scopedSiteIds = (clone $baseSitesQuery)->pluck('websites.id');
                 if (! $user->isServerScoped() || $companyId !== '' || $branchId !== '') {
                     $reqQuery->whereIn('website_id', $scopedSiteIds);
                 }
             } else {
                 $managedSiteIds = $user->scopeBranchQuery(Website::query())
                     ->whereIn('project_id', $user->managedProjects()->pluck('projects.id'))
-                    ->pluck('id');
+                    ->pluck('websites.id');
                 $reqQuery->whereIn('website_id', $managedSiteIds);
             }
             $pendingAccessRequests = $reqQuery->count();
@@ -206,22 +206,22 @@ class DashboardController extends Controller
         }
 
         $projQuery = $user->hasPermission('projects.manage')
-            ? $user->scopeBranchQuery(Project::query())->where('status', Project::STATUS_ACTIVE)
-            : $user->projects()->where('status', Project::STATUS_ACTIVE);
+            ? $user->scopeBranchQuery(Project::query())->where('projects.status', Project::STATUS_ACTIVE)
+            : $user->projects()->where('projects.status', Project::STATUS_ACTIVE);
         if ($user->hasPermission('projects.manage')) {
             if ($companyId === 'hq') {
-                $projQuery->whereNull('company_id');
+                $projQuery->whereNull('projects.company_id');
             } elseif ($companyId !== '') {
-                $projQuery->where('company_id', (int) $companyId);
+                $projQuery->where('projects.company_id', (int) $companyId);
             }
             if ($branchId === 'hq') {
-                $projQuery->whereNull('branch_id');
+                $projQuery->whereNull('projects.branch_id');
             } elseif ($branchId !== '') {
-                $projQuery->where('branch_id', (int) $branchId);
+                $projQuery->where('projects.branch_id', (int) $branchId);
             }
         }
 
-        $scopedSiteIdsForStats = (! $user->isServerScoped() || $companyId !== '' || $branchId !== '') ? (clone $baseSitesQuery)->pluck('id') : null;
+        $scopedSiteIdsForStats = (! $user->isServerScoped() || $companyId !== '' || $branchId !== '') ? (clone $baseSitesQuery)->pluck('websites.id') : null;
 
         $securityEventsQuery = ActivityLog::query()
             ->where('created_at', '>=', now()->subDay())

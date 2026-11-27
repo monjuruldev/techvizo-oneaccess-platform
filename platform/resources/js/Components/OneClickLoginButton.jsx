@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { ArrowUpRight, Globe, KeyRound, LogIn, Server, Settings2, ShieldCheck } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import ModalDialog from '@/Components/ModalDialog';
@@ -65,16 +65,26 @@ export default function OneClickLoginButton({
     iconOnly = false,
 }) {
     const [open, setOpen] = useState(false);
+    const { csrf_token: sharedCsrfToken } = usePage().props;
 
     const wpAvailable = canWpLogin !== undefined ? Boolean(canWpLogin) : !disabled;
     const cpanelAvailable = Boolean(canCpanelLogin);
     const hasAnyLogin = wpAvailable || cpanelAvailable;
     const availableCount = (wpAvailable ? 1 : 0) + (cpanelAvailable ? 1 : 0);
 
+    // Always prefer the live Inertia-shared CSRF token (stays fresh after SPA login/session regeneration)
     const csrfToken =
-        typeof document !== 'undefined'
+        sharedCsrfToken ||
+        (typeof document !== 'undefined'
             ? document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
-            : '';
+            : '');
+
+    // Delay modal unmount so the browser finishes dispatching the native POST form into _blank first
+    const closeAfterSubmit = () => {
+        if (typeof window !== 'undefined') {
+            window.setTimeout(() => setOpen(false), 250);
+        }
+    };
 
     const tooltipLabel = !hasAnyLogin
         ? 'No active login method available (connect WordPress or configure cPanel)'
@@ -158,7 +168,7 @@ export default function OneClickLoginButton({
                                 method="POST"
                                 action={`/websites/${websiteId}/login`}
                                 target="_blank"
-                                onSubmit={() => setOpen(false)}
+                                onSubmit={closeAfterSubmit}
                             >
                                 <input type="hidden" name="_token" value={csrfToken} />
                                 <button
@@ -208,7 +218,7 @@ export default function OneClickLoginButton({
                                 method="POST"
                                 action={`/websites/${websiteId}/cpanel-login`}
                                 target="_blank"
-                                onSubmit={() => setOpen(false)}
+                                onSubmit={closeAfterSubmit}
                             >
                                 <input type="hidden" name="_token" value={csrfToken} />
                                 <button

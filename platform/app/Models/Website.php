@@ -220,16 +220,20 @@ class Website extends Model
 
         $mode = (string) ($this->cpanel_auth_type ?: self::CPANEL_AUTH_CREDENTIALS);
 
-        return match ($mode) {
-            self::CPANEL_AUTH_WHM_TOKEN => ! empty($this->cpanel_whm_url)
-                && ! empty($this->cpanel_whm_username)
-                && ! empty($this->cpanel_whm_api_token)
-                && ! empty($this->cpanel_username),
-            self::CPANEL_AUTH_URL_ONLY => ! empty($this->cpanel_url),
-            default => ! empty($this->cpanel_url)
-                && ! empty($this->cpanel_username)
-                && ! empty($this->cpanel_password),
-        };
+        try {
+            return match ($mode) {
+                self::CPANEL_AUTH_WHM_TOKEN => ! empty($this->cpanel_whm_url)
+                    && ! empty($this->cpanel_whm_username)
+                    && ! empty($this->cpanel_whm_api_token)
+                    && ! empty($this->cpanel_username),
+                self::CPANEL_AUTH_URL_ONLY => ! empty($this->cpanel_url),
+                default => ! empty($this->cpanel_url)
+                    && ! empty($this->cpanel_username)
+                    && ! empty($this->cpanel_password),
+            };
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     public function cpanelHostLabel(): ?string
@@ -339,7 +343,9 @@ class Website extends Model
 
     public function totalUpdatesCount(): int
     {
-        $coreUpdate = (! empty($this->wp_new_version) && ! empty($this->wp_version) && version_compare($this->wp_version, $this->wp_new_version, '<')) ? 1 : 0;
+        $wpVer = is_scalar($this->wp_version) ? trim((string) $this->wp_version) : '';
+        $wpNew = is_scalar($this->wp_new_version) ? trim((string) $this->wp_new_version) : '';
+        $coreUpdate = ($wpNew !== '' && $wpVer !== '' && version_compare($wpVer, $wpNew, '<')) ? 1 : 0;
 
         return (int) $this->plugins_updates_count + (int) $this->themes_updates_count + $coreUpdate;
     }

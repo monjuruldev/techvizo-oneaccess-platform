@@ -108,10 +108,16 @@ class User extends Authenticatable
             return null;
         }
 
-        return route('media.avatar', [
-            'user' => $this->id,
-            'v' => $this->updated_at?->timestamp ?: 1,
-        ]);
+        $version = $this->updated_at?->timestamp ?: 1;
+
+        try {
+            return route('media.avatar', [
+                'user' => $this->id,
+                'v' => $version,
+            ]);
+        } catch (\Throwable) {
+            return url("/media/avatar/{$this->id}?v={$version}");
+        }
     }
 
     public function isSuperAdmin(): bool
@@ -752,7 +758,13 @@ class User extends Authenticatable
 
     public function hasAppTwoFactorEnabled(): bool
     {
-        return ! empty($this->two_factor_secret)
+        try {
+            $secret = $this->two_factor_secret;
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return ! empty($secret)
             && $this->two_factor_confirmed_at !== null
             && ($this->two_factor_app_enabled || $this->two_factor_confirmed_at !== null);
     }
@@ -776,10 +788,20 @@ class User extends Authenticatable
         $appEnabled = SystemSetting::getBool('allow_2fa_app', true) && $this->hasAppTwoFactorEnabled();
         $emailEnabled = SystemSetting::getBool('allow_2fa_email', true) && $this->hasEmailTwoFactorEnabled();
 
+        $hasRecovery = false;
+        if ($appEnabled) {
+            try {
+                $codes = $this->two_factor_recovery_codes;
+                $hasRecovery = is_array($codes) && count($codes) > 0;
+            } catch (\Throwable) {
+                $hasRecovery = false;
+            }
+        }
+
         return [
             'app' => $appEnabled,
             'email' => $emailEnabled,
-            'recovery' => $appEnabled && is_array($this->two_factor_recovery_codes) && count($this->two_factor_recovery_codes) > 0,
+            'recovery' => $hasRecovery,
         ];
     }
 

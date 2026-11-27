@@ -121,7 +121,11 @@ class OneClickLoginController extends Controller
         if ($mode === Website::CPANEL_AUTH_WHM_TOKEN) {
             $whmBase = rtrim(trim((string) ($website->cpanel_whm_url ?? '')), '/');
             $whmUser = trim((string) ($website->cpanel_whm_username ?? ''));
-            $whmToken = trim((string) ($website->cpanel_whm_api_token ?? ''));
+            try {
+                $whmToken = trim((string) ($website->cpanel_whm_api_token ?? ''));
+            } catch (\Throwable) {
+                $whmToken = '';
+            }
             $cpUser = trim((string) ($website->cpanel_username ?? ''));
 
             if (! $this->isSafeHttpUrl($whmBase) || $whmUser === '' || $whmToken === '' || $cpUser === '') {
@@ -224,7 +228,11 @@ class OneClickLoginController extends Controller
         // Mode 3: Encrypted Credentials Auto-POST Handoff to {cpanel_url}/login/
         $postUrl = $website->resolvedCpanelLoginPostUrl();
         $cpUser = trim((string) ($website->cpanel_username ?? ''));
-        $cpPass = (string) ($website->cpanel_password ?? '');
+        try {
+            $cpPass = (string) ($website->cpanel_password ?? '');
+        } catch (\Throwable) {
+            $cpPass = '';
+        }
 
         if ($postUrl === null || $cpUser === '' || $cpPass === '') {
             return $this->cpanelErrorView($website, 'cPanel login credentials are incomplete. Verify cPanel URL, Username, and Password.', 422);

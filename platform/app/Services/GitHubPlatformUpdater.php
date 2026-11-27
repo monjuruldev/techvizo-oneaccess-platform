@@ -269,13 +269,27 @@ class GitHubPlatformUpdater
                 }
             }
 
+            // Invalidate PHP OPcache & file stat cache immediately so migrations & subsequent requests load fresh classes
+            clearstatcache(true);
+            if (function_exists('opcache_reset')) {
+                @opcache_reset();
+                $logLines[] = '[opcache] PHP OPcache reset.';
+            }
+
+            // Clear stale route/config/view caches before running migrations
+            Artisan::call('optimize:clear');
+
             // Run database migrations safely
             Artisan::call('migrate', ['--force' => true]);
             $logLines[] = '[migrate] '.trim(Artisan::output());
 
-            // Clear stale caches
+            // Clear caches again after migrations and reset OPcache cleanly
             Artisan::call('optimize:clear');
             $logLines[] = '[cache] '.trim(Artisan::output());
+            clearstatcache(true);
+            if (function_exists('opcache_reset')) {
+                @opcache_reset();
+            }
 
             // Repackage WordPress plugin zip via pure PHP ZipArchive (cPanel-safe) & auto-publish bundled release
             $this->repackageWordPressPlugin();
@@ -484,6 +498,12 @@ class GitHubPlatformUpdater
                     } else {
                         File::copyDirectory($src, $dst);
                         $copied++;
+
+                        // On cPanel installs where public_html is separate from base_path('public'), keep public_path('build') in sync too
+                        if ($relDir === 'public/build' && realpath(public_path('build')) !== realpath($dst)) {
+                            File::ensureDirectoryExists(public_path('build'));
+                            File::copyDirectory($src, public_path('build'));
+                        }
                     }
                 }
             }

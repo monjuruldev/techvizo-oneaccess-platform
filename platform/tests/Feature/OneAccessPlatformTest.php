@@ -4930,4 +4930,64 @@ class OneAccessPlatformTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['id' => $freshLog->id]);
         $this->assertNotEmpty(SystemSetting::getValue('audit_last_auto_cleared_at'));
     }
+
+    public function test_dashboard_renders_without_errors_across_all_roles_and_corrupt_encrypted_fields_and_shares_csrf(): void
+    {
+        $company = Company::query()->create(['name' => 'Resilient Co', 'code' => 'RSLCO', 'status' => Company::STATUS_ACTIVE]);
+        $branch = Branch::query()->create(['company_id' => $company->id, 'name' => 'North Branch', 'code' => 'RSL-N', 'status' => Branch::STATUS_ACTIVE]);
+
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $admin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
+        $master = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $company->id, 'two_factor_email_enabled' => true]);
+        $branchAdmin = $this->createUser(User::ROLE_BRANCH_ADMIN, ['company_id' => $company->id, 'branch_id' => $branch->id, 'two_factor_email_enabled' => true]);
+        $teamLead = $this->createUser(User::ROLE_TEAM_LEAD, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+        $employee = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+
+        $project = Project::query()->create([
+            'company_id' => $company->id,
+            'branch_id' => $branch->id,
+            'name' => 'Resilient Portal',
+            'code' => 'RSL-PRJ',
+            'client_name' => 'Resilient Client',
+            'status' => Project::STATUS_ACTIVE,
+            'tier_priority' => Project::TIER_1,
+            'created_by' => $superAdmin->id,
+        ]);
+        $project->members()->attach($teamLead->id, ['role' => 'manager', 'assigned_by' => $superAdmin->id]);
+        $project->members()->attach($employee->id, ['role' => 'member', 'assigned_by' => $superAdmin->id]);
+
+        $site = $this->createWebsite([
+            'company_id' => $company->id,
+            'branch_id' => $branch->id,
+            'project_id' => $project->id,
+            'cpanel_enabled' => true,
+            'cpanel_url' => 'https://cpanel.resilient.test:2083',
+            'cpanel_auth_type' => Website::CPANEL_AUTH_CREDENTIALS,
+            'cpanel_username' => 'resilientcp',
+        ]);
+
+        // Simulate corrupt/undecryptable cpanel_password directly in DB (must NOT trigger HTTP 500 on dashboard!)
+        \Illuminate\Support\Facades\DB::table('websites')
+            ->where('id', $site->id)
+            ->update(['cpanel_password' => 'corrupted-not-valid-ciphertext']);
+
+        WebsitePermission::query()->create([
+            'website_id' => $site->id,
+            'user_id' => $employee->id,
+            'wp_role' => 'editor',
+            'is_active' => true,
+            'granted_by' => $superAdmin->id,
+        ]);
+
+        foreach ([$superAdmin, $admin, $master, $branchAdmin, $teamLead, $employee] as $actor) {
+            $this->actingAs($actor)->withSession(['oneaccess_2fa_verified' => true])
+                ->get('/dashboard')
+                ->assertOk()
+                ->assertInertia(fn ($page) => $page
+                    ->component('Dashboard/Index')
+                    ->where('csrf_token', fn ($t) => is_string($t) && $t !== '')
+                    ->where('websites.data.0.can_cpanel_login', false)
+                );
+        }
+    }
 }
