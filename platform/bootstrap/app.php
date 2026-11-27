@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureInstalled;
 use App\Http\Middleware\EnsureNotInstalled;
+use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\EnsureRole;
 use App\Http\Middleware\EnsureTwoFactorVerified;
 use App\Http\Middleware\EnsureUserIsActive;
@@ -34,6 +35,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'active' => EnsureUserIsActive::class,
             'two_factor' => EnsureTwoFactorVerified::class,
             'role' => EnsureRole::class,
+            'permission' => EnsurePermission::class,
             'not_installed' => EnsureNotInstalled::class,
         ]);
 

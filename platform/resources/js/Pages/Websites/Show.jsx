@@ -19,6 +19,7 @@ import {
     Users,
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import BranchBadge from '@/Components/BranchBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
@@ -28,7 +29,7 @@ import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 
-export default function WebsitesShow({ website, permissions, employees, projects, wpRoles, platforms }) {
+export default function WebsitesShow({ website, permissions, employees, projects, branches = [], wpRoles, platforms }) {
     const { auth } = usePage().props;
     const user = auth?.user;
 
@@ -54,6 +55,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
         name: website.name,
         url: website.url,
         project_id: website.project_id || '',
+        branch_id: website.branch_id ? String(website.branch_id) : '',
         platform_type: website.platform_type,
         environment: website.environment,
         admin_path: website.admin_path || '/wp-admin/',
@@ -303,7 +305,10 @@ export default function WebsitesShow({ website, permissions, employees, projects
                 <div className="rounded-2xl border border-zinc-200/80 bg-white p-6 lg:col-span-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3.5">
                         <h2 className="text-base font-semibold text-zinc-950">Connection &amp; Telemetry Overview</h2>
-                        <StatusBadge status={website.connection_status} />
+                        <div className="flex flex-wrap items-center gap-2">
+                            {(website.branch || branches.length > 0) && <BranchBadge branch={website.branch} />}
+                            <StatusBadge status={website.connection_status} />
+                        </div>
                     </div>
 
                     <dl className="mt-4 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
@@ -867,6 +872,24 @@ export default function WebsitesShow({ website, permissions, employees, projects
                             <input id="edit-admin" type="text" value={editForm.data.admin_path} onChange={(e) => editForm.setData('admin_path', e.target.value)} className="min-h-[44px] w-full border px-3.5" />
                         </div>
                     </div>
+                    {branches.length > 0 && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="edit-branch" className="block text-sm font-semibold text-zinc-800">Branch</label>
+                            <select
+                                id="edit-branch"
+                                value={editForm.data.branch_id}
+                                onChange={(e) => editForm.setData('branch_id', e.target.value)}
+                                className="min-h-[44px] w-full border bg-white px-3"
+                            >
+                                <option value="">HQ / Server (or inherit from Project)</option>
+                                {branches.map((b) => (
+                                    <option key={b.id} value={String(b.id)}>
+                                        {b.name} ({b.code})
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
                     <label className="flex items-center gap-2.5 text-sm text-zinc-700">
                         <input type="checkbox" checked={editForm.data.is_active} onChange={(e) => editForm.setData('is_active', e.target.checked)} />
                         <span>Website is active and enabled for one-click login</span>

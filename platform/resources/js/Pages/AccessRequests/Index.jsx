@@ -17,8 +17,9 @@ export default function AccessRequestsIndex({
     pendingIncomingCount,
     requestableWebsites,
     myRequests,
+    branches = [],
     wpRoles,
-    filters,
+    filters = {},
 }) {
     const [activeSection, setActiveSection] = useState(canReview ? 'review' : 'request');
     const [catalogSearch, setCatalogSearch] = useState('');
@@ -26,6 +27,7 @@ export default function AccessRequestsIndex({
     const { values: qf, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/access-requests', {
         status: filters.status || 'pending',
         search: filters.search || '',
+        branch_id: filters.branch_id || '',
     });
 
     // Modals
@@ -213,6 +215,26 @@ export default function AccessRequestsIndex({
                                 </div>
                             </div>
 
+                            {branches.length > 0 && (
+                                <div className="w-44 space-y-1">
+                                    <label htmlFor="ar-branch" className="block text-xs font-semibold text-slate-600">
+                                        Branch
+                                    </label>
+                                    <select
+                                        id="ar-branch"
+                                        value={qf.branch_id}
+                                        onChange={(e) => updateInstant({ branch_id: e.target.value })}
+                                        className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                                    >
+                                        <option value="">All Branches</option>
+                                        <option value="hq">HQ / Server</option>
+                                        {branches.map((b) => (
+                                            <option key={b.id} value={String(b.id)}>{b.name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
+
                             <div className="w-44 space-y-1">
                                 <label htmlFor="ar-status" className="block text-xs font-semibold text-slate-600">
                                     Status
@@ -231,10 +253,10 @@ export default function AccessRequestsIndex({
                                 </select>
                             </div>
 
-                            {(qf.search || qf.status !== 'pending') && (
+                            {(qf.search || qf.branch_id || qf.status !== 'pending') && (
                                 <button
                                     type="button"
-                                    onClick={() => reset({ status: 'pending', search: '' })}
+                                    onClick={() => reset({ status: 'pending', search: '', branch_id: '' })}
                                     className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                                 >
                                     Reset

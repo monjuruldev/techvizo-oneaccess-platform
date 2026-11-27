@@ -8,7 +8,7 @@ import Pagination from '@/Components/Pagination';
 import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function ActivityLogsIndex({ logs, employees, websites, activeWebsite, filters, canBulkDelete }) {
+export default function ActivityLogsIndex({ logs, employees, websites, branches = [], activeWebsite, filters = {}, canBulkDelete }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [selectedIds, setSelectedIds] = useState([]);
@@ -20,6 +20,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, activeWeb
         {
             search: filters.search || '',
             source: filters.source || '',
+            branch_id: filters.branch_id || '',
             employee_id: filters.employee_id || '',
             website_id: filters.website_id || '',
             category: filters.category || '',
@@ -157,6 +158,17 @@ export default function ActivityLogsIndex({ logs, employees, websites, activeWeb
                         </select>
                     </div>
 
+                    {branches.length > 0 && (
+                        <div className="space-y-1">
+                            <label htmlFor="al-branch" className="block text-xs font-medium text-zinc-600">Branch</label>
+                            <select id="al-branch" value={f.branch_id} onChange={(e) => updateInstant({ branch_id: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm">
+                                <option value="">All Branches</option>
+                                <option value="hq">HQ / Server</option>
+                                {branches.map((b) => <option key={b.id} value={String(b.id)}>{b.name}</option>)}
+                            </select>
+                        </div>
+                    )}
+
                     <div className="space-y-1">
                         <label htmlFor="al-site" className="block text-xs font-medium text-zinc-600">Client Website</label>
                         <select id="al-site" value={f.website_id} onChange={(e) => updateInstant({ website_id: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm">
@@ -224,6 +236,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, activeWeb
                                 reset({
                                     search: '',
                                     source: '',
+                                    branch_id: '',
                                     employee_id: '',
                                     website_id: '',
                                     category: '',

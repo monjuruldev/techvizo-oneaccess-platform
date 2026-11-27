@@ -27,7 +27,7 @@ class IntegrationSettingsController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         $activeRelease = PluginRelease::currentActive();
         $defaultPluginPath = config('oneaccess.plugin_zip_path');
@@ -118,7 +118,7 @@ class IntegrationSettingsController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         $validated = $request->validate([
             'require_https' => ['required', 'boolean'],
@@ -148,7 +148,7 @@ class IntegrationSettingsController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         $validated = $request->validate([
             'version' => ['required', 'string', 'max:32', 'regex:/^[0-9]+\.[0-9]+(\.[0-9]+)?(-[A-Za-z0-9.]+)?$/', 'unique:plugin_releases,version'],
@@ -228,7 +228,7 @@ class IntegrationSettingsController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         $sourcePath = $release->absoluteFilePath();
         if (! is_file($sourcePath)) {
@@ -253,7 +253,7 @@ class IntegrationSettingsController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         if ($release->is_active) {
             return back()->with('error', 'Cannot delete the currently active plugin release. Activate another release first.');
@@ -279,7 +279,7 @@ class IntegrationSettingsController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         $path = $release->absoluteFilePath();
         if (! is_file($path)) {
@@ -297,7 +297,7 @@ class IntegrationSettingsController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         $active = PluginRelease::currentActive();
         $pluginPath = $active && is_file($active->absoluteFilePath())
@@ -326,7 +326,7 @@ class IntegrationSettingsController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         $authorizer = $this->superAdminAuth->authorize($actor, $request, 'integration.registration_key_rotated');
 

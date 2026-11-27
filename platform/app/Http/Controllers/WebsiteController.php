@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\Branch;
 use App\Models\Project;
 use App\Models\SiteUnlockTombstone;
 use App\Models\SystemSetting;
@@ -36,10 +37,17 @@ class WebsiteController extends Controller
         $platform = (string) $request->query('platform', '');
         $projectId = (string) $request->query('project_id', '');
         $tierPriority = (string) $request->query('tier_priority', '');
+        $branchId = $user->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
         $query = $user->viewableWebsitesQuery()
-            ->with(['project:id,name,code,client_name,tier_priority'])
+            ->with(['project:id,name,code,client_name,tier_priority', 'branch:id,name,code'])
             ->withCount(['activePermissions as assigned_employees_count']);
+
+        if ($branchId === 'hq') {
+            $query->whereNull('websites.branch_id');
+        } elseif ($branchId !== '') {
+            $query->where('websites.branch_id', (int) $branchId);
+        }
 
         if ($search !== '') {
             $query->where(function ($q) use ($search): void {
@@ -96,22 +104,29 @@ class WebsiteController extends Controller
                     'last_health_latency_ms' => $site->last_health_latency_ms,
                     'last_error' => $site->last_error,
                     'assigned_employees_count' => $site->assigned_employees_count,
+                    'branch_id' => $site->branch_id,
+                    'branch' => $site->branch?->only(['id', 'name', 'code']),
                     'project' => $site->project?->only(['id', 'name', 'code', 'client_name', 'tier_priority']),
-                    'wp_role' => $perm?->wp_role ?? ($user->isAdmin() ? 'administrator' : null),
+                    'wp_role' => $perm?->wp_role ?? ($user->hasPermission('websites.direct_login') ? ($site->default_wp_role ?: 'administrator') : null),
                     'can_login' => $user->permittedWpRoleFor($site) !== null,
                     'can_manage' => $user->canManageWebsite($site),
                 ];
             });
 
-        $projects = Project::query()
-            ->when(! $user->isAdmin(), fn ($q) => $q->whereIn('id', $user->projects()->pluck('projects.id')))
+        $projects = $user->scopeBranchQuery(Project::query())
+            ->when(! $user->hasPermission('projects.manage'), fn ($q) => $q->whereIn('id', $user->projects()->pluck('projects.id')))
             ->orderBy('tier_priority')
             ->orderBy('name')
-            ->get(['id', 'name', 'code', 'client_name', 'tier_priority']);
+            ->get(['id', 'name', 'code', 'client_name', 'tier_priority', 'branch_id']);
+
+        $branches = $user->hasGlobalBranchScope()
+            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
 
         return Inertia::render('Websites/Index', [
             'websites' => $websites,
             'projects' => $projects,
+            'branches' => $branches,
             'projectTiers' => config('oneaccess.project_tiers'),
             'filters' => [
                 'search' => $search,
@@ -119,6 +134,7 @@ class WebsiteController extends Controller
                 'platform' => $platform,
                 'project_id' => $projectId,
                 'tier_priority' => $tierPriority,
+                'branch_id' => $branchId,
             ],
             'platforms' => config('oneaccess.platforms'),
         ]);
@@ -128,7 +144,7 @@ class WebsiteController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('websites.manage'), 403);
 
         $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
 
@@ -149,11 +165,21 @@ class WebsiteController extends Controller
                 },
             ],
             'project_id' => ['nullable', 'exists:projects,id'],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'platform_type' => ['required', Rule::in(array_keys(config('oneaccess.platforms')))],
             'environment' => ['required', Rule::in(['production', 'staging', 'development'])],
             'admin_path' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
+
+        $project = ! empty($validated['project_id']) ? Project::query()->find($validated['project_id']) : null;
+        if ($project && ! $actor->canAccessBranch($project->branch_id)) {
+            abort(403, 'Cannot attach a website to a project outside your branch.');
+        }
+
+        $branchId = $actor->isBranchScoped()
+            ? $actor->branch_id
+            : (! empty($validated['branch_id']) ? (int) $validated['branch_id'] : $project?->branch_id);
 
         $siteKey = $this->signer->generateSiteKey();
         $siteSecret = $this->signer->generateSiteSecret();
@@ -162,6 +188,7 @@ class WebsiteController extends Controller
 
         $website = Website::query()->create([
             'project_id' => ($validated['project_id'] ?? null) ?: null,
+            'branch_id' => $branchId,
             'name' => $validated['name'],
             'url' => $validated['url'],
             'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
@@ -203,7 +230,7 @@ class WebsiteController extends Controller
         $user = $request->user();
         abort_unless($user->viewableWebsitesQuery()->where('id', $website->id)->exists(), 403);
 
-        $website->load(['project:id,name,code,client_name,tier_priority', 'creator:id,name,email']);
+        $website->load(['project:id,name,code,client_name,tier_priority', 'branch:id,name,code', 'creator:id,name,email']);
 
         $permissions = $website->permissions()
             ->with(['user:id,name,email,role,job_title,is_active', 'granter:id,name'])
@@ -229,16 +256,29 @@ class WebsiteController extends Controller
         $wpLogsCount = ActivityLog::query()->where('website_id', $website->id)->where('source', 'wordpress')->count();
 
         $employees = $user->canManageWebsite($website)
-            ? User::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'email', 'role'])
+            ? User::query()
+                ->where('is_active', true)
+                ->when($website->branch_id !== null, fn ($q) => $q->where(fn ($sub) => $sub->where('branch_id', $website->branch_id)->orWhereNull('branch_id')))
+                ->when($user->isBranchScoped(), fn ($q) => $user->scopeBranchQuery($q))
+                ->orderBy('name')
+                ->get(['id', 'name', 'email', 'role'])
             : collect();
 
-        $projects = $user->isAdmin()
-            ? Project::query()->orderBy('name')->get(['id', 'name', 'code', 'client_name'])
+        $projects = $user->hasPermission('websites.manage')
+            ? $user->scopeBranchQuery(Project::query())
+                ->orderBy('name')
+                ->get(['id', 'name', 'code', 'client_name', 'branch_id'])
+            : collect();
+
+        $branches = $user->hasGlobalBranchScope()
+            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
             : collect();
 
         return Inertia::render('Websites/Show', [
             'website' => [
                 'id' => $website->id,
+                'branch_id' => $website->branch_id,
+                'branch' => $website->branch?->only(['id', 'name', 'code']),
                 'project_id' => $website->project_id,
                 'project' => $website->project?->only(['id', 'name', 'code', 'client_name', 'tier_priority']),
                 'name' => $website->name,
@@ -280,6 +320,7 @@ class WebsiteController extends Controller
             'permissions' => $permissions,
             'employees' => $employees,
             'projects' => $projects,
+            'branches' => $branches,
             'wpRoles' => config('oneaccess.wp_roles'),
             'platforms' => config('oneaccess.platforms'),
         ]);
@@ -289,7 +330,7 @@ class WebsiteController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('websites.manage') && $actor->canAccessBranch($website->branch_id), 403);
 
         $requireHttps = SystemSetting::getBool('require_https', (bool) config('oneaccess.security.require_https', true));
 
@@ -310,6 +351,7 @@ class WebsiteController extends Controller
                 },
             ],
             'project_id' => ['nullable', 'exists:projects,id'],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'platform_type' => ['required', Rule::in(array_keys(config('oneaccess.platforms')))],
             'environment' => ['required', Rule::in(['production', 'staging', 'development'])],
             'admin_path' => ['nullable', 'string', 'max:120'],
@@ -317,10 +359,22 @@ class WebsiteController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
+        $project = ! empty($validated['project_id']) ? Project::query()->find($validated['project_id']) : null;
+        if ($project && ! $actor->canAccessBranch($project->branch_id)) {
+            abort(403, 'Cannot assign website to a project outside your branch.');
+        }
+
+        $branchId = $actor->isBranchScoped()
+            ? $website->branch_id
+            : (array_key_exists('branch_id', $validated)
+                ? (! empty($validated['branch_id']) ? (int) $validated['branch_id'] : $project?->branch_id)
+                : ($project?->branch_id ?? $website->branch_id));
+
         $website->update([
             'name' => $validated['name'],
             'url' => $validated['url'],
             'project_id' => ($validated['project_id'] ?? null) ?: null,
+            'branch_id' => $branchId,
             'platform_type' => $validated['platform_type'],
             'environment' => $validated['environment'],
             'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
@@ -342,7 +396,7 @@ class WebsiteController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('websites.manage') && $actor->canAccessBranch($website->branch_id), 403);
 
         $validated = $request->validate([
             'wp_user_id' => ['required', 'integer', 'min:1'],
@@ -380,7 +434,7 @@ class WebsiteController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('websites.manage') && $actor->canAccessBranch($website->branch_id), 403);
 
         $name = $website->name;
         $url = $website->url;
@@ -429,7 +483,7 @@ class WebsiteController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('websites.manage') && $actor->canAccessBranch($website->branch_id), 403);
 
         $result = $this->connector->verifyConnection($website, $actor);
 
@@ -452,7 +506,7 @@ class WebsiteController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('websites.manage') && $actor->canAccessBranch($website->branch_id), 403);
 
         $result = $this->connector->disconnect($website, $actor);
 
@@ -463,7 +517,7 @@ class WebsiteController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('websites.manage') && $actor->canAccessBranch($website->branch_id), 403);
 
         $authorizer = $this->superAdminAuth->authorize($actor, $request, 'website.credentials_rotated', [
             'website_id' => $website->id,

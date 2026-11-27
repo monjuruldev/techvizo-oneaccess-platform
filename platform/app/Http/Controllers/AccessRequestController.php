@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AccessRequest;
+use App\Models\Branch;
 use App\Models\User;
 use App\Models\Website;
 use App\Models\WebsitePermission;
@@ -25,7 +26,9 @@ class AccessRequestController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $canReview = $user->isAdmin() || $user->isProjectManager();
+        $canReview = $user->hasPermission('access_requests.review');
+        $canRequest = ! $user->hasPermission('websites.direct_login');
+        $branchId = $user->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
         $statusFilter = (string) $request->query('status', 'pending');
         if (! in_array($statusFilter, ['pending', 'approved', 'rejected', 'cancelled', 'all'], true)) {
@@ -33,14 +36,27 @@ class AccessRequestController extends Controller
         }
         $search = trim((string) $request->query('search', ''));
 
-        // Incoming approval queue for Admin / Super Admin / Project Manager
+        // Incoming approval queue for reviewers (scoped by branch & managed projects)
         $incomingRequests = null;
         $pendingIncomingCount = 0;
 
         if ($canReview) {
-            $manageableSiteIds = $user->isAdmin()
-                ? null
-                : Website::query()->whereIn('project_id', $user->managedProjects()->pluck('projects.id'))->pluck('id');
+            $scopedSitesQuery = $user->scopeBranchQuery(Website::query());
+            if ($branchId === 'hq') {
+                $scopedSitesQuery->whereNull('branch_id');
+            } elseif ($branchId !== '') {
+                $scopedSitesQuery->where('branch_id', (int) $branchId);
+            }
+
+            if ($user->hasPermission('websites.manage')) {
+                $manageableSiteIds = ($user->isBranchScoped() || $branchId !== '')
+                    ? (clone $scopedSitesQuery)->pluck('id')
+                    : null;
+            } else {
+                $manageableSiteIds = (clone $scopedSitesQuery)
+                    ->whereIn('project_id', $user->managedProjects()->pluck('projects.id'))
+                    ->pluck('id');
+            }
 
             $pendingQuery = AccessRequest::query()->where('status', AccessRequest::STATUS_PENDING);
             if ($manageableSiteIds !== null) {
@@ -84,19 +100,19 @@ class AccessRequestController extends Controller
         $requestableWebsites = collect();
         $myRequests = null;
 
-        if (! $user->isAdmin()) {
+        if ($canRequest) {
             $activePermittedSiteIds = $user->activeWebsitePermissions()->pluck('website_id');
             $pendingBySite = AccessRequest::query()
                 ->where('user_id', $user->id)
                 ->where('status', AccessRequest::STATUS_PENDING)
                 ->pluck('id', 'website_id');
 
-            $requestableWebsites = Website::query()
+            $requestableWebsites = $user->scopeBranchQuery(Website::query())
                 ->where('is_active', true)
                 ->whereNotIn('id', $activePermittedSiteIds)
                 ->with(['project:id,name,client_name'])
                 ->orderBy('name')
-                ->get(['id', 'name', 'url', 'platform_type', 'environment', 'connection_status', 'project_id', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role'])
+                ->get(['id', 'name', 'url', 'platform_type', 'environment', 'connection_status', 'project_id', 'branch_id', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role'])
                 ->map(fn (Website $site) => [
                     'id' => $site->id,
                     'name' => $site->name,
@@ -126,17 +142,23 @@ class AccessRequestController extends Controller
                 ->through(fn (AccessRequest $r) => $this->serializeRequest($r));
         }
 
+        $branches = $user->hasGlobalBranchScope()
+            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
         return Inertia::render('AccessRequests/Index', [
             'canReview' => $canReview,
-            'canRequest' => ! $user->isAdmin(),
+            'canRequest' => $canRequest,
             'incomingRequests' => $incomingRequests,
             'pendingIncomingCount' => $pendingIncomingCount,
             'requestableWebsites' => $requestableWebsites,
             'myRequests' => $myRequests,
+            'branches' => $branches,
             'wpRoles' => config('oneaccess.wp_roles'),
             'filters' => [
                 'status' => $statusFilter,
                 'search' => $search,
+                'branch_id' => $branchId,
             ],
         ]);
     }
@@ -146,8 +168,8 @@ class AccessRequestController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        if ($actor->isAdmin()) {
-            return back()->with('warning', 'Administrators already have full access to all connected websites.');
+        if ($actor->hasPermission('websites.direct_login')) {
+            return back()->with('warning', 'Your role already has direct login access to websites in your scope.');
         }
 
         $validated = $request->validate([
@@ -161,6 +183,10 @@ class AccessRequestController extends Controller
         $website = Website::query()->where('id', $validated['website_id'])->where('is_active', true)->first();
         if (! $website) {
             return back()->with('error', 'The selected website is not active or available for access requests.');
+        }
+
+        if (! $actor->canAccessBranch($website->branch_id)) {
+            abort(403, 'You can only request access to websites within your own branch.');
         }
 
         // Prevent requesting access to a site the user already has active permission for

@@ -4,6 +4,7 @@ use App\Http\Controllers\AccessRequestController;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\TwoFactorController;
+use App\Http\Controllers\BranchController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\InstallController;
@@ -12,6 +13,7 @@ use App\Http\Controllers\OneClickLoginController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SecurityAuditController;
 use App\Http\Controllers\SystemSettingsController;
 use App\Http\Controllers\WebsiteController;
@@ -51,79 +53,94 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     // 1. Centralised Dashboard
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
+    // 1b. Multi-Branch Management (Server Super Admin, Server Admin, Master Admin)
+    Route::middleware('permission:branches.view,branches.manage')->group(function (): void {
+        Route::get('/branches', [BranchController::class, 'index'])->name('branches.index');
+    });
+    Route::middleware('permission:branches.manage')->group(function (): void {
+        Route::post('/branches', [BranchController::class, 'store'])->name('branches.store');
+        Route::put('/branches/{branch}', [BranchController::class, 'update'])->name('branches.update');
+        Route::post('/branches/{branch}/rotate-key', [BranchController::class, 'rotateApiKey'])->name('branches.rotate-key');
+        Route::delete('/branches/{branch}', [BranchController::class, 'destroy'])->name('branches.destroy');
+    });
+
     // 2. Client Websites & One-Click Login
     Route::get('/websites', [WebsiteController::class, 'index'])->name('websites.index');
-    Route::post('/websites', [WebsiteController::class, 'store'])->middleware('role:super_admin,admin')->name('websites.store');
+    Route::post('/websites', [WebsiteController::class, 'store'])->middleware('permission:websites.manage')->name('websites.store');
     Route::get('/websites/{website}', [WebsiteController::class, 'show'])->name('websites.show');
-    Route::put('/websites/{website}', [WebsiteController::class, 'update'])->middleware('role:super_admin,admin')->name('websites.update');
-    Route::put('/websites/{website}/default-wp-user', [WebsiteController::class, 'updateDefaultWpUser'])->middleware('role:super_admin,admin')->name('websites.default-wp-user');
-    Route::delete('/websites/{website}', [WebsiteController::class, 'destroy'])->middleware('role:super_admin,admin')->name('websites.destroy');
-    Route::post('/websites/{website}/verify', [WebsiteController::class, 'verify'])->middleware('role:super_admin,admin')->name('websites.verify');
-    Route::post('/websites/{website}/health-check', [WebsiteController::class, 'healthCheck'])->middleware('role:super_admin,admin,project_manager')->name('websites.health');
-    Route::post('/websites/{website}/disconnect', [WebsiteController::class, 'disconnect'])->middleware('role:super_admin,admin')->name('websites.disconnect');
-    Route::post('/websites/{website}/regenerate-credentials', [WebsiteController::class, 'regenerateCredentials'])->middleware('role:super_admin,admin')->name('websites.regenerate');
+    Route::put('/websites/{website}', [WebsiteController::class, 'update'])->middleware('permission:websites.manage')->name('websites.update');
+    Route::put('/websites/{website}/default-wp-user', [WebsiteController::class, 'updateDefaultWpUser'])->middleware('permission:websites.manage')->name('websites.default-wp-user');
+    Route::delete('/websites/{website}', [WebsiteController::class, 'destroy'])->middleware('permission:websites.manage')->name('websites.destroy');
+    Route::post('/websites/{website}/verify', [WebsiteController::class, 'verify'])->middleware('permission:websites.manage')->name('websites.verify');
+    Route::post('/websites/{website}/health-check', [WebsiteController::class, 'healthCheck'])->middleware('permission:websites.health_check,websites.manage')->name('websites.health');
+    Route::post('/websites/{website}/disconnect', [WebsiteController::class, 'disconnect'])->middleware('permission:websites.manage')->name('websites.disconnect');
+    Route::post('/websites/{website}/regenerate-credentials', [WebsiteController::class, 'regenerateCredentials'])->middleware('permission:websites.manage')->name('websites.regenerate');
 
     // One-Click WordPress Admin Login Handoff (POST to prevent CSRF / link prefetching)
     Route::post('/websites/{website}/login', [OneClickLoginController::class, 'launch'])
         ->middleware('throttle:sso-launch')
         ->name('websites.one-click-login');
 
-    // 3. Employee Management (Admin / Super Admin)
-    Route::middleware('role:super_admin,admin')->group(function (): void {
+    // 3. Employee Management (Scoped by Branch & Role Hierarchy)
+    Route::middleware('permission:employees.view,employees.manage')->group(function (): void {
         Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
-        Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
         Route::get('/employees/{employee}', [EmployeeController::class, 'show'])->name('employees.show');
+    });
+    Route::middleware('permission:employees.manage')->group(function (): void {
+        Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
         Route::put('/employees/{employee}', [EmployeeController::class, 'update'])->name('employees.update');
         Route::post('/employees/{employee}/deactivate', [EmployeeController::class, 'deactivate'])->name('employees.deactivate');
         Route::post('/employees/{employee}/activate', [EmployeeController::class, 'activate'])->name('employees.activate');
         Route::post('/employees/{employee}/reset-2fa', [EmployeeController::class, 'resetTwoFactor'])->name('employees.reset-2fa');
     });
 
-    // 4. Project Management (Super Admin, Admin, Project Manager)
-    Route::middleware('role:super_admin,admin,project_manager')->group(function (): void {
+    // 4. Project Management (Scoped by Branch / Assigned Team Lead)
+    Route::middleware('permission:projects.view,projects.manage')->group(function (): void {
         Route::get('/projects', [ProjectController::class, 'index'])->name('projects.index');
-        Route::post('/projects', [ProjectController::class, 'store'])->middleware('role:super_admin,admin')->name('projects.store');
         Route::get('/projects/{project}', [ProjectController::class, 'show'])->name('projects.show');
-        Route::put('/projects/{project}', [ProjectController::class, 'update'])->middleware('role:super_admin,admin')->name('projects.update');
-        Route::delete('/projects/{project}', [ProjectController::class, 'destroy'])->middleware('role:super_admin,admin')->name('projects.destroy');
         Route::post('/projects/{project}/members', [ProjectController::class, 'syncMember'])->name('projects.members.sync');
         Route::delete('/projects/{project}/members/{employee}', [ProjectController::class, 'removeMember'])->name('projects.members.remove');
     });
+    Route::middleware('permission:projects.manage')->group(function (): void {
+        Route::post('/projects', [ProjectController::class, 'store'])->name('projects.store');
+        Route::put('/projects/{project}', [ProjectController::class, 'update'])->name('projects.update');
+        Route::delete('/projects/{project}', [ProjectController::class, 'destroy'])->name('projects.destroy');
+    });
 
-    // 5. Website Access Permissions (Super Admin, Admin, Project Manager)
-    Route::middleware('role:super_admin,admin,project_manager')->group(function (): void {
+    // 5. Website Access Permissions
+    Route::middleware('permission:permissions.manage')->group(function (): void {
         Route::get('/permissions', [PermissionController::class, 'index'])->name('permissions.index');
         Route::post('/permissions', [PermissionController::class, 'store'])->name('permissions.store');
         Route::post('/permissions/{permission}/revoke', [PermissionController::class, 'revoke'])->name('permissions.revoke');
     });
 
-    // 5b. Website Access Requests (Non-access users request access; Admins & PMs approve/reject)
+    // 5b. Website Access Requests (Employees request within own branch; Reviewers approve/reject within scope)
     Route::get('/access-requests', [AccessRequestController::class, 'index'])->name('access-requests.index');
     Route::post('/access-requests', [AccessRequestController::class, 'store'])->name('access-requests.store');
     Route::post('/access-requests/{accessRequest}/cancel', [AccessRequestController::class, 'cancel'])->name('access-requests.cancel');
-    Route::middleware('role:super_admin,admin,project_manager')->group(function (): void {
+    Route::middleware('permission:access_requests.review')->group(function (): void {
         Route::post('/access-requests/{accessRequest}/approve', [AccessRequestController::class, 'approve'])->name('access-requests.approve');
         Route::post('/access-requests/{accessRequest}/reject', [AccessRequestController::class, 'reject'])->name('access-requests.reject');
     });
 
-    // 6. Activity Logs (with Sorting, WordPress Logs Filter, CSV Export & Admin Bulk Delete)
+    // 6. Activity Logs (Scoped by Branch / Role)
     Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
     Route::get('/activity-logs/export', [ActivityLogController::class, 'export'])
-        ->middleware('role:super_admin,admin,project_manager')
+        ->middleware('permission:activity_logs.export')
         ->name('activity-logs.export');
     Route::delete('/activity-logs/bulk', [ActivityLogController::class, 'bulkDestroy'])
-        ->middleware('role:super_admin,admin')
+        ->middleware('permission:activity_logs.delete')
         ->name('activity-logs.bulk-destroy');
 
-    // 7. Security & Audit (Admin / Super Admin)
-    Route::middleware('role:super_admin,admin')->group(function (): void {
+    // 7. Security & Audit (Scoped by Branch)
+    Route::middleware('permission:security_audit.view')->group(function (): void {
         Route::get('/security-audit', [SecurityAuditController::class, 'index'])->name('security-audit.index');
         Route::post('/security-audit/revocations/{task}/retry', [SecurityAuditController::class, 'retryRevocation'])->name('security-audit.revocations.retry');
-        Route::delete('/security-audit/sessions/{sessionId}', [SecurityAuditController::class, 'terminateSession'])->name('security-audit.sessions.terminate');
+        Route::post('/security-audit/sessions/{sessionId}/terminate', [SecurityAuditController::class, 'terminateSession'])->name('security-audit.sessions.terminate');
     });
 
-    // 8. Integration Settings & Plugin Update Releases (Admin / Super Admin)
-    Route::middleware('role:super_admin,admin')->group(function (): void {
+    // 8. Integration Settings & Plugin Update Releases (Server Admin / Super Admin)
+    Route::middleware('permission:integrations.manage')->group(function (): void {
         Route::get('/integrations', [IntegrationSettingsController::class, 'index'])->name('integrations.index');
         Route::put('/integrations', [IntegrationSettingsController::class, 'update'])->name('integrations.update');
         Route::get('/integrations/plugin/download', [IntegrationSettingsController::class, 'downloadPlugin'])->name('integrations.plugin.download');
@@ -148,11 +165,17 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::post('/profile/2fa/email/disable', [ProfileController::class, 'disableEmailTwoFactor'])->name('profile.2fa.email.disable');
     Route::post('/profile/2fa/recovery-codes', [ProfileController::class, 'regenerateRecoveryCodes'])->name('profile.2fa.recovery');
 
-    // 10. System Settings & Platform GitHub Updates (Super Administrator Only)
+    // 10. Role Manager & System Settings (Server Super Administrator Only)
     Route::middleware('role:super_admin')->group(function (): void {
+        Route::get('/roles', [RoleController::class, 'index'])->name('roles.index');
+        Route::post('/roles', [RoleController::class, 'store'])->name('roles.store');
+        Route::put('/roles/{role}', [RoleController::class, 'update'])->name('roles.update');
+        Route::post('/roles/{role}/reset', [RoleController::class, 'resetDefaults'])->name('roles.reset');
+        Route::delete('/roles/{role}', [RoleController::class, 'destroy'])->name('roles.destroy');
+
         Route::get('/settings', [SystemSettingsController::class, 'index'])->name('settings.index');
         Route::put('/settings', [SystemSettingsController::class, 'update'])->name('settings.update');
-    Route::post('/settings/mail/test', [SystemSettingsController::class, 'sendTestEmail'])->name('settings.mail.test');
+        Route::post('/settings/mail/test', [SystemSettingsController::class, 'sendTestEmail'])->name('settings.mail.test');
         Route::post('/settings/prune-logs', [SystemSettingsController::class, 'pruneLogs'])->name('settings.prune-logs');
         Route::put('/settings/github', [SystemSettingsController::class, 'saveGitHubConfig'])->name('settings.github.save');
         Route::post('/settings/github/check', [SystemSettingsController::class, 'checkGitHubUpdate'])->name('settings.github.check');

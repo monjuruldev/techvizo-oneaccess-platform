@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\Branch;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Database\Eloquent\Builder;
@@ -49,13 +50,14 @@ class ActivityLogController extends Controller
                 'actor' => $l->actor?->only(['id', 'name', 'email']),
                 'target_user' => $l->targetUser?->only(['id', 'name', 'email']),
                 'website' => $l->website?->only(['id', 'name', 'url']),
+                'branch' => $l->branch?->only(['id', 'name', 'code']),
                 'ip_address' => $l->ip_address,
                 'metadata' => $l->metadata,
                 'created_at' => $l->created_at?->toIso8601String(),
             ]);
 
-        $employees = $user->isAdmin()
-            ? User::query()->orderBy('name')->get(['id', 'name', 'email'])
+        $employees = $user->hasPermission('activity_logs.view_all')
+            ? $user->scopeBranchQuery(User::query())->orderBy('name')->get(['id', 'name', 'email'])
             : collect([$user->only(['id', 'name', 'email'])]);
 
         $websites = $user->viewableWebsitesQuery()->orderBy('name')->get(['id', 'name', 'url']);
@@ -63,13 +65,18 @@ class ActivityLogController extends Controller
             ? $websites->firstWhere('id', (int) $filters['website_id'])
             : null;
 
+        $branches = $user->hasGlobalBranchScope()
+            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
         return Inertia::render('ActivityLogs/Index', [
             'logs' => $logs,
             'employees' => $employees,
             'websites' => $websites,
+            'branches' => $branches,
             'activeWebsite' => $activeWebsite,
             'filters' => array_merge($filters, ['per_page' => (string) $perPage]),
-            'canBulkDelete' => $user->isAdmin(),
+            'canBulkDelete' => $user->hasPermission('activity_logs.delete'),
         ]);
     }
 
@@ -77,7 +84,7 @@ class ActivityLogController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('activity_logs.delete'), 403);
 
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:200'],
@@ -85,7 +92,8 @@ class ActivityLogController extends Controller
         ]);
 
         $ids = array_values(array_unique(array_map('intval', $validated['ids'])));
-        $deleted = ActivityLog::query()->whereIn('id', $ids)->delete();
+        $deleteQuery = $actor->scopeBranchQuery(ActivityLog::query(), 'activity_logs.branch_id');
+        $deleted = $deleteQuery->whereIn('id', $ids)->delete();
 
         $this->audit->log('system', 'activity_logs.bulk_deleted', "Administrator deleted {$deleted} activity log record(s).", [
             'actor_id' => $actor->id,
@@ -99,7 +107,7 @@ class ActivityLogController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        abort_unless($user->isAdmin() || $user->isProjectManager(), 403);
+        abort_unless($user->hasPermission('activity_logs.export'), 403);
 
         $filters = $this->extractFilters($request);
         $query = $this->buildFilteredQuery($user, $filters);
@@ -152,6 +160,7 @@ class ActivityLogController extends Controller
         return [
             'search' => trim((string) $request->query('search', '')),
             'source' => (string) $request->query('source', ''),
+            'branch_id' => (string) $request->query('branch_id', ''),
             'employee_id' => (string) $request->query('employee_id', ''),
             'website_id' => (string) $request->query('website_id', ''),
             'category' => (string) $request->query('category', ''),
@@ -170,16 +179,25 @@ class ActivityLogController extends Controller
     private function buildFilteredQuery(User $user, array $filters): Builder
     {
         $query = ActivityLog::query()
-            ->with(['actor:id,name,email', 'targetUser:id,name,email', 'website:id,name,url']);
+            ->with(['actor:id,name,email', 'targetUser:id,name,email', 'website:id,name,url', 'branch:id,name,code']);
 
-        if ($user->isDeveloper()) {
-            $query->where(function (Builder $q) use ($user): void {
-                $q->where('actor_id', $user->id)->orWhere('target_user_id', $user->id);
-            });
-        } elseif ($user->isProjectManager()) {
+        if ($user->hasPermission('activity_logs.view_all')) {
+            $user->scopeBranchQuery($query, 'activity_logs.branch_id');
+            if ($user->hasGlobalBranchScope()) {
+                if ($filters['branch_id'] === 'hq') {
+                    $query->whereNull('activity_logs.branch_id');
+                } elseif ($filters['branch_id'] !== '') {
+                    $query->where('activity_logs.branch_id', (int) $filters['branch_id']);
+                }
+            }
+        } elseif ($user->hasPermission('permissions.manage') || $user->isTeamLead()) {
             $siteIds = $user->viewableWebsitesQuery()->pluck('id');
             $query->where(function (Builder $q) use ($user, $siteIds): void {
                 $q->where('actor_id', $user->id)->orWhereIn('website_id', $siteIds);
+            });
+        } else {
+            $query->where(function (Builder $q) use ($user): void {
+                $q->where('actor_id', $user->id)->orWhere('target_user_id', $user->id);
             });
         }
 

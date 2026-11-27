@@ -14,6 +14,7 @@ class ActivityLog extends Model
         'target_user_id',
         'website_id',
         'project_id',
+        'branch_id',
         'source',
         'external_log_id',
         'category',
@@ -53,5 +54,10 @@ class ActivityLog extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
     }
 }

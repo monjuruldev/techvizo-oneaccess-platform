@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\AccessRequest;
 use App\Models\RevocationTask;
 use App\Models\SystemSetting;
+use App\Models\User;
 use App\Models\Website;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -25,36 +26,68 @@ class HandleInertiaRequests extends Middleware
             return parent::share($request);
         }
 
+        /** @var User|null $user */
         $user = $request->user();
         $pendingRevocations = 0;
         $pendingAccessRequests = 0;
 
-        if ($user && $user->isAdmin()) {
+        if ($user && $user->hasPermission('security_audit.view')) {
             try {
                 if (Schema::hasTable('revocation_tasks')) {
-                    $pendingRevocations = RevocationTask::query()
-                        ->whereIn('status', [RevocationTask::STATUS_PENDING, RevocationTask::STATUS_FAILED])
-                        ->count();
+                    $revQuery = RevocationTask::query()
+                        ->whereIn('status', [RevocationTask::STATUS_PENDING, RevocationTask::STATUS_FAILED]);
+
+                    if ($user->isBranchScoped()) {
+                        $branchSiteIds = $user->scopeBranchQuery(Website::query())->pluck('id');
+                        $revQuery->whereIn('website_id', $branchSiteIds);
+                    }
+
+                    $pendingRevocations = $revQuery->count();
                 }
             } catch (\Throwable) {
                 $pendingRevocations = 0;
             }
         }
 
-        if ($user && ($user->isAdmin() || $user->isProjectManager())) {
+        if ($user && $user->hasPermission('access_requests.review')) {
             try {
                 if (Schema::hasTable('access_requests')) {
                     $reqQuery = AccessRequest::query()->where('status', AccessRequest::STATUS_PENDING);
-                    if (! $user->isAdmin()) {
-                        $managedSiteIds = Website::query()
+
+                    if ($user->hasPermission('websites.manage')) {
+                        if ($user->isBranchScoped()) {
+                            $branchSiteIds = $user->scopeBranchQuery(Website::query())->pluck('id');
+                            $reqQuery->whereIn('website_id', $branchSiteIds);
+                        }
+                    } else {
+                        $managedSiteIds = $user->scopeBranchQuery(Website::query())
                             ->whereIn('project_id', $user->managedProjects()->pluck('projects.id'))
                             ->pluck('id');
                         $reqQuery->whereIn('website_id', $managedSiteIds);
                     }
+
                     $pendingAccessRequests = $reqQuery->count();
                 }
             } catch (\Throwable) {
                 $pendingAccessRequests = 0;
+            }
+        }
+
+        $branchSummary = null;
+        if ($user && $user->branch_id) {
+            try {
+                $branch = $user->branch;
+                if ($branch) {
+                    $branchSummary = [
+                        'id' => $branch->id,
+                        'name' => $branch->name,
+                        'code' => $branch->code,
+                        'status' => $branch->status,
+                        'api_key' => $user->hasPermission('websites.manage') ? $branch->encodedApiKey() : null,
+                    ];
+                }
+            } catch (\Throwable) {
+                $branchSummary = null;
             }
         }
 
@@ -68,18 +101,29 @@ class HandleInertiaRequests extends Middleware
                     'email' => $user->email,
                     'role' => $user->role,
                     'role_label' => $user->roleLabel(),
+                    'role_scope' => $user->roleScope(),
+                    'has_global_branch_scope' => $user->hasGlobalBranchScope(),
+                    'branch_id' => $user->branch_id,
+                    'branch' => $branchSummary,
                     'job_title' => $user->job_title,
                     'department' => $user->department,
                     'is_active' => $user->is_active,
                     'two_factor_enabled' => $user->hasTwoFactorEnabled(),
-                    'can_manage_employees' => $user->isAdmin(),
-                    'can_manage_websites' => $user->isAdmin(),
-                    'can_manage_projects' => $user->isAdmin() || $user->isProjectManager(),
-                    'can_manage_permissions' => $user->isAdmin() || $user->isProjectManager(),
-                    'can_view_audit' => $user->isAdmin() || $user->isProjectManager(),
-                    'can_manage_security' => $user->isAdmin(),
-                    'can_manage_integrations' => $user->isAdmin(),
+                    'permissions' => $user->resolvedPermissions(),
+                    'can_view_branches' => $user->hasPermission('branches.view') && $user->hasGlobalBranchScope(),
+                    'can_manage_branches' => $user->hasPermission('branches.manage') && $user->hasGlobalBranchScope(),
+                    'can_manage_employees' => $user->hasPermission('employees.view') || $user->hasPermission('employees.manage'),
+                    'can_edit_employees' => $user->hasPermission('employees.manage'),
+                    'can_manage_websites' => $user->hasPermission('websites.manage'),
+                    'can_manage_projects' => $user->hasPermission('projects.view') || $user->hasPermission('projects.manage'),
+                    'can_create_projects' => $user->hasPermission('projects.manage'),
+                    'can_manage_permissions' => $user->hasPermission('permissions.manage'),
+                    'can_review_access_requests' => $user->hasPermission('access_requests.review'),
+                    'can_view_audit' => $user->hasPermission('activity_logs.view_all') || $user->hasPermission('activity_logs.export'),
+                    'can_manage_security' => $user->hasPermission('security_audit.view'),
+                    'can_manage_integrations' => $user->hasPermission('integrations.manage'),
                     'can_manage_settings' => $user->isSuperAdmin(),
+                    'can_manage_roles' => $user->isSuperAdmin(),
                     'is_super_admin' => $user->isSuperAdmin(),
                 ] : null,
             ],

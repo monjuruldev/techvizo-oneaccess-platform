@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AccessRequest;
 use App\Models\ActivityLog;
+use App\Models\Branch;
 use App\Models\LoginToken;
 use App\Models\Project;
 use App\Models\RevocationTask;
@@ -22,15 +23,21 @@ class DashboardController extends Controller
         $search = trim((string) $request->query('search', ''));
         $platform = (string) $request->query('platform', '');
         $status = (string) $request->query('status', '');
+        $branchId = $user->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
         $baseSitesQuery = $user->viewableWebsitesQuery();
+        if ($branchId === 'hq') {
+            $baseSitesQuery->whereNull('websites.branch_id');
+        } elseif ($branchId !== '') {
+            $baseSitesQuery->where('websites.branch_id', (int) $branchId);
+        }
 
         $totalWebsites = (clone $baseSitesQuery)->count();
         $connectedWebsites = (clone $baseSitesQuery)->where('connection_status', Website::STATUS_CONNECTED)->where('is_active', true)->count();
         $inactiveWebsites = $totalWebsites - $connectedWebsites;
 
         $websitesQuery = (clone $baseSitesQuery)
-            ->with(['project:id,name,code,client_name'])
+            ->with(['project:id,name,code,client_name,tier_priority', 'branch:id,name,code'])
             ->withCount(['activePermissions as assigned_employees_count']);
 
         if ($search !== '') {
@@ -76,30 +83,39 @@ class DashboardController extends Controller
                     'total_updates_count' => $site->totalUpdatesCount(),
                     'last_connected_at' => $site->last_connected_at?->toIso8601String(),
                     'last_health_latency_ms' => $site->last_health_latency_ms,
+                    'branch' => $site->branch?->only(['id', 'name', 'code']),
                     'project' => $site->project ? [
                         'id' => $site->project->id,
                         'name' => $site->project->name,
                         'client_name' => $site->project->client_name,
+                        'tier_priority' => $site->project->tier_priority,
                     ] : null,
                     'assigned_employees_count' => $site->assigned_employees_count,
-                    'wp_role' => $perm?->wp_role ?? ($user->isAdmin() ? 'administrator' : null),
+                    'wp_role' => $perm?->wp_role ?? ($user->hasPermission('websites.direct_login') ? ($site->default_wp_role ?: 'administrator') : null),
                     'can_login' => $permittedRole !== null,
                 ];
             });
 
-        // Recent login & platform activities scoped by role
+        // Recent login & platform activities scoped by branch & role
         $activityQuery = ActivityLog::query()
-            ->with(['actor:id,name,email', 'website:id,name,url'])
+            ->with(['actor:id,name,email', 'website:id,name,url', 'branch:id,name,code'])
             ->latest('created_at');
 
-        if ($user->isDeveloper()) {
-            $activityQuery->where(function ($q) use ($user): void {
-                $q->where('actor_id', $user->id)->orWhere('target_user_id', $user->id);
-            });
-        } elseif ($user->isProjectManager()) {
+        if ($user->hasPermission('activity_logs.view_all')) {
+            $user->scopeBranchQuery($activityQuery, 'activity_logs.branch_id');
+            if ($branchId === 'hq') {
+                $activityQuery->whereNull('activity_logs.branch_id');
+            } elseif ($branchId !== '') {
+                $activityQuery->where('activity_logs.branch_id', (int) $branchId);
+            }
+        } elseif ($user->hasPermission('permissions.manage') || $user->isTeamLead()) {
             $siteIds = $user->viewableWebsitesQuery()->pluck('id');
             $activityQuery->where(function ($q) use ($user, $siteIds): void {
                 $q->where('actor_id', $user->id)->orWhereIn('website_id', $siteIds);
+            });
+        } else {
+            $activityQuery->where(function ($q) use ($user): void {
+                $q->where('actor_id', $user->id)->orWhere('target_user_id', $user->id);
             });
         }
 
@@ -107,66 +123,109 @@ class DashboardController extends Controller
             ->paginate(10, ['*'], 'logs_page')
             ->withQueryString()
             ->through(fn (ActivityLog $log) => [
-            'id' => $log->id,
-            'source' => $log->source ?? 'platform',
-            'category' => $log->category,
-            'event' => $log->event,
-            'severity' => $log->severity,
-            'status' => $log->status,
-            'message' => $log->message,
-            'actor' => $log->actor?->only(['id', 'name', 'email']),
-            'website' => $log->website?->only(['id', 'name', 'url']),
-            'metadata' => $log->metadata,
-            'ip_address' => $log->ip_address,
-            'created_at' => $log->created_at?->toIso8601String(),
-        ]);
+                'id' => $log->id,
+                'source' => $log->source ?? 'platform',
+                'category' => $log->category,
+                'event' => $log->event,
+                'severity' => $log->severity,
+                'status' => $log->status,
+                'message' => $log->message,
+                'actor' => $log->actor?->only(['id', 'name', 'email']),
+                'website' => $log->website?->only(['id', 'name', 'url']),
+                'branch' => $log->branch?->only(['id', 'name', 'code']),
+                'metadata' => $log->metadata,
+                'ip_address' => $log->ip_address,
+                'created_at' => $log->created_at?->toIso8601String(),
+            ]);
 
         $pendingAccessRequests = 0;
-        if ($user->isAdmin()) {
-            $pendingAccessRequests = AccessRequest::query()->where('status', AccessRequest::STATUS_PENDING)->count();
-        } elseif ($user->isProjectManager()) {
-            $managedSiteIds = Website::query()->whereIn('project_id', $user->managedProjects()->pluck('projects.id'))->pluck('id');
-            $pendingAccessRequests = AccessRequest::query()
-                ->where('status', AccessRequest::STATUS_PENDING)
-                ->whereIn('website_id', $managedSiteIds)
-                ->count();
+        if ($user->hasPermission('access_requests.review')) {
+            $reqQuery = AccessRequest::query()->where('status', AccessRequest::STATUS_PENDING);
+            if ($user->hasPermission('websites.manage')) {
+                $scopedSiteIds = (clone $baseSitesQuery)->pluck('id');
+                if ($user->isBranchScoped() || $branchId !== '') {
+                    $reqQuery->whereIn('website_id', $scopedSiteIds);
+                }
+            } else {
+                $managedSiteIds = $user->scopeBranchQuery(Website::query())
+                    ->whereIn('project_id', $user->managedProjects()->pluck('projects.id'))
+                    ->pluck('id');
+                $reqQuery->whereIn('website_id', $managedSiteIds);
+            }
+            $pendingAccessRequests = $reqQuery->count();
+        }
+
+        $canViewEmployees = $user->hasPermission('employees.view') || $user->hasPermission('employees.manage');
+        $empQuery = $user->scopeBranchQuery(User::query());
+        if ($branchId === 'hq') {
+            $empQuery->whereNull('branch_id');
+        } elseif ($branchId !== '') {
+            $empQuery->where('branch_id', (int) $branchId);
+        }
+
+        $projQuery = $user->hasPermission('projects.manage')
+            ? $user->scopeBranchQuery(Project::query())->where('status', Project::STATUS_ACTIVE)
+            : $user->projects()->where('status', Project::STATUS_ACTIVE);
+        if ($user->hasPermission('projects.manage')) {
+            if ($branchId === 'hq') {
+                $projQuery->whereNull('branch_id');
+            } elseif ($branchId !== '') {
+                $projQuery->where('branch_id', (int) $branchId);
+            }
+        }
+
+        $scopedSiteIdsForStats = ($user->isBranchScoped() || $branchId !== '') ? (clone $baseSitesQuery)->pluck('id') : null;
+
+        $securityEventsQuery = ActivityLog::query()
+            ->where('created_at', '>=', now()->subDay())
+            ->where(function ($q): void {
+                $q->where('status', 'failure')->orWhereIn('severity', ['warning', 'critical']);
+            });
+        $user->scopeBranchQuery($securityEventsQuery, 'activity_logs.branch_id');
+        if ($branchId === 'hq') {
+            $securityEventsQuery->whereNull('activity_logs.branch_id');
+        } elseif ($branchId !== '') {
+            $securityEventsQuery->where('activity_logs.branch_id', (int) $branchId);
+        }
+
+        $revQuery = RevocationTask::query()->whereIn('status', [RevocationTask::STATUS_PENDING, RevocationTask::STATUS_FAILED]);
+        if ($scopedSiteIdsForStats !== null) {
+            $revQuery->whereIn('website_id', $scopedSiteIdsForStats);
         }
 
         $stats = [
             'total_websites' => $totalWebsites,
             'connected_websites' => $connectedWebsites,
             'inactive_websites' => $inactiveWebsites,
-            'total_employees' => $user->isAdmin() ? User::query()->count() : null,
-            'active_employees' => $user->isAdmin() ? User::query()->where('is_active', true)->count() : null,
-            'total_projects' => $user->isAdmin()
-                ? Project::query()->where('status', Project::STATUS_ACTIVE)->count()
-                : $user->projects()->where('status', Project::STATUS_ACTIVE)->count(),
+            'total_employees' => $canViewEmployees ? (clone $empQuery)->count() : null,
+            'active_employees' => $canViewEmployees ? (clone $empQuery)->where('is_active', true)->count() : null,
+            'total_projects' => $projQuery->count(),
             'logins_24h' => LoginToken::query()
-                ->when(! $user->isAdmin(), fn ($q) => $q->where('user_id', $user->id))
+                ->when(! $user->hasPermission('activity_logs.view_all'), fn ($q) => $q->where('user_id', $user->id))
+                ->when($user->hasPermission('activity_logs.view_all') && $scopedSiteIdsForStats !== null, fn ($q) => $q->whereIn('website_id', $scopedSiteIdsForStats))
                 ->where('created_at', '>=', now()->subDay())
                 ->count(),
-            'security_events_24h' => $user->isAdmin()
-                ? ActivityLog::query()
-                    ->where('created_at', '>=', now()->subDay())
-                    ->where(function ($q): void {
-                        $q->where('status', 'failure')->orWhereIn('severity', ['warning', 'critical']);
-                    })->count()
-                : 0,
-            'pending_revocations' => $user->isAdmin()
-                ? RevocationTask::query()->whereIn('status', [RevocationTask::STATUS_PENDING, RevocationTask::STATUS_FAILED])->count()
-                : 0,
+            'security_events_24h' => $user->hasPermission('security_audit.view') ? $securityEventsQuery->count() : 0,
+            'pending_revocations' => $user->hasPermission('security_audit.view') ? $revQuery->count() : 0,
             'pending_access_requests' => $pendingAccessRequests,
         ];
+
+        $branches = $user->hasGlobalBranchScope()
+            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
 
         return Inertia::render('Dashboard/Index', [
             'stats' => $stats,
             'websites' => $websites,
             'recentActivities' => $recentActivities,
+            'branches' => $branches,
             'filters' => [
                 'search' => $search,
                 'platform' => $platform,
                 'status' => $status,
+                'branch_id' => $branchId,
             ],
+            'platforms' => config('oneaccess.platforms'),
         ]);
     }
 }

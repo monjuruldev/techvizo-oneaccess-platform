@@ -3,8 +3,11 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import {
     Activity,
     ArrowUpRight,
+    Building2,
+    Check,
     CheckCircle2,
     Clock,
+    Copy,
     Eye,
     Globe,
     Inbox,
@@ -18,22 +21,36 @@ import {
 } from 'lucide-react';
 import ActivityLogModal from '@/Components/ActivityLogModal';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import BranchBadge from '@/Components/BranchBadge';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function DashboardIndex({ stats, websites, recentActivities, filters }) {
+export default function DashboardIndex({ stats, websites, recentActivities, branches = [], filters = {} }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [selectedLog, setSelectedLog] = useState(null);
+    const [copiedBranchKey, setCopiedBranchKey] = useState(false);
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/dashboard', {
         search: filters.search || '',
         platform: filters.platform || '',
         status: filters.status || '',
+        branch_id: filters.branch_id || '',
     });
+
+    const copyBranchKey = async () => {
+        if (!user?.branch?.api_key) return;
+        try {
+            await navigator.clipboard.writeText(user.branch.api_key);
+            setCopiedBranchKey(true);
+            setTimeout(() => setCopiedBranchKey(false), 2000);
+        } catch {
+            // Clipboard unavailable
+        }
+    };
 
     const websiteRows = websites?.data || [];
     const activityRows = recentActivities?.data || [];
@@ -111,6 +128,38 @@ export default function DashboardIndex({ stats, websites, recentActivities, filt
             }
         >
             <Head title="Dashboard" />
+
+            {/* Branch WP Auto-Connect Key Strip for Branch Website Managers */}
+            {user?.branch?.api_key && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200/80 bg-indigo-50/60 px-5 py-3.5 text-sm">
+                    <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
+                            <Building2 className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <div>
+                            <p className="text-xs font-semibold text-indigo-950">
+                                {user.branch.name} ({user.branch.code}) — WordPress Auto-Connect API Key
+                            </p>
+                            <p className="text-[11px] text-indigo-800/80">
+                                Paste this key into Techvizo/RMB Connect on any WordPress site to bind it directly to your branch.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <code className="max-w-[180px] truncate rounded-lg border border-indigo-200 bg-white px-2.5 py-1 font-mono text-xs text-zinc-800">
+                            {user.branch.api_key}
+                        </code>
+                        <button
+                            type="button"
+                            onClick={copyBranchKey}
+                            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3 text-xs font-semibold text-white transition hover:bg-zinc-800"
+                        >
+                            {copiedBranchKey ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                            <span>{copiedBranchKey ? 'Copied' : 'Copy Key'}</span>
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {/* Pending Access Requests Strip for Admins / Project Managers */}
             {stats.pending_access_requests > 0 && (
@@ -232,6 +281,25 @@ export default function DashboardIndex({ stats, websites, recentActivities, filt
                                 <option value="woocommerce">WooCommerce</option>
                             </select>
 
+                            {branches.length > 0 && (
+                                <select
+                                    id="dash-branch"
+                                    name="branch_id"
+                                    aria-label="Filter by branch"
+                                    value={f.branch_id}
+                                    onChange={(e) => updateInstant({ branch_id: e.target.value })}
+                                    className="min-h-[38px] border px-3 text-xs text-zinc-700"
+                                >
+                                    <option value="">All Branches</option>
+                                    <option value="hq">HQ / Server</option>
+                                    {branches.map((b) => (
+                                        <option key={b.id} value={String(b.id)}>
+                                            {b.name} ({b.code})
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+
                             <select
                                 id="dash-status"
                                 name="status"
@@ -247,10 +315,10 @@ export default function DashboardIndex({ stats, websites, recentActivities, filt
                                 <option value="disconnected">Disconnected</option>
                             </select>
 
-                            {(f.search || f.platform || f.status) && (
+                            {(f.search || f.platform || f.status || f.branch_id) && (
                                 <button
                                     type="button"
-                                    onClick={() => reset({ search: '', platform: '', status: '' })}
+                                    onClick={() => reset({ search: '', platform: '', status: '', branch_id: '' })}
                                     className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
                                 >
                                     Reset
@@ -302,6 +370,7 @@ export default function DashboardIndex({ stats, websites, recentActivities, filt
                                                         {site.name}
                                                     </Link>
                                                     <StatusBadge status={site.connection_status} />
+                                                    {site.branch && <BranchBadge branch={site.branch} fallback={null} />}
                                                     {site.total_updates_count > 0 && (
                                                         <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                                                             {site.total_updates_count} update(s)

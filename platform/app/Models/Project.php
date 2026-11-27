@@ -29,6 +29,7 @@ class Project extends Model
     ];
 
     protected $fillable = [
+        'branch_id',
         'name',
         'code',
         'client_name',
@@ -37,6 +38,11 @@ class Project extends Model
         'tier_priority',
         'created_by',
     ];
+
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
 
     public function tierLabel(): string
     {

@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { ArrowLeft, Trash2, UserPlus } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import BranchBadge from '@/Components/BranchBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 
-export default function ProjectsShow({ project, employees, projectTiers = {}, canEditProject }) {
+export default function ProjectsShow({ project, employees, branches = [], projectTiers = {}, canEditProject }) {
     const [showDelete, setShowDelete] = useState(false);
     const websitesPage = useClientPagination(project.websites || [], 10);
     const membersPage = useClientPagination(project.members || [], 10);
@@ -25,6 +26,7 @@ export default function ProjectsShow({ project, employees, projectTiers = {}, ca
         description: project.description || '',
         status: project.status,
         tier_priority: project.tier_priority || 'tier_3',
+        branch_id: project.branch_id ? String(project.branch_id) : '',
     });
 
     const addMember = (e) => {
@@ -65,7 +67,8 @@ export default function ProjectsShow({ project, employees, projectTiers = {}, ca
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                         <h2 className="text-base font-bold text-slate-900">Project Details</h2>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            {(project.branch || branches.length > 0) && <BranchBadge branch={project.branch} />}
                             <TierBadge tier={project.tier_priority} />
                             <StatusBadge status={project.status} />
                         </div>
@@ -105,6 +108,24 @@ export default function ProjectsShow({ project, employees, projectTiers = {}, ca
                                     </select>
                                 </div>
                             </div>
+                            {branches.length > 0 && (
+                                <div className="space-y-1">
+                                    <label htmlFor="pe-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
+                                    <select
+                                        id="pe-branch"
+                                        value={editForm.data.branch_id}
+                                        onChange={(e) => editForm.setData('branch_id', e.target.value)}
+                                        className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                                    >
+                                        <option value="">HQ / Server (Unassigned Branch)</option>
+                                        {branches.map((b) => (
+                                            <option key={b.id} value={String(b.id)}>
+                                                {b.name} ({b.code})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
                             <div className="space-y-1">
                                 <label htmlFor="pe-desc" className="block text-xs font-semibold text-slate-600">Description</label>
                                 <textarea id="pe-desc" rows={2} value={editForm.data.description} onChange={(e) => editForm.setData('description', e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 text-sm" />

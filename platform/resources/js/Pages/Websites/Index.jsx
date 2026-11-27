@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { KeyRound, Loader2, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import BranchBadge from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
@@ -10,7 +11,7 @@ import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function WebsitesIndex({ websites, projects, projectTiers = {}, filters, platforms }) {
+export default function WebsitesIndex({ websites, projects, branches = [], projectTiers = {}, filters = {}, platforms }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
@@ -21,12 +22,14 @@ export default function WebsitesIndex({ websites, projects, projectTiers = {}, f
         platform: filters.platform || '',
         project_id: filters.project_id || '',
         tier_priority: filters.tier_priority || '',
+        branch_id: filters.branch_id || '',
     });
 
     const form = useForm({
         name: '',
         url: 'https://',
         project_id: '',
+        branch_id: '',
         platform_type: 'wordpress',
         environment: 'production',
         admin_path: '/wp-admin/',
@@ -107,6 +110,25 @@ export default function WebsitesIndex({ websites, projects, projectTiers = {}, f
                         </div>
                     </div>
 
+                    {branches.length > 0 && (
+                        <div className="w-40 space-y-1">
+                            <label htmlFor="ws-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
+                            <select
+                                id="ws-branch"
+                                name="branch_id"
+                                value={f.branch_id}
+                                onChange={(e) => updateInstant({ branch_id: e.target.value })}
+                                className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                            >
+                                <option value="">All Branches</option>
+                                <option value="hq">HQ / Server</option>
+                                {branches.map((b) => (
+                                    <option key={b.id} value={String(b.id)}>{b.name}</option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+
                     <div className="w-40 space-y-1">
                         <label htmlFor="ws-project" className="block text-xs font-semibold text-slate-600">Project</label>
                         <select
@@ -172,10 +194,10 @@ export default function WebsitesIndex({ websites, projects, projectTiers = {}, f
                         </select>
                     </div>
 
-                    {(f.search || f.project_id || f.tier_priority || f.platform || f.status) && (
+                    {(f.search || f.project_id || f.tier_priority || f.platform || f.status || f.branch_id) && (
                         <button
                             type="button"
-                            onClick={() => reset({ search: '', project_id: '', tier_priority: '', platform: '', status: '' })}
+                            onClick={() => reset({ search: '', project_id: '', tier_priority: '', platform: '', status: '', branch_id: '' })}
                             className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
@@ -193,9 +215,12 @@ export default function WebsitesIndex({ websites, projects, projectTiers = {}, f
                 {websites.data.map((site) => (
                     <tr key={site.id} className="hover:bg-slate-50/80">
                         <th scope="row" className="px-4 py-3.5 text-left font-medium">
-                            <Link href={`/websites/${site.id}`} className="font-semibold text-slate-900 hover:text-sky-700">
-                                {site.name}
-                            </Link>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Link href={`/websites/${site.id}`} className="font-semibold text-slate-900 hover:text-sky-700">
+                                    {site.name}
+                                </Link>
+                                {site.branch && <BranchBadge branch={site.branch} fallback={null} />}
+                            </div>
                             <div className="text-xs font-normal text-slate-500">{site.url}</div>
                         </th>
                         <td data-label="Project" className="px-4 py-3.5 text-xs text-slate-600">
@@ -403,6 +428,28 @@ export default function WebsitesIndex({ websites, projects, projectTiers = {}, f
                             />
                         </div>
                     </div>
+
+                    {branches.length > 0 && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="site-branch" className="block text-sm font-semibold text-slate-800">
+                                Branch Assignment
+                            </label>
+                            <select
+                                id="site-branch"
+                                name="branch_id"
+                                value={form.data.branch_id}
+                                onChange={(e) => form.setData('branch_id', e.target.value)}
+                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
+                            >
+                                <option value="">HQ / Server (or inherit from selected Project)</option>
+                                {branches.map((b) => (
+                                    <option key={b.id} value={String(b.id)}>
+                                        {b.name} ({b.code})
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
 
                     <div className="space-y-1.5">
                         <label htmlFor="site-notes" className="block text-sm font-semibold text-slate-800">

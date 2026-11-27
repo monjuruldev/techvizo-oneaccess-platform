@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { Loader2, Lock, Search, ShieldCheck, UserPlus } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import BranchBadge from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
@@ -9,26 +10,42 @@ import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function EmployeesIndex({ employees, roles, allRoles, userManagementPolicy, filters }) {
+export default function EmployeesIndex({
+    employees,
+    roles = {},
+    allRoles = {},
+    roleScopesBySlug = {},
+    branches = [],
+    canManageEmployees = true,
+    userManagementPolicy,
+    filters = {},
+}) {
     const { auth } = usePage().props;
     const [showCreate, setShowCreate] = useState(false);
     const isBlocked = Boolean(userManagementPolicy?.blocked);
+    const defaultRole = roles.employee ? 'employee' : Object.keys(roles)[0] || 'employee';
+
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/employees', {
         search: filters.search || '',
         role: filters.role || '',
         status: filters.status || '',
+        branch_id: filters.branch_id || '',
     });
 
     const form = useForm({
         name: '',
         email: '',
-        role: 'developer',
+        role: defaultRole,
+        branch_id: '',
         job_title: '',
         department: '',
         phone: '',
         password: '',
         password_confirmation: '',
     });
+
+    const selectedRoleScope = roleScopesBySlug[form.data.role] || 'branch';
+    const showBranchSelect = branches.length > 0 && selectedRoleScope === 'branch';
 
     const handleFilter = (e) => {
         e.preventDefault();
@@ -50,21 +67,23 @@ export default function EmployeesIndex({ employees, roles, allRoles, userManagem
             title="Employee Management"
             subtitle="Create employee accounts, enforce role-based access, and execute immediate offboarding revocation."
             actions={
-                !isBlocked ? (
-                    <button
-                        type="button"
-                        onClick={() => setShowCreate(true)}
-                        className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white hover:bg-zinc-800"
-                    >
-                        <UserPlus className="h-4 w-4" aria-hidden="true" />
-                        <span>Add Employee</span>
-                    </button>
-                ) : (
-                    <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900">
-                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>User Creation Blocked by Policy</span>
-                    </span>
-                )
+                canManageEmployees ? (
+                    !isBlocked ? (
+                        <button
+                            type="button"
+                            onClick={() => setShowCreate(true)}
+                            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white hover:bg-zinc-800"
+                        >
+                            <UserPlus className="h-4 w-4" aria-hidden="true" />
+                            <span>Add Employee</span>
+                        </button>
+                    ) : (
+                        <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900">
+                            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>User Creation Blocked by Policy</span>
+                        </span>
+                    )
+                ) : null
             }
         >
             <Head title="Employee Management" />
@@ -125,6 +144,25 @@ export default function EmployeesIndex({ employees, roles, allRoles, userManagem
                         </select>
                     </div>
 
+                    {branches.length > 0 && (
+                        <div className="w-44 space-y-1">
+                            <label htmlFor="emp-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
+                            <select
+                                id="emp-branch"
+                                name="branch_id"
+                                value={f.branch_id}
+                                onChange={(e) => updateInstant({ branch_id: e.target.value })}
+                                className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                            >
+                                <option value="">All Branches</option>
+                                <option value="hq">HQ / Server</option>
+                                {branches.map((b) => (
+                                    <option key={b.id} value={String(b.id)}>{b.name}</option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+
                     <div className="w-36 space-y-1">
                         <label htmlFor="emp-status" className="block text-xs font-semibold text-slate-600">Account</label>
                         <select id="emp-status" name="status" value={f.status} onChange={(e) => updateInstant({ status: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
@@ -134,10 +172,10 @@ export default function EmployeesIndex({ employees, roles, allRoles, userManagem
                         </select>
                     </div>
 
-                    {(f.search || f.role || f.status) && (
+                    {(f.search || f.role || f.status || f.branch_id) && (
                         <button
                             type="button"
-                            onClick={() => reset({ search: '', role: '', status: '' })}
+                            onClick={() => reset({ search: '', role: '', status: '', branch_id: '' })}
                             className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
@@ -148,7 +186,16 @@ export default function EmployeesIndex({ employees, roles, allRoles, userManagem
 
             <ResponsiveTable
                 caption="OneAccess employee directory"
-                headers={['Employee', 'Role', 'Status', '2FA', 'Assigned Sites', 'Last Login', 'Actions']}
+                headers={[
+                    'Employee',
+                    'Role',
+                    ...(branches.length > 0 ? ['Branch'] : []),
+                    'Status',
+                    '2FA',
+                    'Assigned Sites',
+                    'Last Login',
+                    'Actions',
+                ]}
                 isEmpty={employees.data.length === 0}
                 emptyText="No employees match your filter."
             >
@@ -168,6 +215,11 @@ export default function EmployeesIndex({ employees, roles, allRoles, userManagem
                         <td data-label="Role" className="px-4 py-3.5 text-xs font-semibold text-slate-700">
                             {emp.role_label}
                         </td>
+                        {branches.length > 0 && (
+                            <td data-label="Branch" className="px-4 py-3.5">
+                                <BranchBadge branch={emp.branch} fallback={emp.branch_id ? 'Branch' : 'Global / HQ'} />
+                            </td>
+                        )}
                         <td data-label="Status" className="px-4 py-3.5">
                             <StatusBadge status={emp.is_active ? 'active' : 'inactive'} label={emp.is_active ? 'Active' : 'Offboarded'} />
                         </td>
@@ -229,17 +281,60 @@ export default function EmployeesIndex({ employees, roles, allRoles, userManagem
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
                             <label htmlFor="c-role" className="block text-sm font-semibold text-slate-800">Platform Role *</label>
-                            <select id="c-role" name="role" value={form.data.role} onChange={(e) => form.setData('role', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
+                            <select
+                                id="c-role"
+                                name="role"
+                                value={form.data.role}
+                                onChange={(e) => {
+                                    const nextRole = e.target.value;
+                                    const nextScope = roleScopesBySlug[nextRole] || 'branch';
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        role: nextRole,
+                                        branch_id: nextScope === 'branch' ? prev.branch_id : '',
+                                    }));
+                                }}
+                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
+                            >
                                 {Object.entries(roles).map(([val, label]) => (
                                     <option key={val} value={val}>{label}</option>
                                 ))}
                             </select>
+                            {form.errors.role && <p role="alert" className="text-xs text-rose-600">{form.errors.role}</p>}
                         </div>
                         <div className="space-y-1.5">
                             <label htmlFor="c-title" className="block text-sm font-semibold text-slate-800">Job Title</label>
                             <input id="c-title" name="job_title" type="text" value={form.data.job_title} onChange={(e) => form.setData('job_title', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5" />
                         </div>
                     </div>
+
+                    {showBranchSelect && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="c-branch" className="block text-sm font-semibold text-slate-800">
+                                Assigned Branch {form.data.role === 'branch_admin' && <span className="text-rose-600">*</span>}
+                            </label>
+                            <select
+                                id="c-branch"
+                                name="branch_id"
+                                required={form.data.role === 'branch_admin'}
+                                value={form.data.branch_id}
+                                onChange={(e) => form.setData('branch_id', e.target.value)}
+                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
+                            >
+                                <option value="">
+                                    {form.data.role === 'branch_admin'
+                                        ? 'Select branch for this Branch Admin…'
+                                        : 'HQ / Unassigned Branch'}
+                                </option>
+                                {branches.map((b) => (
+                                    <option key={b.id} value={String(b.id)}>
+                                        {b.name} ({b.code})
+                                    </option>
+                                ))}
+                            </select>
+                            {form.errors.branch_id && <p role="alert" className="text-xs text-rose-600">{form.errors.branch_id}</p>}
+                        </div>
+                    )}
 
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">

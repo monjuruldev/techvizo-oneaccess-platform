@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Branch;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Website;
@@ -27,16 +28,30 @@ class PermissionController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        abort_unless($user->isAdmin() || $user->isProjectManager(), 403);
+        abort_unless($user->hasPermission('permissions.manage'), 403);
 
         $websiteId = (string) $request->query('website_id', '');
         $userId = (string) $request->query('user_id', '');
         $wpRole = (string) $request->query('wp_role', '');
         $status = (string) $request->query('status', 'active');
+        $branchId = $user->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
-        $manageableSiteIds = $user->isAdmin()
-            ? null
-            : Website::query()->whereIn('project_id', $user->managedProjects()->pluck('projects.id'))->pluck('id');
+        $scopedWebsitesQuery = $user->scopeBranchQuery(Website::query());
+        if ($branchId === 'hq') {
+            $scopedWebsitesQuery->whereNull('branch_id');
+        } elseif ($branchId !== '') {
+            $scopedWebsitesQuery->where('branch_id', (int) $branchId);
+        }
+
+        if ($user->hasPermission('websites.manage')) {
+            $manageableSiteIds = ($user->isBranchScoped() || $branchId !== '')
+                ? (clone $scopedWebsitesQuery)->pluck('id')
+                : null;
+        } else {
+            $manageableSiteIds = (clone $scopedWebsitesQuery)
+                ->whereIn('project_id', $user->managedProjects()->pluck('projects.id'))
+                ->pluck('id');
+        }
 
         $query = WebsitePermission::query()
             ->with([
@@ -97,27 +112,37 @@ class PermissionController extends Controller
             ->orderBy('name')
             ->get(['id', 'name', 'url', 'project_id', 'connection_status', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role']);
 
-        $projects = Project::query()
-            ->when(! $user->isAdmin(), fn ($q) => $q->whereIn('id', $user->managedProjects()->pluck('projects.id')))
+        $projects = $user->scopeBranchQuery(Project::query())
+            ->when(! $user->hasPermission('projects.manage'), fn ($q) => $q->whereIn('id', $user->managedProjects()->pluck('projects.id')))
+            ->when($branchId === 'hq', fn ($q) => $q->whereNull('branch_id'))
+            ->when($branchId !== '' && $branchId !== 'hq', fn ($q) => $q->where('branch_id', (int) $branchId))
             ->orderBy('name')
-            ->get(['id', 'name', 'code', 'client_name']);
+            ->get(['id', 'name', 'code', 'client_name', 'branch_id']);
 
-        $employees = User::query()
+        $employees = $user->scopeBranchQuery(User::query())
             ->where('is_active', true)
+            ->when($branchId === 'hq', fn ($q) => $q->whereNull('branch_id'))
+            ->when($branchId !== '' && $branchId !== 'hq', fn ($q) => $q->where('branch_id', (int) $branchId))
             ->orderBy('name')
-            ->get(['id', 'name', 'email', 'role']);
+            ->get(['id', 'name', 'email', 'role', 'branch_id']);
+
+        $branches = $user->hasGlobalBranchScope()
+            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
 
         return Inertia::render('Permissions/Index', [
             'permissions' => $permissions,
             'websites' => $websites,
             'projects' => $projects,
             'employees' => $employees,
+            'branches' => $branches,
             'wpRoles' => config('oneaccess.wp_roles'),
             'filters' => [
                 'website_id' => $websiteId,
                 'user_id' => $userId,
                 'wp_role' => $wpRole,
                 'status' => $status,
+                'branch_id' => $branchId,
             ],
         ]);
     }
@@ -126,7 +151,7 @@ class PermissionController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin() || $actor->isProjectManager(), 403);
+        abort_unless($actor->hasPermission('permissions.manage'), 403);
 
         $validated = $request->validate([
             'user_id' => ['required', 'exists:users,id'],
@@ -141,6 +166,9 @@ class PermissionController extends Controller
         ]);
 
         $employee = User::query()->findOrFail($validated['user_id']);
+        if (! $actor->canAccessBranch($employee->branch_id)) {
+            abort(403, 'You cannot manage website permissions for employees outside your branch.');
+        }
         if (! $employee->is_active) {
             return back()->with('error', 'Cannot assign website access to a deactivated employee.');
         }
@@ -148,7 +176,10 @@ class PermissionController extends Controller
         $targetWebsiteIds = collect($validated['website_ids'] ?? []);
         if (! empty($validated['project_id'])) {
             $project = Project::query()->findOrFail($validated['project_id']);
-            if (! $actor->isAdmin() && ! $actor->managedProjects()->where('projects.id', $project->id)->exists()) {
+            if (! $actor->canAccessBranch($project->branch_id)) {
+                abort(403, 'You can only assign projects inside your branch.');
+            }
+            if (! $actor->hasPermission('websites.manage') && ! $actor->managedProjects()->where('projects.id', $project->id)->exists()) {
                 abort(403, 'You can only assign websites in projects you manage.');
             }
             $targetWebsiteIds = $targetWebsiteIds->merge($project->websites()->pluck('id'));
@@ -162,6 +193,9 @@ class PermissionController extends Controller
         foreach ($websites as $website) {
             if (! $actor->canManageWebsite($website)) {
                 abort(403, "You are not authorized to manage access for {$website->name}.");
+            }
+            if ($employee->isBranchScoped() && ! $employee->canAccessBranch($website->branch_id)) {
+                abort(403, "Employee {$employee->name} does not belong to the same branch as {$website->name}.");
             }
         }
 

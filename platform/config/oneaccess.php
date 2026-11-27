@@ -17,10 +17,40 @@ return [
     ],
 
     'roles' => [
-        'super_admin' => 'Super Administrator',
-        'admin' => 'Administrator',
-        'project_manager' => 'Project Manager',
-        'developer' => 'Developer / Support Executive',
+        'super_admin' => 'Server Super Admin',
+        'admin' => 'Server Admin',
+        'master_admin' => 'Master Admin',
+        'branch_admin' => 'Branch Admin',
+        'team_lead' => 'Team Lead',
+        'employee' => 'Employee',
+    ],
+
+    'role_scopes' => [
+        'server' => 'Server (Global + Server Controls)',
+        'all_branches' => 'All Branches (Master Operations)',
+        'branch' => 'Specific Branch Only',
+    ],
+
+    'permissions_catalog' => [
+        'branches.view' => ['group' => 'Branches', 'label' => 'View Branches', 'description' => 'View the branches directory and per-branch counts.'],
+        'branches.manage' => ['group' => 'Branches', 'label' => 'Manage Branches', 'description' => 'Create, edit, activate/deactivate branches and rotate branch WP API keys.'],
+        'employees.view' => ['group' => 'Employees', 'label' => 'View Employees', 'description' => 'Browse employee directory and profiles within assigned scope.'],
+        'employees.manage' => ['group' => 'Employees', 'label' => 'Manage Employees', 'description' => 'Create, edit, activate/offboard employees and reset 2FA within scope.'],
+        'projects.view' => ['group' => 'Projects', 'label' => 'View Projects', 'description' => 'View projects within scope (or assigned projects for team leads).'],
+        'projects.manage' => ['group' => 'Projects', 'label' => 'Manage Projects', 'description' => 'Create, update, and delete client projects and assign teams.'],
+        'websites.view_all' => ['group' => 'Websites', 'label' => 'View All Scope Websites', 'description' => 'See all client websites in scope instead of only explicitly assigned sites.'],
+        'websites.manage' => ['group' => 'Websites', 'label' => 'Manage Websites', 'description' => 'Register, edit, delete, verify, disconnect, rotate secrets, and set default WP user.'],
+        'websites.health_check' => ['group' => 'Websites', 'label' => 'Run Health Checks', 'description' => 'Trigger live WordPress health, inventory, and user sync checks.'],
+        'websites.direct_login' => ['group' => 'Websites', 'label' => 'Direct One-Click Login', 'description' => 'Launch one-click WP Admin login on any connected website in scope using its default WP user.'],
+        'permissions.manage' => ['group' => 'Access Control', 'label' => 'Manage Website Permissions', 'description' => 'Grant and revoke employee website login permissions.'],
+        'access_requests.review' => ['group' => 'Access Control', 'label' => 'Review Access Requests', 'description' => 'Approve or reject employee website access requests in scope.'],
+        'activity_logs.view_all' => ['group' => 'Audit & Security', 'label' => 'View Scope Activity Logs', 'description' => 'View all platform & WordPress activity logs within scope.'],
+        'activity_logs.export' => ['group' => 'Audit & Security', 'label' => 'Export Activity Logs', 'description' => 'Export filtered audit timelines to CSV.'],
+        'activity_logs.delete' => ['group' => 'Audit & Security', 'label' => 'Delete Activity Logs', 'description' => 'Bulk delete activity log entries.'],
+        'security_audit.view' => ['group' => 'Audit & Security', 'label' => 'Security & Audit Dashboard', 'description' => 'Inspect security metrics, retry remote revocations, and terminate sessions.'],
+        'integrations.manage' => ['group' => 'Server', 'label' => 'Integrations & Plugin Releases', 'description' => 'Manage global Agency API key, security thresholds, and WP plugin releases.'],
+        'settings.manage' => ['group' => 'Server', 'label' => 'System Settings', 'description' => 'Configure server-wide 2FA, user locks, SMTP mail, and GitHub updater (Super Admin).'],
+        'roles.manage' => ['group' => 'Server', 'label' => 'Role Manager', 'description' => 'Create and edit roles & permission policies (Super Admin).'],
     ],
 
     'wp_roles' => [

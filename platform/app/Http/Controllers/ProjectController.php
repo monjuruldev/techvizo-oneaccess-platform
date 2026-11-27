@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Branch;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -20,15 +21,23 @@ class ProjectController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        abort_unless($user->isAdmin() || $user->isProjectManager(), 403);
+        abort_unless($user->hasPermission('projects.view') || $user->hasPermission('projects.manage'), 403);
 
         $search = trim((string) $request->query('search', ''));
         $status = (string) $request->query('status', '');
         $tierPriority = (string) $request->query('tier_priority', '');
+        $branchId = $user->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
-        $query = Project::query()
-            ->when(! $user->isAdmin(), fn ($q) => $q->whereIn('id', $user->projects()->pluck('projects.id')))
+        $query = $user->scopeBranchQuery(Project::query(), 'projects.branch_id')
+            ->with(['branch:id,name,code'])
+            ->when(! $user->hasPermission('projects.manage'), fn ($q) => $q->whereIn('projects.id', $user->projects()->pluck('projects.id')))
             ->withCount(['websites', 'users']);
+
+        if ($branchId === 'hq') {
+            $query->whereNull('projects.branch_id');
+        } elseif ($branchId !== '') {
+            $query->where('projects.branch_id', (int) $branchId);
+        }
 
         if ($search !== '') {
             $query->where(function ($q) use ($search): void {
@@ -49,6 +58,8 @@ class ProjectController extends Controller
         $projects = $query->orderBy('tier_priority')->orderByDesc('created_at')->paginate(20)->withQueryString()
             ->through(fn (Project $p) => [
                 'id' => $p->id,
+                'branch_id' => $p->branch_id,
+                'branch' => $p->branch?->only(['id', 'name', 'code']),
                 'name' => $p->name,
                 'code' => $p->code,
                 'client_name' => $p->client_name,
@@ -61,13 +72,19 @@ class ProjectController extends Controller
                 'created_at' => $p->created_at?->toIso8601String(),
             ]);
 
+        $branches = $user->hasGlobalBranchScope()
+            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
         return Inertia::render('Projects/Index', [
             'projects' => $projects,
+            'branches' => $branches,
             'projectTiers' => config('oneaccess.project_tiers'),
             'filters' => [
                 'search' => $search,
                 'status' => $status,
                 'tier_priority' => $tierPriority,
+                'branch_id' => $branchId,
             ],
         ]);
     }
@@ -76,7 +93,7 @@ class ProjectController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('projects.manage'), 403);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -85,7 +102,12 @@ class ProjectController extends Controller
             'description' => ['nullable', 'string', 'max:2000'],
             'status' => ['required', Rule::in([Project::STATUS_ACTIVE, Project::STATUS_ON_HOLD, Project::STATUS_ARCHIVED])],
             'tier_priority' => ['sometimes', 'nullable', Rule::in(Project::TIERS)],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
         ]);
+
+        $branchId = $actor->isBranchScoped()
+            ? $actor->branch_id
+            : (! empty($validated['branch_id']) ? (int) $validated['branch_id'] : null);
 
         $code = ! empty($validated['code'])
             ? Str::upper(Str::slug($validated['code'], '-'))
@@ -96,6 +118,7 @@ class ProjectController extends Controller
         }
 
         $project = Project::query()->create([
+            'branch_id' => $branchId,
             'name' => $validated['name'],
             'code' => $code,
             'client_name' => $validated['client_name'],
@@ -108,6 +131,7 @@ class ProjectController extends Controller
         $this->audit->log('project', 'project.created', "Created client project {$project->name} ({$project->code}, {$project->tierLabel()}).", [
             'actor_id' => $actor->id,
             'project_id' => $project->id,
+            'branch_id' => $project->branch_id,
             'metadata' => ['tier_priority' => $project->tier_priority],
         ], 'info', 'success', $request);
 
@@ -118,24 +142,42 @@ class ProjectController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        abort_unless($user->canAccessBranch($project->branch_id), 403);
         abort_unless(
-            $user->isAdmin() || ($user->isProjectManager() && $user->projects()->where('projects.id', $project->id)->exists()),
+            $user->hasPermission('projects.manage')
+            || (($user->hasPermission('projects.view') || $user->isTeamLead()) && $user->projects()->where('projects.id', $project->id)->exists()),
             403
         );
 
         $project->load([
-            'websites:id,project_id,name,url,platform_type,environment,connection_status,is_active,last_connected_at',
-            'users:id,name,email,role,job_title,is_active',
+            'branch:id,name,code',
+            'websites:id,project_id,branch_id,name,url,platform_type,environment,connection_status,is_active,last_connected_at',
+            'users:id,name,email,role,branch_id,job_title,is_active',
         ]);
 
-        $allEmployees = User::query()
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->get(['id', 'name', 'email', 'role', 'job_title']);
+        $employeesQuery = User::query()->where('is_active', true)->orderBy('name');
+        if ($project->branch_id !== null) {
+            $employeesQuery->where(function ($q) use ($project): void {
+                $q->where('branch_id', $project->branch_id)->orWhereNull('branch_id');
+            });
+            if ($user->isBranchScoped()) {
+                $employeesQuery->where('branch_id', $user->branch_id);
+            }
+        } elseif ($user->isBranchScoped()) {
+            $user->scopeBranchQuery($employeesQuery);
+        }
+
+        $allEmployees = $employeesQuery->get(['id', 'name', 'email', 'role', 'job_title']);
+
+        $branches = $user->hasGlobalBranchScope()
+            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
 
         return Inertia::render('Projects/Show', [
             'project' => [
                 'id' => $project->id,
+                'branch_id' => $project->branch_id,
+                'branch' => $project->branch?->only(['id', 'name', 'code']),
                 'name' => $project->name,
                 'code' => $project->code,
                 'client_name' => $project->client_name,
@@ -156,9 +198,10 @@ class ProjectController extends Controller
                 ]),
             ],
             'employees' => $allEmployees,
+            'branches' => $branches,
             'wpRoles' => config('oneaccess.wp_roles'),
             'projectTiers' => config('oneaccess.project_tiers'),
-            'canEditProject' => $user->isAdmin(),
+            'canEditProject' => $user->hasPermission('projects.manage'),
         ]);
     }
 
@@ -166,7 +209,7 @@ class ProjectController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('projects.manage') && $actor->canAccessBranch($project->branch_id), 403);
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -175,9 +218,17 @@ class ProjectController extends Controller
             'description' => ['nullable', 'string', 'max:2000'],
             'status' => ['required', Rule::in([Project::STATUS_ACTIVE, Project::STATUS_ON_HOLD, Project::STATUS_ARCHIVED])],
             'tier_priority' => ['sometimes', 'nullable', Rule::in(Project::TIERS)],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
         ]);
 
+        $branchId = $actor->isBranchScoped()
+            ? $project->branch_id
+            : (array_key_exists('branch_id', $validated)
+                ? (! empty($validated['branch_id']) ? (int) $validated['branch_id'] : null)
+                : $project->branch_id);
+
         $project->update([
+            'branch_id' => $branchId,
             'name' => $validated['name'],
             'code' => Str::upper(Str::slug($validated['code'], '-')),
             'client_name' => $validated['client_name'],
@@ -189,6 +240,7 @@ class ProjectController extends Controller
         $this->audit->log('project', 'project.updated', "Updated project {$project->name} ({$project->tierLabel()}).", [
             'actor_id' => $actor->id,
             'project_id' => $project->id,
+            'branch_id' => $project->branch_id,
             'metadata' => ['tier_priority' => $project->tier_priority],
         ], 'info', 'success', $request);
 
@@ -199,8 +251,10 @@ class ProjectController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
+        abort_unless($actor->canAccessBranch($project->branch_id), 403);
         abort_unless(
-            $actor->isAdmin() || ($actor->isProjectManager() && $actor->managedProjects()->where('projects.id', $project->id)->exists()),
+            $actor->hasPermission('projects.manage')
+            || (($actor->hasPermission('permissions.manage') || $actor->isTeamLead()) && $actor->managedProjects()->where('projects.id', $project->id)->exists()),
             403
         );
 
@@ -209,8 +263,16 @@ class ProjectController extends Controller
             'project_role' => ['required', Rule::in(['manager', 'member'])],
         ]);
 
-        if ($validated['project_role'] === 'manager' && ! $actor->isAdmin()) {
-            abort(403, 'Only administrators can assign project managers.');
+        if ($validated['project_role'] === 'manager' && ! $actor->hasPermission('projects.manage')) {
+            abort(403, 'Only administrators can assign project managers / team leads.');
+        }
+
+        $member = User::query()->findOrFail($validated['user_id']);
+        if (! $actor->canAccessBranch($member->branch_id)) {
+            abort(403, 'Cannot assign an employee from another branch.');
+        }
+        if ($project->branch_id !== null && $member->isBranchScoped() && (int) $member->branch_id !== (int) $project->branch_id) {
+            abort(403, 'Selected employee belongs to a different branch than this project.');
         }
 
         $project->users()->syncWithoutDetaching([
@@ -220,11 +282,11 @@ class ProjectController extends Controller
             ],
         ]);
 
-        $member = User::query()->find($validated['user_id']);
-        $this->audit->log('project', 'project.member_assigned', "Assigned {$member?->email} as {$validated['project_role']} on {$project->name}.", [
+        $this->audit->log('project', 'project.member_assigned', "Assigned {$member->email} as {$validated['project_role']} on {$project->name}.", [
             'actor_id' => $actor->id,
-            'target_user_id' => (int) $validated['user_id'],
+            'target_user_id' => $member->id,
             'project_id' => $project->id,
+            'branch_id' => $project->branch_id,
         ], 'info', 'success', $request);
 
         return back()->with('success', 'Employee assigned to project.');
@@ -234,8 +296,10 @@ class ProjectController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
+        abort_unless($actor->canAccessBranch($project->branch_id), 403);
         abort_unless(
-            $actor->isAdmin() || ($actor->isProjectManager() && $actor->managedProjects()->where('projects.id', $project->id)->exists()),
+            $actor->hasPermission('projects.manage')
+            || (($actor->hasPermission('permissions.manage') || $actor->isTeamLead()) && $actor->managedProjects()->where('projects.id', $project->id)->exists()),
             403
         );
 
@@ -245,6 +309,7 @@ class ProjectController extends Controller
             'actor_id' => $actor->id,
             'target_user_id' => $employee->id,
             'project_id' => $project->id,
+            'branch_id' => $project->branch_id,
         ], 'info', 'success', $request);
 
         return back()->with('success', "Removed {$employee->name} from project.");
@@ -254,13 +319,15 @@ class ProjectController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('projects.manage') && $actor->canAccessBranch($project->branch_id), 403);
 
         $name = $project->name;
+        $branchId = $project->branch_id;
         $project->delete();
 
         $this->audit->log('project', 'project.deleted', "Deleted project {$name}.", [
             'actor_id' => $actor->id,
+            'branch_id' => $branchId,
             'metadata' => ['name' => $name],
         ], 'warning', 'success', $request);
 

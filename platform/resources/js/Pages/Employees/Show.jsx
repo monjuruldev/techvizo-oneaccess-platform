@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeft, KeyRound, Lock, Pencil, Search, ShieldOff, UserCheck, UserX } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import BranchBadge from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
@@ -9,7 +10,21 @@ import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 
-export default function EmployeesShow({ employee, permissions, projects, revocations, logs, availableWebsites, availableProjects, roles, wpRoles, userManagementPolicy }) {
+export default function EmployeesShow({
+    employee,
+    permissions,
+    projects,
+    revocations,
+    logs,
+    availableWebsites,
+    availableProjects,
+    roles = {},
+    roleScopesBySlug = {},
+    branches = [],
+    wpRoles,
+    canManageEmployee = true,
+    userManagementPolicy,
+}) {
     const { auth } = usePage().props;
     const isBlocked = Boolean(userManagementPolicy?.blocked);
     const [showEdit, setShowEdit] = useState(false);
@@ -21,12 +36,16 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
         name: employee.name,
         email: employee.email,
         role: employee.role,
+        branch_id: employee.branch_id ? String(employee.branch_id) : '',
         job_title: employee.job_title || '',
         department: employee.department || '',
         phone: employee.phone || '',
         password: '',
         password_confirmation: '',
     });
+
+    const editRoleScope = roleScopesBySlug[editForm.data.role] || 'branch';
+    const showEditBranchSelect = branches.length > 0 && editRoleScope === 'branch';
 
     const grantForm = useForm({
         user_id: employee.id,
@@ -110,7 +129,7 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                         <span>Back</span>
                     </Link>
 
-                    {!isBlocked && (
+                    {canManageEmployee && !isBlocked && (
                         <button
                             type="button"
                             onClick={() => setShowEdit(true)}
@@ -121,24 +140,26 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                         </button>
                     )}
 
-                    {employee.is_active ? (
-                        <button
-                            type="button"
-                            onClick={() => setShowOffboard(true)}
-                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700"
-                        >
-                            <UserX className="h-4 w-4" aria-hidden="true" />
-                            <span>Deactivate &amp; Offboard</span>
-                        </button>
-                    ) : (
-                        <button
-                            type="button"
-                            onClick={() => router.post(`/employees/${employee.id}/activate`)}
-                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
-                        >
-                            <UserCheck className="h-4 w-4" aria-hidden="true" />
-                            <span>Reactivate Account</span>
-                        </button>
+                    {canManageEmployee && (
+                        employee.is_active ? (
+                            <button
+                                type="button"
+                                onClick={() => setShowOffboard(true)}
+                                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700"
+                            >
+                                <UserX className="h-4 w-4" aria-hidden="true" />
+                                <span>Deactivate &amp; Offboard</span>
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => router.post(`/employees/${employee.id}/activate`)}
+                                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
+                            >
+                                <UserCheck className="h-4 w-4" aria-hidden="true" />
+                                <span>Reactivate Account</span>
+                            </button>
+                        )
                     )}
                 </div>
             }
@@ -171,7 +192,10 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                     <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
                         <div>
                             <dt className="text-xs font-semibold text-slate-500">Platform Role</dt>
-                            <dd className="mt-0.5 font-medium text-slate-900">{employee.role_label}</dd>
+                            <dd className="mt-0.5 flex flex-wrap items-center gap-2 font-medium text-slate-900">
+                                <span>{employee.role_label}</span>
+                                <BranchBadge branch={employee.branch} fallback="Global / HQ" />
+                            </dd>
                         </div>
                         <div>
                             <dt className="text-xs font-semibold text-slate-500">Job Title / Department</dt>
@@ -216,7 +240,7 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                                 <span>Assign Websites / Project</span>
                             </button>
                         )}
-                        {employee.two_factor_enabled && (
+                        {canManageEmployee && employee.two_factor_enabled && (
                             <button
                                 type="button"
                                 onClick={() => router.post(`/employees/${employee.id}/reset-2fa`)}
@@ -447,10 +471,26 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
                             <label htmlFor="ee-role" className="block text-sm font-semibold text-slate-800">Platform Role</label>
-                            <select id="ee-role" value={editForm.data.role} onChange={(e) => editForm.setData('role', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
+                            <select
+                                id="ee-role"
+                                value={editForm.data.role}
+                                onChange={(e) => {
+                                    const nextRole = e.target.value;
+                                    const nextScope = roleScopesBySlug[nextRole] || 'branch';
+                                    editForm.setData((prev) => ({
+                                        ...prev,
+                                        role: nextRole,
+                                        branch_id: nextScope === 'branch' ? prev.branch_id : '',
+                                    }));
+                                }}
+                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
+                            >
                                 {Object.entries(roles).map(([val, label]) => (
                                     <option key={val} value={val}>{label}</option>
                                 ))}
+                                {!roles[employee.role] && (
+                                    <option value={employee.role}>{employee.role_label}</option>
+                                )}
                             </select>
                         </div>
                         <div className="space-y-1.5">
@@ -458,6 +498,32 @@ export default function EmployeesShow({ employee, permissions, projects, revocat
                             <input id="ee-dept" type="text" value={editForm.data.department} onChange={(e) => editForm.setData('department', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5" />
                         </div>
                     </div>
+                    {showEditBranchSelect && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="ee-branch" className="block text-sm font-semibold text-slate-800">
+                                Assigned Branch {editForm.data.role === 'branch_admin' && <span className="text-rose-600">*</span>}
+                            </label>
+                            <select
+                                id="ee-branch"
+                                required={editForm.data.role === 'branch_admin'}
+                                value={editForm.data.branch_id}
+                                onChange={(e) => editForm.setData('branch_id', e.target.value)}
+                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
+                            >
+                                <option value="">
+                                    {editForm.data.role === 'branch_admin'
+                                        ? 'Select branch for this Branch Admin…'
+                                        : 'HQ / Unassigned Branch'}
+                                </option>
+                                {branches.map((b) => (
+                                    <option key={b.id} value={String(b.id)}>
+                                        {b.name} ({b.code})
+                                    </option>
+                                ))}
+                            </select>
+                            {editForm.errors.branch_id && <p role="alert" className="text-xs text-rose-600">{editForm.errors.branch_id}</p>}
+                        </div>
+                    )}
                     <div className="grid gap-4 sm:grid-cols-2">
                         <PasswordInput
                             id="ee-pass"

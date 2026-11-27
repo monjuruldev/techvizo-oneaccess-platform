@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
 use App\Models\LoginToken;
 use App\Models\PluginRelease;
 use App\Models\SiteUnlockTombstone;
@@ -145,6 +146,7 @@ class PluginCallbackController extends Controller
         }
 
         $actor = null;
+        $matchedBranch = null;
         $authorized = false;
         $authMethod = 'none';
 
@@ -162,6 +164,12 @@ class PluginCallbackController extends Controller
             if ($storedKey !== '' && hash_equals($storedKey, $incomingKey)) {
                 $authorized = true;
                 $authMethod = 'api_key';
+            } else {
+                $matchedBranch = Branch::findActiveByRegistrationKey($incomingKey);
+                if ($matchedBranch !== null) {
+                    $authorized = true;
+                    $authMethod = 'branch_api_key';
+                }
             }
         } elseif (! empty($validated['admin_email']) && ! empty($validated['admin_password'])) {
             $candidate = User::query()
@@ -169,9 +177,12 @@ class PluginCallbackController extends Controller
                 ->where('is_active', true)
                 ->first();
 
-            if ($candidate && $candidate->isAdmin() && Hash::check($validated['admin_password'], $candidate->password)) {
+            if ($candidate && $candidate->hasPermission('websites.manage') && Hash::check($validated['admin_password'], $candidate->password)) {
                 $authorized = true;
                 $actor = $candidate;
+                if ($candidate->isBranchScoped() && $candidate->branch_id) {
+                    $matchedBranch = Branch::query()->find($candidate->branch_id);
+                }
                 $authMethod = 'admin_credentials';
             }
         }
@@ -203,6 +214,7 @@ class PluginCallbackController extends Controller
 
         if ($existing) {
             $existing->forceFill([
+                'branch_id' => $matchedBranch?->id ?? $existing->branch_id,
                 'name' => $validated['site_name'],
                 'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',
                 'platform_type' => $validated['platform_type'] ?? $existing->platform_type,
@@ -222,6 +234,7 @@ class PluginCallbackController extends Controller
             $website = $existing;
         } else {
             $website = Website::query()->create([
+                'branch_id' => $matchedBranch?->id,
                 'name' => $validated['site_name'],
                 'url' => $normalizedUrl,
                 'admin_path' => ($validated['admin_path'] ?? null) ?: '/wp-admin/',

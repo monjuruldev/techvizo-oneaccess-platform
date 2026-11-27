@@ -9,12 +9,13 @@ import StatusBadge from '@/Components/StatusBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function PermissionsIndex({ permissions, websites, projects, employees, wpRoles, filters }) {
+export default function PermissionsIndex({ permissions, websites, projects, employees, branches = [], wpRoles, filters = {} }) {
     const { alerts } = usePage().props;
     const [showGrant, setShowGrant] = useState(false);
     const [siteSearch, setSiteSearch] = useState('');
 
     const { values: f, isFiltering, updateInstant, reset, dispatch } = useLiveFilter('/permissions', {
+        branch_id: filters.branch_id || '',
         website_id: filters.website_id || '',
         user_id: filters.user_id || '',
         wp_role: filters.wp_role || '',
@@ -118,6 +119,16 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
 
             <search>
                 <form onSubmit={applyFilters} method="GET" action="/permissions" className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                    {branches.length > 0 && (
+                        <div className="w-44 space-y-1">
+                            <label htmlFor="pf-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
+                            <select id="pf-branch" value={f.branch_id} onChange={(e) => updateInstant({ branch_id: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
+                                <option value="">All Branches</option>
+                                <option value="hq">HQ / Server</option>
+                                {branches.map((b) => <option key={b.id} value={String(b.id)}>{b.name}</option>)}
+                            </select>
+                        </div>
+                    )}
                     <div className="min-w-[180px] flex-1 space-y-1">
                         <label htmlFor="pf-emp" className="block text-xs font-semibold text-slate-600">Employee</label>
                         <select id="pf-emp" value={f.user_id} onChange={(e) => updateInstant({ user_id: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
@@ -147,10 +158,10 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
                             <option value="all">All</option>
                         </select>
                     </div>
-                    {(f.user_id || f.website_id || f.wp_role || f.status !== 'active') && (
+                    {(f.branch_id || f.user_id || f.website_id || f.wp_role || f.status !== 'active') && (
                         <button
                             type="button"
-                            onClick={() => reset({ website_id: '', user_id: '', wp_role: '', status: 'active' })}
+                            onClick={() => reset({ branch_id: '', website_id: '', user_id: '', wp_role: '', status: 'active' })}
                             className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset

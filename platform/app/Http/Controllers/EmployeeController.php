@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\Branch;
 use App\Models\Project;
+use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
@@ -29,7 +31,7 @@ class EmployeeController extends Controller
             return 'User creation & editing is blocked for Super Administrators by Server Security Policy. Toggle it in System Settings to unlock.';
         }
 
-        if (! $actor->isSuperAdmin() && $actor->isAdmin() && SystemSetting::getBool('block_user_mgmt_admin', true)) {
+        if ($actor->role === User::ROLE_ADMIN && SystemSetting::getBool('block_user_mgmt_admin', true)) {
             return 'User creation & editing is blocked for Administrators by Server Security Policy.';
         }
 
@@ -53,18 +55,40 @@ class EmployeeController extends Controller
         ];
     }
 
+    private function assertCanMutateEmployee(User $actor, User $employee): void
+    {
+        abort_unless($actor->hasPermission('employees.manage'), 403);
+        abort_unless($actor->canAccessBranch($employee->branch_id), 403, 'You can only manage employees inside your own branch.');
+
+        if ($employee->isSuperAdmin() && ! $actor->isSuperAdmin()) {
+            abort(403, 'Only Server Super Administrators can modify a Server Super Administrator account.');
+        }
+
+        if (! $actor->isSuperAdmin() && $employee->id !== $actor->id && $employee->roleHierarchyLevel() > $actor->roleHierarchyLevel()) {
+            abort(403, 'You cannot modify an account with a higher role hierarchy than your own.');
+        }
+    }
+
     public function index(Request $request): Response
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('employees.view') || $actor->hasPermission('employees.manage'), 403);
 
         $search = trim((string) $request->query('search', ''));
         $role = (string) $request->query('role', '');
         $status = (string) $request->query('status', '');
+        $branchId = $actor->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
-        $query = User::query()
+        $query = $actor->scopeBranchQuery(User::query(), 'users.branch_id')
+            ->with(['branch:id,name,code'])
             ->withCount(['activeWebsitePermissions as websites_count', 'projects as projects_count']);
+
+        if ($branchId === 'hq') {
+            $query->whereNull('users.branch_id');
+        } elseif ($branchId !== '') {
+            $query->where('users.branch_id', (int) $branchId);
+        }
 
         if ($search !== '') {
             $query->where(function ($q) use ($search): void {
@@ -76,7 +100,13 @@ class EmployeeController extends Controller
         }
 
         if ($role !== '') {
-            $query->where('role', $role);
+            if ($role === User::ROLE_TEAM_LEAD) {
+                $query->whereIn('role', [User::ROLE_TEAM_LEAD, User::ROLE_PROJECT_MANAGER]);
+            } elseif ($role === User::ROLE_EMPLOYEE) {
+                $query->whereIn('role', [User::ROLE_EMPLOYEE, User::ROLE_DEVELOPER]);
+            } else {
+                $query->where('role', $role);
+            }
         }
 
         if ($status === 'active') {
@@ -92,6 +122,8 @@ class EmployeeController extends Controller
                 'email' => $u->email,
                 'role' => $u->role,
                 'role_label' => $u->roleLabel(),
+                'branch_id' => $u->branch_id,
+                'branch' => $u->branch?->only(['id', 'name', 'code']),
                 'job_title' => $u->job_title,
                 'department' => $u->department,
                 'phone' => $u->phone,
@@ -106,19 +138,26 @@ class EmployeeController extends Controller
                 'created_at' => $u->created_at?->toIso8601String(),
             ]);
 
-        $assignableRoles = $actor->isSuperAdmin()
-            ? config('oneaccess.roles')
-            : collect(config('oneaccess.roles'))->except(User::ROLE_SUPER_ADMIN)->all();
+        $assignableRoles = Role::assignableMapFor($actor);
+        $roleScopesBySlug = Role::allCached()->mapWithKeys(fn (Role $r) => [$r->slug => $r->scope])->all();
+
+        $branches = $actor->hasGlobalBranchScope()
+            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
 
         return Inertia::render('Employees/Index', [
             'employees' => $employees,
             'roles' => $assignableRoles,
-            'allRoles' => config('oneaccess.roles'),
+            'allRoles' => Role::allLabelsMap(),
+            'roleScopesBySlug' => $roleScopesBySlug,
+            'branches' => $branches,
+            'canManageEmployees' => $actor->hasPermission('employees.manage'),
             'userManagementPolicy' => $this->userManagementPolicyFor($actor),
             'filters' => [
                 'search' => $search,
                 'role' => $role,
                 'status' => $status,
+                'branch_id' => $branchId,
             ],
         ]);
     }
@@ -127,30 +166,53 @@ class EmployeeController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('employees.manage'), 403);
 
         if ($blockMessage = $this->userManagementBlockedMessage($actor)) {
             abort(403, $blockMessage);
         }
 
-        $allowedRoles = $actor->isSuperAdmin()
-            ? User::ROLES
-            : [User::ROLE_ADMIN, User::ROLE_PROJECT_MANAGER, User::ROLE_DEVELOPER];
+        $assignableSlugs = array_keys(Role::assignableMapFor($actor));
+        // Allow legacy aliases when submitted programmatically if their canonical role is assignable
+        if (in_array(User::ROLE_TEAM_LEAD, $assignableSlugs, true)) {
+            $assignableSlugs[] = User::ROLE_PROJECT_MANAGER;
+        }
+        if (in_array(User::ROLE_EMPLOYEE, $assignableSlugs, true)) {
+            $assignableSlugs[] = User::ROLE_DEVELOPER;
+        }
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'string', 'email', 'max:190', 'unique:users,email'],
-            'role' => ['required', Rule::in($allowedRoles)],
+            'role' => ['required', Rule::in(array_unique($assignableSlugs))],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'job_title' => ['nullable', 'string', 'max:120'],
             'department' => ['nullable', 'string', 'max:120'],
             'phone' => ['nullable', 'string', 'max:40'],
             'password' => ['required', 'confirmed', Password::min(10)->letters()->mixedCase()->numbers()],
         ]);
 
+        $targetRoleModel = Role::findBySlug($validated['role']);
+        $targetScope = $targetRoleModel?->scope ?? Role::SCOPE_BRANCH;
+
+        if ($actor->isBranchScoped()) {
+            $branchId = $actor->branch_id;
+        } elseif ($targetScope !== Role::SCOPE_BRANCH) {
+            $branchId = null;
+        } else {
+            $branchId = ! empty($validated['branch_id']) ? (int) $validated['branch_id'] : null;
+            if ($validated['role'] === User::ROLE_BRANCH_ADMIN && $branchId === null) {
+                return back()->withErrors([
+                    'branch_id' => 'Please select a branch for a Branch Admin account.',
+                ]);
+            }
+        }
+
         $employee = User::query()->create([
             'name' => $validated['name'],
             'email' => strtolower(trim($validated['email'])),
             'role' => $validated['role'],
+            'branch_id' => $branchId,
             'job_title' => $validated['job_title'] ?? null,
             'department' => $validated['department'] ?? null,
             'phone' => $validated['phone'] ?? null,
@@ -161,6 +223,7 @@ class EmployeeController extends Controller
         $this->audit->log('employee', 'employee.created', "Created employee account {$employee->email} ({$employee->roleLabel()}).", [
             'actor_id' => $actor->id,
             'target_user_id' => $employee->id,
+            'branch_id' => $employee->branch_id,
         ], 'info', 'success', $request);
 
         return redirect()->route('employees.show', $employee)
@@ -171,7 +234,9 @@ class EmployeeController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless(($actor->hasPermission('employees.view') || $actor->hasPermission('employees.manage')) && $actor->canAccessBranch($employee->branch_id), 403);
+
+        $employee->load(['branch:id,name,code']);
 
         $permissions = $employee->websitePermissions()
             ->with(['website:id,name,url,platform_type,connection_status,project_id', 'website.project:id,name', 'granter:id,name'])
@@ -191,6 +256,8 @@ class EmployeeController extends Controller
                     'project_name' => $p->website->project?->name,
                 ] : null,
                 'wp_role' => $p->wp_role,
+                'wp_user_id' => $p->wp_user_id,
+                'wp_user_login' => $p->wp_user_login,
                 'is_active' => $p->is_active,
                 'expires_at' => $p->expires_at?->toIso8601String(),
                 'revoked_at' => $p->revoked_at?->toIso8601String(),
@@ -226,21 +293,34 @@ class EmployeeController extends Controller
             ->withQueryString()
             ->through(fn (ActivityLog $l) => [
                 'id' => $l->id,
-                'source' => $l->source ?? 'platform',
                 'category' => $l->category,
                 'event' => $l->event,
-                'severity' => $l->severity,
                 'status' => $l->status,
                 'message' => $l->message,
-                'actor' => $l->actor?->only(['id', 'name', 'email']),
-                'website' => $l->website?->only(['id', 'name', 'url']),
+                'website' => $l->website?->only(['id', 'name']),
                 'ip_address' => $l->ip_address,
                 'created_at' => $l->created_at?->toIso8601String(),
             ]);
 
-        $assignableRoles = $actor->isSuperAdmin()
-            ? config('oneaccess.roles')
-            : collect(config('oneaccess.roles'))->except(User::ROLE_SUPER_ADMIN)->all();
+        $assignableRoles = Role::assignableMapFor($actor);
+        if (! array_key_exists($employee->role, $assignableRoles)) {
+            $assignableRoles[$employee->role] = $employee->roleLabel();
+        }
+        $roleScopesBySlug = Role::allCached()->mapWithKeys(fn (Role $r) => [$r->slug => $r->scope])->all();
+
+        $availableSitesQuery = $actor->scopeBranchQuery(Website::query())->where('is_active', true);
+        $availableProjectsQuery = $actor->scopeBranchQuery(Project::query())->where('status', Project::STATUS_ACTIVE);
+        if ($employee->isBranchScoped() && $employee->branch_id !== null) {
+            $availableSitesQuery->where('branch_id', $employee->branch_id);
+            $availableProjectsQuery->where('branch_id', $employee->branch_id);
+        }
+
+        $branches = $actor->hasGlobalBranchScope()
+            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
+        $canMutate = $actor->hasPermission('employees.manage')
+            && ($actor->isSuperAdmin() || (! $employee->isSuperAdmin() && $employee->roleHierarchyLevel() <= $actor->roleHierarchyLevel()));
 
         return Inertia::render('Employees/Show', [
             'employee' => [
@@ -249,6 +329,8 @@ class EmployeeController extends Controller
                 'email' => $employee->email,
                 'role' => $employee->role,
                 'role_label' => $employee->roleLabel(),
+                'branch_id' => $employee->branch_id,
+                'branch' => $employee->branch?->only(['id', 'name', 'code']),
                 'job_title' => $employee->job_title,
                 'department' => $employee->department,
                 'phone' => $employee->phone,
@@ -265,10 +347,13 @@ class EmployeeController extends Controller
             'projects' => $projects,
             'revocations' => $revocations,
             'logs' => $logs,
-            'availableWebsites' => Website::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'url', 'platform_type', 'connection_status', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role']),
-            'availableProjects' => Project::query()->where('status', Project::STATUS_ACTIVE)->orderBy('name')->get(['id', 'name', 'code', 'client_name']),
+            'availableWebsites' => $availableSitesQuery->orderBy('name')->get(['id', 'name', 'url', 'platform_type', 'connection_status', 'wp_users', 'default_wp_user_id', 'default_wp_user_login', 'default_wp_role']),
+            'availableProjects' => $availableProjectsQuery->orderBy('name')->get(['id', 'name', 'code', 'client_name']),
             'roles' => $assignableRoles,
+            'roleScopesBySlug' => $roleScopesBySlug,
+            'branches' => $branches,
             'wpRoles' => config('oneaccess.wp_roles'),
+            'canManageEmployee' => $canMutate,
             'userManagementPolicy' => $this->userManagementPolicyFor($actor),
         ]);
     }
@@ -277,32 +362,33 @@ class EmployeeController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        $this->assertCanMutateEmployee($actor, $employee);
 
         if ($blockMessage = $this->userManagementBlockedMessage($actor)) {
             abort(403, $blockMessage);
         }
 
-        // Regular Admins cannot edit Super Administrators
-        if ($employee->isSuperAdmin() && ! $actor->isSuperAdmin()) {
-            abort(403, 'Only Super Administrators can modify a Super Administrator account.');
+        $assignableSlugs = array_keys(Role::assignableMapFor($actor));
+        $assignableSlugs[] = $employee->role;
+        if (in_array(User::ROLE_TEAM_LEAD, $assignableSlugs, true)) {
+            $assignableSlugs[] = User::ROLE_PROJECT_MANAGER;
         }
-
-        $allowedRoles = $actor->isSuperAdmin()
-            ? User::ROLES
-            : [User::ROLE_ADMIN, User::ROLE_PROJECT_MANAGER, User::ROLE_DEVELOPER];
+        if (in_array(User::ROLE_EMPLOYEE, $assignableSlugs, true)) {
+            $assignableSlugs[] = User::ROLE_DEVELOPER;
+        }
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'string', 'email', 'max:190', Rule::unique('users', 'email')->ignore($employee->id)],
-            'role' => ['required', Rule::in($allowedRoles)],
+            'role' => ['required', Rule::in(array_unique($assignableSlugs))],
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'job_title' => ['nullable', 'string', 'max:120'],
             'department' => ['nullable', 'string', 'max:120'],
             'phone' => ['nullable', 'string', 'max:40'],
             'password' => ['nullable', 'confirmed', Password::min(10)->letters()->mixedCase()->numbers()],
         ]);
 
-        // Prevent demoting the sole remaining active Super Administrator
+        // Prevent demoting the sole remaining active Server Super Administrator
         if ($employee->isSuperAdmin() && $validated['role'] !== User::ROLE_SUPER_ADMIN) {
             $otherSuperAdmins = User::query()
                 ->where('role', User::ROLE_SUPER_ADMIN)
@@ -311,7 +397,26 @@ class EmployeeController extends Controller
                 ->count();
 
             if ($otherSuperAdmins === 0) {
-                return back()->with('error', 'Cannot change role: at least one active Super Administrator is required.');
+                return back()->with('error', 'Cannot change role: at least one active Server Super Administrator is required.');
+            }
+        }
+
+        $targetRoleModel = Role::findBySlug($validated['role']);
+        $targetScope = $targetRoleModel?->scope ?? Role::SCOPE_BRANCH;
+
+        if ($actor->isBranchScoped()) {
+            $branchId = $employee->branch_id;
+        } elseif ($targetScope !== Role::SCOPE_BRANCH) {
+            $branchId = null;
+        } else {
+            $branchId = array_key_exists('branch_id', $validated)
+                ? (! empty($validated['branch_id']) ? (int) $validated['branch_id'] : null)
+                : $employee->branch_id;
+
+            if ($validated['role'] === User::ROLE_BRANCH_ADMIN && $branchId === null) {
+                return back()->withErrors([
+                    'branch_id' => 'Please select a branch for a Branch Admin account.',
+                ]);
             }
         }
 
@@ -319,6 +424,7 @@ class EmployeeController extends Controller
             'name' => $validated['name'],
             'email' => strtolower(trim($validated['email'])),
             'role' => $validated['role'],
+            'branch_id' => $branchId,
             'job_title' => $validated['job_title'] ?? null,
             'department' => $validated['department'] ?? null,
             'phone' => $validated['phone'] ?? null,
@@ -333,6 +439,7 @@ class EmployeeController extends Controller
         $this->audit->log('employee', 'employee.updated', "Updated employee {$employee->email} ({$employee->roleLabel()}).", [
             'actor_id' => $actor->id,
             'target_user_id' => $employee->id,
+            'branch_id' => $employee->branch_id,
             'metadata' => ['password_changed' => ! empty($validated['password'])],
         ], 'info', 'success', $request);
 
@@ -343,14 +450,10 @@ class EmployeeController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        $this->assertCanMutateEmployee($actor, $employee);
 
         if ($employee->id === $actor->id) {
             return back()->with('error', 'You cannot deactivate your own active account.');
-        }
-
-        if ($employee->isSuperAdmin() && ! $actor->isSuperAdmin()) {
-            abort(403, 'Only a Super Administrator can deactivate another Super Administrator.');
         }
 
         if ($employee->isSuperAdmin()) {
@@ -361,7 +464,7 @@ class EmployeeController extends Controller
                 ->count();
 
             if ($otherSuperAdmins === 0) {
-                return back()->with('error', 'Cannot deactivate the only active Super Administrator.');
+                return back()->with('error', 'Cannot deactivate the only active Server Super Administrator.');
             }
         }
 
@@ -381,11 +484,7 @@ class EmployeeController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
-
-        if ($employee->isSuperAdmin() && ! $actor->isSuperAdmin()) {
-            abort(403);
-        }
+        $this->assertCanMutateEmployee($actor, $employee);
 
         $employee->forceFill([
             'is_active' => true,
@@ -396,6 +495,7 @@ class EmployeeController extends Controller
         $this->audit->log('employee', 'employee.activated', "Reactivated employee account {$employee->email}.", [
             'actor_id' => $actor->id,
             'target_user_id' => $employee->id,
+            'branch_id' => $employee->branch_id,
         ], 'info', 'success', $request);
 
         return back()->with('success', "Employee '{$employee->name}' reactivated. Re-assign website permissions explicitly if needed.");
@@ -405,11 +505,7 @@ class EmployeeController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
-
-        if ($employee->isSuperAdmin() && ! $actor->isSuperAdmin()) {
-            abort(403);
-        }
+        $this->assertCanMutateEmployee($actor, $employee);
 
         $employee->forceFill([
             'two_factor_secret' => null,
@@ -426,6 +522,7 @@ class EmployeeController extends Controller
         $this->audit->log('security', 'employee.2fa_reset', "Reset 2FA configuration for {$employee->email}.", [
             'actor_id' => $actor->id,
             'target_user_id' => $employee->id,
+            'branch_id' => $employee->branch_id,
         ], 'warning', 'success', $request);
 
         return back()->with('warning', "Two-factor authentication has been reset for {$employee->name}.");

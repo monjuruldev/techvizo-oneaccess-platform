@@ -27,9 +27,13 @@ class SecurityAuditController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('security_audit.view'), 403);
 
-        $activeUsersCount = User::query()->where('is_active', true)->count();
+        $scopedUsers = $actor->scopeBranchQuery(User::query());
+        $scopedWebsites = $actor->scopeBranchQuery(Website::query());
+        $scopedSiteIds = $actor->isBranchScoped() ? (clone $scopedWebsites)->pluck('id') : null;
+
+        $activeUsersCount = (clone $scopedUsers)->where('is_active', true)->count();
         $server2faEnabled = SystemSetting::getBool('two_factor_server_enabled', true);
         $allowApp2fa = SystemSetting::getBool('allow_2fa_app', true);
         $allowEmail2fa = SystemSetting::getBool('allow_2fa_email', true);
@@ -37,7 +41,7 @@ class SecurityAuditController extends Controller
         if (! $server2faEnabled || (! $allowApp2fa && ! $allowEmail2fa)) {
             $twoFactorEnabledCount = 0;
         } else {
-            $twoFactorEnabledCount = User::query()
+            $twoFactorEnabledCount = (clone $scopedUsers)
                 ->where('is_active', true)
                 ->where(function ($q) use ($allowApp2fa, $allowEmail2fa): void {
                     if ($allowApp2fa) {
@@ -50,10 +54,10 @@ class SecurityAuditController extends Controller
                 })
                 ->count();
         }
-        $totalWebsites = Website::query()->count();
-        $httpsWebsites = Website::query()->where('is_https', true)->count();
+        $totalWebsites = (clone $scopedWebsites)->count();
+        $httpsWebsites = (clone $scopedWebsites)->where('is_https', true)->count();
 
-        $failedEvents24h = ActivityLog::query()
+        $failedEvents24h = $actor->scopeBranchQuery(ActivityLog::query(), 'activity_logs.branch_id')
             ->where('created_at', '>=', now()->subDay())
             ->where(function ($q): void {
                 $q->where('status', 'failure')->orWhereIn('severity', ['warning', 'critical']);
@@ -61,11 +65,12 @@ class SecurityAuditController extends Controller
             ->count();
 
         $rejectedTokens7d = LoginToken::query()
+            ->when($scopedSiteIds !== null, fn ($q) => $q->whereIn('website_id', $scopedSiteIds))
             ->where('created_at', '>=', now()->subDays(7))
             ->whereIn('status', [LoginToken::STATUS_REJECTED, LoginToken::STATUS_REVOKED])
             ->count();
 
-        $securityEvents = ActivityLog::query()
+        $securityEvents = $actor->scopeBranchQuery(ActivityLog::query(), 'activity_logs.branch_id')
             ->where(function ($q): void {
                 $q->whereIn('category', ['security', 'revocation', 'auth'])
                     ->orWhere('status', 'failure')
@@ -92,6 +97,7 @@ class SecurityAuditController extends Controller
             ]);
 
         $revocationTasks = RevocationTask::query()
+            ->when($scopedSiteIds !== null, fn ($q) => $q->whereIn('website_id', $scopedSiteIds))
             ->with(['user:id,name,email,is_active', 'website:id,name,url,connection_status', 'triggeredBy:id,name'])
             ->orderByRaw("CASE WHEN status = 'failed' THEN 0 WHEN status = 'pending' THEN 1 ELSE 2 END")
             ->latest('updated_at')
@@ -114,8 +120,10 @@ class SecurityAuditController extends Controller
 
         $activeSessions = null;
         if (config('session.driver') === 'database') {
+            $scopedUserIds = $actor->isBranchScoped() ? (clone $scopedUsers)->pluck('id') : null;
             $sessionPage = DB::table(config('session.table', 'sessions'))
                 ->whereNotNull('user_id')
+                ->when($scopedUserIds !== null, fn ($q) => $q->whereIn('user_id', $scopedUserIds))
                 ->orderByDesc('last_activity')
                 ->paginate(10, ['*'], 'sessions_page')
                 ->withQueryString();
@@ -150,7 +158,10 @@ class SecurityAuditController extends Controller
                 'https_websites' => $httpsWebsites,
                 'failed_events_24h' => $failedEvents24h,
                 'rejected_tokens_7d' => $rejectedTokens7d,
-                'pending_revocations' => RevocationTask::query()->whereIn('status', [RevocationTask::STATUS_PENDING, RevocationTask::STATUS_FAILED])->count(),
+                'pending_revocations' => RevocationTask::query()
+                    ->when($scopedSiteIds !== null, fn ($q) => $q->whereIn('website_id', $scopedSiteIds))
+                    ->whereIn('status', [RevocationTask::STATUS_PENDING, RevocationTask::STATUS_FAILED])
+                    ->count(),
             ],
             'securityEvents' => $securityEvents,
             'revocationTasks' => $revocationTasks,
@@ -162,9 +173,10 @@ class SecurityAuditController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('security_audit.view'), 403);
 
         $task->load(['user', 'website']);
+        abort_unless($task->website && $actor->canAccessBranch($task->website->branch_id), 403);
         $updated = $this->connector->revokeEmployeeOnWebsite($task->user, $task->website, $task->reason, $actor, $task);
 
         return back()->with(
@@ -179,7 +191,13 @@ class SecurityAuditController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('security_audit.view'), 403);
+
+        if ($actor->isBranchScoped()) {
+            $sessionUserId = DB::table(config('session.table', 'sessions'))->where('id', $sessionId)->value('user_id');
+            $targetUser = $sessionUserId ? User::query()->find($sessionUserId) : null;
+            abort_unless($targetUser && $actor->canAccessBranch($targetUser->branch_id), 403);
+        }
 
         if ($sessionId === $request->session()->getId()) {
             return back()->with('error', 'Use Sign Out to terminate your own current session.');

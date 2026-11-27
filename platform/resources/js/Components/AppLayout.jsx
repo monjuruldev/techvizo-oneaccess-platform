@@ -3,6 +3,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import {
     Activity,
     AlertTriangle,
+    Building2,
     Check,
     CheckCircle2,
     Copy,
@@ -17,6 +18,7 @@ import {
     Settings,
     Shield,
     ShieldCheck,
+    SlidersHorizontal,
     User as UserIcon,
     Users,
     X,
@@ -64,6 +66,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
         {
             heading: 'Management',
             items: [
+                { label: 'Branches', href: '/branches', icon: Building2, show: user?.can_view_branches },
                 { label: 'Employees', href: '/employees', icon: Users, show: user?.can_manage_employees },
                 { label: 'Projects', href: '/projects', icon: FolderKanban, show: user?.can_manage_projects },
                 { label: 'Website Permissions', href: '/permissions', icon: KeyRound, show: user?.can_manage_permissions },
@@ -82,6 +85,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
             items: [
                 { label: 'Integrations', href: '/integrations', icon: Plug, show: user?.can_manage_integrations },
                 { label: 'My Profile', href: '/profile', icon: UserIcon, show: true },
+                { label: 'Role Manager', href: '/roles', icon: SlidersHorizontal, show: user?.can_manage_roles },
                 { label: 'System Settings', href: '/settings', icon: Settings, show: user?.can_manage_settings },
             ],
         },
@@ -179,6 +183,18 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                         <div className="min-w-0">
                             <p className="truncate text-xs font-semibold text-zinc-900">{user?.name}</p>
                             <p className="truncate text-[11px] text-zinc-500">{user?.role_label}</p>
+                            {(user?.branch || user?.has_global_branch_scope) && (
+                                <span className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md border border-zinc-200/80 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600">
+                                    <Building2 className="h-2.5 w-2.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                                    <span className="truncate">
+                                        {user?.branch
+                                            ? user.branch.name
+                                            : user?.role_scope === 'server'
+                                              ? 'Server Global'
+                                              : 'All Branches'}
+                                    </span>
+                                </span>
+                            )}
                         </div>
                     </div>
                     <button

@@ -18,12 +18,22 @@ class User extends Authenticatable
 
     public const ROLE_SUPER_ADMIN = 'super_admin';
     public const ROLE_ADMIN = 'admin';
+    public const ROLE_MASTER_ADMIN = 'master_admin';
+    public const ROLE_BRANCH_ADMIN = 'branch_admin';
+    public const ROLE_TEAM_LEAD = 'team_lead';
+    public const ROLE_EMPLOYEE = 'employee';
+
+    // Backward-compatible legacy role aliases
     public const ROLE_PROJECT_MANAGER = 'project_manager';
     public const ROLE_DEVELOPER = 'developer';
 
     public const ROLES = [
         self::ROLE_SUPER_ADMIN,
         self::ROLE_ADMIN,
+        self::ROLE_MASTER_ADMIN,
+        self::ROLE_BRANCH_ADMIN,
+        self::ROLE_TEAM_LEAD,
+        self::ROLE_EMPLOYEE,
         self::ROLE_PROJECT_MANAGER,
         self::ROLE_DEVELOPER,
     ];
@@ -33,6 +43,7 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'branch_id',
         'job_title',
         'department',
         'phone',
@@ -66,6 +77,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'branch_id' => 'integer',
             'is_active' => 'boolean',
             'deactivated_at' => 'datetime',
             'two_factor_secret' => 'encrypted',
@@ -86,19 +98,153 @@ class User extends Authenticatable
         return $this->role === self::ROLE_SUPER_ADMIN;
     }
 
+    public function isServerAdmin(): bool
+    {
+        return in_array($this->role, [self::ROLE_SUPER_ADMIN, self::ROLE_ADMIN], true);
+    }
+
     public function isAdmin(): bool
     {
         return in_array($this->role, [self::ROLE_SUPER_ADMIN, self::ROLE_ADMIN], true);
     }
 
+    public function isMasterAdmin(): bool
+    {
+        return $this->role === self::ROLE_MASTER_ADMIN;
+    }
+
+    public function isBranchAdmin(): bool
+    {
+        return $this->role === self::ROLE_BRANCH_ADMIN;
+    }
+
+    public function isTeamLead(): bool
+    {
+        return in_array($this->role, [self::ROLE_TEAM_LEAD, self::ROLE_PROJECT_MANAGER], true);
+    }
+
     public function isProjectManager(): bool
     {
-        return $this->role === self::ROLE_PROJECT_MANAGER;
+        return $this->isTeamLead();
+    }
+
+    public function isEmployee(): bool
+    {
+        return in_array($this->role, [self::ROLE_EMPLOYEE, self::ROLE_DEVELOPER], true);
     }
 
     public function isDeveloper(): bool
     {
-        return $this->role === self::ROLE_DEVELOPER;
+        return $this->isEmployee();
+    }
+
+    public function roleModel(): ?Role
+    {
+        return Role::findBySlug((string) $this->role);
+    }
+
+    public function roleScope(): string
+    {
+        $roleModel = $this->roleModel();
+        if ($roleModel !== null) {
+            return $roleModel->scope;
+        }
+
+        return match ($this->role) {
+            self::ROLE_SUPER_ADMIN, self::ROLE_ADMIN => Role::SCOPE_SERVER,
+            self::ROLE_MASTER_ADMIN => Role::SCOPE_ALL_BRANCHES,
+            default => Role::SCOPE_BRANCH,
+        };
+    }
+
+    public function roleHierarchyLevel(): int
+    {
+        $roleModel = $this->roleModel();
+        if ($roleModel !== null) {
+            return (int) $roleModel->hierarchy_level;
+        }
+
+        return match (Role::canonicalSlug((string) $this->role)) {
+            self::ROLE_SUPER_ADMIN => 100,
+            self::ROLE_ADMIN => 90,
+            self::ROLE_MASTER_ADMIN => 80,
+            self::ROLE_BRANCH_ADMIN => 60,
+            self::ROLE_TEAM_LEAD => 40,
+            default => 20,
+        };
+    }
+
+    public function hasGlobalBranchScope(): bool
+    {
+        return in_array($this->roleScope(), [Role::SCOPE_SERVER, Role::SCOPE_ALL_BRANCHES], true);
+    }
+
+    public function isBranchScoped(): bool
+    {
+        return ! $this->hasGlobalBranchScope();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function resolvedPermissions(): array
+    {
+        if ($this->isSuperAdmin()) {
+            return array_keys(config('oneaccess.permissions_catalog', []));
+        }
+
+        $roleModel = $this->roleModel();
+        if ($roleModel !== null) {
+            if (! $roleModel->is_active) {
+                return [];
+            }
+
+            return is_array($roleModel->permissions) ? array_values($roleModel->permissions) : [];
+        }
+
+        $defaults = Role::defaultSystemPermissions();
+
+        return $defaults[Role::canonicalSlug((string) $this->role)] ?? [];
+    }
+
+    public function hasPermission(string $permission): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        return in_array($permission, $this->resolvedPermissions(), true);
+    }
+
+    public function canAccessBranch(?int $branchId): bool
+    {
+        if ($this->hasGlobalBranchScope()) {
+            return true;
+        }
+
+        if ($this->branch_id === null) {
+            return $branchId === null;
+        }
+
+        return $branchId !== null && (int) $this->branch_id === (int) $branchId;
+    }
+
+    public function scopeBranchQuery(Builder $query, string $column = 'branch_id'): Builder
+    {
+        if ($this->hasGlobalBranchScope()) {
+            return $query;
+        }
+
+        if ($this->branch_id === null) {
+            return $query->whereNull($column);
+        }
+
+        return $query->where($column, (int) $this->branch_id);
+    }
+
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
     }
 
     public function hasAppTwoFactorEnabled(): bool
@@ -143,6 +289,11 @@ class User extends Authenticatable
 
     public function roleLabel(): string
     {
+        $model = $this->roleModel();
+        if ($model !== null && $model->name !== '') {
+            return $model->name;
+        }
+
         return config("oneaccess.roles.{$this->role}", ucfirst(str_replace('_', ' ', (string) $this->role)));
     }
 
@@ -209,22 +360,24 @@ class User extends Authenticatable
      */
     public function viewableWebsitesQuery(): Builder
     {
-        if ($this->isAdmin()) {
-            return Website::query();
+        $query = $this->scopeBranchQuery(Website::query(), 'websites.branch_id');
+
+        if ($this->hasPermission('websites.view_all')) {
+            return $query;
         }
 
-        if ($this->isProjectManager()) {
+        if ($this->hasPermission('permissions.manage') || $this->isTeamLead()) {
             $projectIds = $this->managedProjects()->pluck('projects.id');
             $permittedIds = $this->activeWebsitePermissions()->pluck('website_id');
 
-            return Website::query()->where(function (Builder $q) use ($projectIds, $permittedIds): void {
+            return $query->where(function (Builder $q) use ($projectIds, $permittedIds): void {
                 $q->whereIn('project_id', $projectIds)
                     ->orWhereIn('id', $permittedIds);
             });
         }
 
-        // Developer / Support Executive: STRICTLY assigned active websites only.
-        return Website::query()->whereIn('id', $this->activeWebsitePermissions()->pluck('website_id'));
+        // Branch employee / developer: strictly assigned active websites inside branch scope.
+        return $query->whereIn('id', $this->activeWebsitePermissions()->pluck('website_id'));
     }
 
     /**
@@ -232,11 +385,15 @@ class User extends Authenticatable
      */
     public function canManageWebsite(Website $website): bool
     {
-        if ($this->isAdmin()) {
+        if (! $this->canAccessBranch($website->branch_id)) {
+            return false;
+        }
+
+        if ($this->hasPermission('websites.manage')) {
             return true;
         }
 
-        if ($this->isProjectManager() && $website->project_id) {
+        if (($this->hasPermission('permissions.manage') || $this->isTeamLead()) && $website->project_id) {
             return $this->managedProjects()->where('projects.id', $website->project_id)->exists();
         }
 
@@ -254,6 +411,10 @@ class User extends Authenticatable
             return null;
         }
 
+        if (! $this->canAccessBranch($website->branch_id)) {
+            return null;
+        }
+
         $permission = $this->activeWebsitePermissions()
             ->where('website_id', $website->id)
             ->first();
@@ -267,8 +428,8 @@ class User extends Authenticatable
             ];
         }
 
-        // Super Admin and Admin log in using the connected website's default WP account (or administrator fallback).
-        if ($this->isAdmin()) {
+        // Direct one-click login for roles granted websites.direct_login within their branch scope.
+        if ($this->hasPermission('websites.direct_login')) {
             return [
                 'wp_role' => $website->default_wp_role ?: 'administrator',
                 'wp_user_id' => $website->default_wp_user_id ? (int) $website->default_wp_user_id : null,

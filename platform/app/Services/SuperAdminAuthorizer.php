@@ -20,7 +20,7 @@ class SuperAdminAuthorizer
      */
     public function authorize(User $actor, Request $request, string $actionEvent, array $context = []): User
     {
-        abort_unless($actor->isAdmin(), 403);
+        abort_unless($actor->hasPermission('websites.manage') || $actor->hasPermission('integrations.manage') || $actor->isAdmin(), 403);
 
         $validated = $request->validate([
             'super_admin_password' => ['required', 'string'],
@@ -191,8 +191,15 @@ class SuperAdminAuthorizer
         $candidates = User::query()
             ->where('is_active', true)
             ->where(function ($q) use ($website): void {
-                $q->whereIn('role', [User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN])
+                $q->whereIn('role', [User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN, User::ROLE_MASTER_ADMIN])
                     ->orWhereHas('activeWebsitePermissions', fn ($pq) => $pq->where('website_id', $website->id));
+
+                if ($website->branch_id) {
+                    $q->orWhere(function ($bq) use ($website): void {
+                        $bq->where('role', User::ROLE_BRANCH_ADMIN)
+                            ->where('branch_id', $website->branch_id);
+                    });
+                }
 
                 if ($website->project_id) {
                     $q->orWhereHas('projects', fn ($prq) => $prq->where('projects.id', $website->project_id));

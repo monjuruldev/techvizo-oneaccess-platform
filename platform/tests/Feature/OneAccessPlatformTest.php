@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Mail\TwoFactorOtpMail;
 use App\Models\AccessRequest;
 use App\Models\ActivityLog;
+use App\Models\Branch;
 use App\Models\LoginToken;
 use App\Models\PluginRelease;
 use App\Models\Project;
 use App\Models\RevocationTask;
+use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
@@ -1558,5 +1560,372 @@ class OneAccessPlatformTest extends TestCase
             ->where('project.tier_priority', Project::TIER_2)
             ->has('projectTiers')
         );
+    }
+
+    public function test_role_manager_is_super_admin_only_and_dynamically_enforces_permissions(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $serverAdmin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
+        $masterAdmin = $this->createUser(User::ROLE_MASTER_ADMIN);
+
+        $branch = Branch::query()->create([
+            'name' => 'Dhaka Branch',
+            'code' => 'DHK-01',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $branchAdmin = $this->createUser(User::ROLE_BRANCH_ADMIN, ['branch_id' => $branch->id]);
+
+        // Only Server Super Admin may access Role Manager
+        $this->actingAs($serverAdmin)->withSession(['oneaccess_2fa_verified' => true])->get('/roles')->assertForbidden();
+        $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true])->get('/roles')->assertForbidden();
+        $this->actingAs($branchAdmin)->withSession(['oneaccess_2fa_verified' => true])->get('/roles')->assertForbidden();
+
+        $superSession = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+        $superSession->get('/roles')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->component('Roles/Index')
+            ->has('roles', 6)
+            ->has('permissionsCatalog')
+            ->has('roleScopes')
+        );
+
+        // Create a custom role; Super Admin exclusive permissions (settings.manage, roles.manage) are stripped safely
+        $superSession->post('/roles', [
+            'name' => 'Regional Auditor',
+            'slug' => 'regional_auditor',
+            'description' => 'Reads branches and audit trails across all branches.',
+            'scope' => Role::SCOPE_ALL_BRANCHES,
+            'hierarchy_level' => 50,
+            'permissions' => ['branches.view', 'activity_logs.view_all', 'settings.manage', 'roles.manage'],
+            'is_active' => true,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $customRole = Role::query()->where('slug', 'regional_auditor')->firstOrFail();
+        $this->assertContains('branches.view', $customRole->permissions);
+        $this->assertContains('activity_logs.view_all', $customRole->permissions);
+        $this->assertNotContains('settings.manage', $customRole->permissions);
+        $this->assertNotContains('roles.manage', $customRole->permissions);
+
+        $auditor = $this->createUser('regional_auditor');
+        $this->actingAs($auditor)->withSession(['oneaccess_2fa_verified' => true])->get('/branches')->assertOk();
+        $this->actingAs($auditor)->withSession(['oneaccess_2fa_verified' => true])->get('/activity-logs')->assertOk();
+        $this->actingAs($auditor)->withSession(['oneaccess_2fa_verified' => true])->get('/settings')->assertForbidden();
+        $this->actingAs($auditor)->withSession(['oneaccess_2fa_verified' => true])->get('/roles')->assertForbidden();
+
+        // Dynamically revoke branches.view from the custom role -> takes effect immediately
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/roles/{$customRole->id}", [
+                'name' => 'Regional Auditor',
+                'description' => 'Audit trails only',
+                'scope' => Role::SCOPE_ALL_BRANCHES,
+                'hierarchy_level' => 50,
+                'permissions' => ['activity_logs.view_all'],
+                'is_active' => true,
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->actingAs($auditor->fresh())->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/branches')->assertForbidden();
+
+        // Cannot delete custom role while assigned to a user, nor delete built-in system roles
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/roles/{$customRole->id}")->assertRedirect()->assertSessionHas('error');
+        $this->assertNotNull(Role::query()->find($customRole->id));
+
+        $masterRole = Role::query()->where('slug', User::ROLE_MASTER_ADMIN)->firstOrFail();
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/roles/{$masterRole->id}")->assertRedirect()->assertSessionHas('error');
+        $this->assertNotNull(Role::query()->find($masterRole->id));
+
+        // Reset defaults on a system role works cleanly
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/roles/{$masterRole->id}", [
+                'name' => 'Master Admin',
+                'scope' => Role::SCOPE_ALL_BRANCHES,
+                'hierarchy_level' => 80,
+                'permissions' => ['branches.view'],
+                'is_active' => true,
+            ])->assertRedirect();
+        $this->assertSame(['branches.view'], $masterRole->fresh()->permissions);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/roles/{$masterRole->id}/reset")->assertRedirect()->assertSessionHas('success');
+        $this->assertContains('branches.manage', $masterRole->fresh()->permissions);
+
+        // Once unassigned, custom role can be deleted cleanly
+        $auditor->update(['role' => User::ROLE_EMPLOYEE]);
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/roles/{$customRole->id}")->assertRedirect()->assertSessionHas('success');
+        $this->assertNull(Role::query()->find($customRole->id));
+    }
+
+    public function test_multi_branch_hierarchy_and_strict_branch_isolation(): void
+    {
+        // Unblock user creation/edit policy so we can test employee creation by Master/Branch Admins
+        SystemSetting::setValue('block_user_mgmt_admin', false, 'security', false);
+        SystemSetting::setValue('block_user_mgmt_super_admin', false, 'security', false);
+
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $serverAdmin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
+        $masterAdmin = $this->createUser(User::ROLE_MASTER_ADMIN);
+
+        $masterSession = $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+
+        // Master Admin can create branches, but is blocked from server-only routes
+        $masterSession->post('/branches', [
+            'name' => 'Branch Alpha',
+            'code' => 'ALPHA',
+            'status' => Branch::STATUS_ACTIVE,
+            'location' => 'Dhaka',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $masterSession->post('/branches', [
+            'name' => 'Branch Beta',
+            'code' => 'BETA',
+            'status' => Branch::STATUS_ACTIVE,
+            'location' => 'London',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $masterSession->get('/settings')->assertForbidden();
+        $masterSession->get('/roles')->assertForbidden();
+        $masterSession->get('/integrations')->assertForbidden();
+
+        $branchA = Branch::query()->where('code', 'ALPHA')->firstOrFail();
+        $branchB = Branch::query()->where('code', 'BETA')->firstOrFail();
+
+        $branchAdminA = $this->createUser(User::ROLE_BRANCH_ADMIN, ['branch_id' => $branchA->id, 'name' => 'Alpha Admin']);
+        $teamLeadA = $this->createUser(User::ROLE_TEAM_LEAD, ['branch_id' => $branchA->id, 'name' => 'Alpha Lead']);
+        $employeeA = $this->createUser(User::ROLE_EMPLOYEE, ['branch_id' => $branchA->id, 'name' => 'Alpha Dev']);
+
+        $branchAdminB = $this->createUser(User::ROLE_BRANCH_ADMIN, ['branch_id' => $branchB->id, 'name' => 'Beta Admin']);
+        $employeeB = $this->createUser(User::ROLE_EMPLOYEE, ['branch_id' => $branchB->id, 'name' => 'Beta Dev']);
+
+        $projectA = Project::query()->create([
+            'branch_id' => $branchA->id,
+            'name' => 'Alpha Commerce',
+            'code' => 'ALP-01',
+            'client_name' => 'Alpha Client',
+            'status' => Project::STATUS_ACTIVE,
+            'tier_priority' => Project::TIER_1,
+        ]);
+        $projectB = Project::query()->create([
+            'branch_id' => $branchB->id,
+            'name' => 'Beta Store',
+            'code' => 'BET-01',
+            'client_name' => 'Beta Client',
+            'status' => Project::STATUS_ACTIVE,
+            'tier_priority' => Project::TIER_2,
+        ]);
+
+        $siteA = $this->createWebsite(['name' => 'Alpha Site', 'project_id' => $projectA->id, 'branch_id' => $branchA->id]);
+        $siteB = $this->createWebsite(['name' => 'Beta Site', 'project_id' => $projectB->id, 'branch_id' => $branchB->id]);
+
+        ActivityLog::query()->create([
+            'branch_id' => $branchA->id,
+            'actor_id' => $branchAdminA->id,
+            'website_id' => $siteA->id,
+            'category' => 'website',
+            'event' => 'alpha.event',
+            'severity' => 'info',
+            'status' => 'success',
+            'message' => 'Alpha branch log entry',
+        ]);
+        ActivityLog::query()->create([
+            'branch_id' => $branchB->id,
+            'actor_id' => $branchAdminB->id,
+            'website_id' => $siteB->id,
+            'category' => 'website',
+            'event' => 'beta.event',
+            'severity' => 'info',
+            'status' => 'success',
+            'message' => 'Beta branch log entry',
+        ]);
+
+        // 1. Server Super Admin, Server Admin, and Master Admin all see BOTH branches' data + can filter by branch_id
+        foreach ([$superAdmin, $serverAdmin, $masterAdmin] as $globalActor) {
+            $gSession = $this->actingAs($globalActor)->withSession(['oneaccess_2fa_verified' => true]);
+            $gSession->get('/websites')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('websites.data', 2)
+                ->has('branches', 2)
+            );
+            $gSession->get("/websites?branch_id={$branchA->id}")->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('websites.data', 1)
+                ->where('websites.data.0.id', $siteA->id)
+            );
+            $gSession->get('/projects')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('projects.data', 2)
+            );
+        }
+
+        // 2. Branch Admin A ONLY sees Branch A resources and is strictly blocked from Branch B & /branches
+        $sessionA = $this->actingAs($branchAdminA)->withSession(['oneaccess_2fa_verified' => true]);
+        $sessionA->get('/branches')->assertForbidden();
+        $sessionA->get('/websites')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->has('websites.data', 1)
+            ->where('websites.data.0.id', $siteA->id)
+        );
+        $sessionA->get('/projects')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->has('projects.data', 1)
+            ->where('projects.data.0.id', $projectA->id)
+        );
+        $sessionA->get('/employees')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->has('employees.data', 3) // branchAdminA, teamLeadA, employeeA
+        );
+        $sessionA->get('/activity-logs')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->has('logs.data', 2) // alpha.event + branch.created for Branch A; zero Branch B logs
+            ->where('logs.data', function ($rows) use ($branchA): bool {
+                $events = collect($rows)->pluck('event')->all();
+
+                return in_array('alpha.event', $events, true)
+                    && ! in_array('beta.event', $events, true)
+                    && collect($rows)->every(fn ($r) => ($r['branch']['id'] ?? null) === $branchA->id);
+            })
+        );
+
+        // Cross-branch direct access blocked (403)
+        $sessionA->get("/websites/{$siteB->id}")->assertForbidden();
+        $sessionA->get("/projects/{$projectB->id}")->assertForbidden();
+        $sessionA->get("/employees/{$employeeB->id}")->assertForbidden();
+        $sessionA->post('/permissions', [
+            'user_id' => $employeeA->id,
+            'website_ids' => [$siteB->id],
+            'wp_role' => 'editor',
+        ])->assertForbidden();
+        $sessionA->post('/permissions', [
+            'user_id' => $employeeB->id,
+            'website_ids' => [$siteA->id],
+            'wp_role' => 'editor',
+        ])->assertForbidden();
+
+        // Branch Admin A creating an employee locks them to Branch A and cannot assign global/server roles
+        $sessionA->post('/employees', [
+            'name' => 'Attempted Global',
+            'email' => 'badglobal@techvizo.com',
+            'role' => User::ROLE_MASTER_ADMIN,
+            'password' => 'StrongPass123!',
+            'password_confirmation' => 'StrongPass123!',
+        ])->assertSessionHasErrors('role');
+
+        $sessionA->post('/employees', [
+            'name' => 'New Alpha Staff',
+            'email' => 'newalpha@techvizo.com',
+            'role' => User::ROLE_EMPLOYEE,
+            'branch_id' => $branchB->id, // Even if spoofed, controller forces actor's branch_id!
+            'password' => 'StrongPass123!',
+            'password_confirmation' => 'StrongPass123!',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $createdAlpha = User::query()->where('email', 'newalpha@techvizo.com')->firstOrFail();
+        $this->assertSame($branchA->id, $createdAlpha->branch_id);
+
+        // 3. Employee A only sees Branch A sites in requestable catalog and cannot request Branch B site
+        $empSessionA = $this->actingAs($employeeA)->withSession(['oneaccess_2fa_verified' => true]);
+        $empSessionA->get('/access-requests')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->has('requestableWebsites', 1)
+            ->where('requestableWebsites.0.id', $siteA->id)
+        );
+        $empSessionA->post('/access-requests', [
+            'website_id' => $siteB->id,
+            'requested_wp_role' => 'editor',
+            'reason' => 'Trying to cross branch boundary',
+        ])->assertForbidden();
+
+        // Employee A requests Branch A site -> Branch Admin B cannot approve it, Branch Admin A can!
+        $empSessionA->post('/access-requests', [
+            'website_id' => $siteA->id,
+            'requested_wp_role' => 'editor',
+            'reason' => 'Need to update Alpha blog',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $reqA = AccessRequest::query()->where('user_id', $employeeA->id)->where('website_id', $siteA->id)->firstOrFail();
+
+        $this->actingAs($branchAdminB)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/access-requests/{$reqA->id}/approve", ['approved_wp_role' => 'editor'])
+            ->assertForbidden();
+
+        $this->actingAs($branchAdminA)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/access-requests/{$reqA->id}/approve", ['approved_wp_role' => 'editor'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+        $this->assertSame(AccessRequest::STATUS_APPROVED, $reqA->fresh()->status);
+
+        // Team Lead A can view projects only within Branch A
+        $projectA->users()->attach($teamLeadA->id, ['role' => 'manager']);
+        $this->actingAs($teamLeadA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/projects/{$projectA->id}")->assertOk();
+        $this->actingAs($teamLeadA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/projects/{$projectB->id}")->assertForbidden();
+    }
+
+    public function test_branch_api_key_auto_connect_binds_wordpress_website_to_branch(): void
+    {
+        $masterAdmin = $this->createUser(User::ROLE_MASTER_ADMIN);
+        $branchA = Branch::query()->create([
+            'name' => 'AutoConnect Branch A',
+            'code' => 'AC-A',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+        ]);
+        $branchB = Branch::query()->create([
+            'name' => 'AutoConnect Branch B',
+            'code' => 'AC-B',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+        ]);
+
+        $oldKey = $branchA->encodedApiKey();
+
+        $res = $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => $oldKey,
+            'site_url' => 'https://alpha-auto.example.com',
+            'site_name' => 'Alpha Auto Site',
+            'wp_version' => '6.7.1',
+            'php_version' => '8.3.0',
+            'plugin_version' => '1.1.9',
+            'platform_type' => 'wordpress',
+        ]);
+
+        $res->assertOk()->assertJsonPath('status', 'connected');
+
+        $connectedSite = Website::query()->where('url', 'https://alpha-auto.example.com')->firstOrFail();
+        $this->assertSame($branchA->id, $connectedSite->branch_id);
+
+        // Visible to Branch A admin, forbidden to Branch B admin
+        $adminA = $this->createUser(User::ROLE_BRANCH_ADMIN, ['branch_id' => $branchA->id]);
+        $adminB = $this->createUser(User::ROLE_BRANCH_ADMIN, ['branch_id' => $branchB->id]);
+        $this->actingAs($adminA)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/websites/{$connectedSite->id}")->assertOk();
+        $this->actingAs($adminB)->withSession(['oneaccess_2fa_verified' => true])
+            ->get("/websites/{$connectedSite->id}")->assertForbidden();
+
+        // Rotating Branch A's API key rejects old key and accepts new key
+        $masterSession = $this->actingAs($masterAdmin)->withSession(['oneaccess_2fa_verified' => true]);
+        $masterSession->post("/branches/{$branchA->id}/rotate-key")->assertRedirect()->assertSessionHas('success');
+        $newKey = $branchA->fresh()->encodedApiKey();
+        $this->assertNotSame($oldKey, $newKey);
+
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => $oldKey,
+            'site_url' => 'https://rejected-old-key.example.com',
+            'site_name' => 'Rejected Site',
+        ])->assertStatus(403);
+
+        $this->postJson('/api/v1/plugin/auto-connect', [
+            'registration_key' => $newKey,
+            'site_url' => 'https://accepted-new-key.example.com',
+            'site_name' => 'Accepted Site',
+        ])->assertOk();
+
+        // Cannot delete non-empty branch; can delete empty branch
+        $masterSession->delete("/branches/{$branchA->id}")->assertRedirect()->assertSessionHas('error');
+        $this->assertNotNull(Branch::query()->find($branchA->id));
+
+        $emptyBranch = Branch::query()->create([
+            'name' => 'Temporary Branch',
+            'code' => 'TMP-01',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $masterSession->delete("/branches/{$emptyBranch->id}")->assertRedirect()->assertSessionHas('success');
+        $this->assertNull(Branch::query()->find($emptyBranch->id));
     }
 }
