@@ -249,7 +249,7 @@ export default function IntegrationsIndex({
                                 {[
                                     ['1. Register or Use API Key', 'Copy the One-Click Connection API Key from the Connection API Key tab, or add a site manually under Client Websites.'],
                                     ['2. Install Plugin', 'In WordPress Admin → Plugins → Add New → Upload Plugin, upload shieldpass-connect.zip and activate.'],
-                                    ['3. Pair & Verify', `Open Settings → OneAccess Connect, enter ${platformUrl} with your credentials or API Key, and click Connect.`],
+                                    ['3. Pair & Verify', `Open Settings → ShieldPass Connect, enter ${platformUrl} with your credentials or API Key, and click Connect.`],
                                     ['4. Auto-Updates', 'Whenever you publish a new release under Plugin Releases, connected WordPress sites receive native one-click update notices automatically.'],
                                 ].map(([title, body]) => (
                                     <li key={title} className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-3.5">
@@ -269,7 +269,7 @@ export default function IntegrationsIndex({
                             <div>
                                 <div className="flex items-center gap-2">
                                     <KeyRound className="h-5 w-5 text-sky-700" aria-hidden="true" />
-                                    <h2 className="text-base font-bold text-zinc-950">OneAccess Connection API Key (One-Click WP Connect)</h2>
+                                    <h2 className="text-base font-bold text-zinc-950">ShieldPass Connection API Key (One-Click WP Connect)</h2>
                                 </div>
                                 <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-zinc-600">
                                     Install <strong>ShieldPass Connect</strong> on any WordPress site, paste this single API Key, and click <strong>Connect Website</strong>. No other fields required — the website registers itself, syncs plugins &amp; themes, and locks removal. Rotating this API Key only issues a new key for future connections and <strong>keeps all currently connected sites online</strong>.

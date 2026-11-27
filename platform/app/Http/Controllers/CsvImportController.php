@@ -19,7 +19,7 @@ class CsvImportController extends Controller
         $this->csvImport->authorize($actor, $resource);
 
         $csv = $this->csvImport->buildDemoCsv($resource);
-        $filename = "oneaccess-{$resource}-demo.csv";
+        $filename = "shieldpass-{$resource}-demo.csv";
 
         return response("\xEF\xBB\xBF".$csv, 200, [
             'Content-Type' => 'text/csv; charset=UTF-8',

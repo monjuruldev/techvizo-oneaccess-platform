@@ -449,7 +449,7 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                                 </p>
                                 <p className="mt-1 text-xs text-zinc-500">
                                     {user?.can_manage_websites
-                                        ? 'Connect a WordPress website using your OneAccess API Key from Integration Settings.'
+                                        ? 'Connect a WordPress website using your ShieldPass API Key from Integration Settings.'
                                         : 'Request access to any client website and an Administrator or Project Manager can approve it.'}
                                 </p>
                                 {!user?.can_manage_websites && (

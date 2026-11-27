@@ -24,7 +24,7 @@ class WpSecurityPolicyService
     public const DEFAULT_SESSION_TTL_MINUTES = 60;
     public const MAX_INTERVAL_MINUTES = 525600; // Up to 365 days (covers 6 months = 259,200 mins + custom)
     public const DEFAULT_BLOCK_LOGIN_TITLE = 'Direct WordPress Login Disabled';
-    public const DEFAULT_BLOCK_LOGIN_MESSAGE = 'Direct WordPress login is disabled by OneAccess security policy. Please sign in through the OneAccess platform portal to access this website.';
+    public const DEFAULT_BLOCK_LOGIN_MESSAGE = 'Direct WordPress login is disabled by ShieldPass security policy. Please sign in through the ShieldPass platform portal to access this website.';
 
     /**
      * @return array<string, string>

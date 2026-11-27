@@ -20,7 +20,7 @@ class OneAccess_Updater {
     /**
      * Detect plugin upgrades on disk (both 1-click updater and manual ZIP upload/replace),
      * purge stale update transients immediately so WordPress stops showing "Update Available",
-     * and report the new version back to OneAccess cleanly.
+     * and report the new version back to ShieldPass cleanly.
      */
     public static function maybe_sync_version_change() {
         $settings = OneAccess_Storage::get_settings();
@@ -81,7 +81,7 @@ class OneAccess_Updater {
     }
 
     /**
-     * Poll the central OneAccess platform for the latest signed release metadata.
+     * Poll the central ShieldPass platform for the latest signed release metadata.
      *
      * @param bool $force Bypass transient cache.
      * @return array|WP_Error
@@ -107,7 +107,7 @@ class OneAccess_Updater {
         $secret   = OneAccess_Storage::get_site_secret();
 
         if ( empty( $settings['connected'] ) || empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || empty( $secret ) ) {
-            return new WP_Error( 'not_connected', 'Connect this website to OneAccess first to check for plugin updates.' );
+            return new WP_Error( 'not_connected', 'Connect this website to ShieldPass first to check for plugin updates.' );
         }
 
         global $wp_version;
@@ -150,7 +150,7 @@ class OneAccess_Updater {
         $data        = json_decode( wp_remote_retrieve_body( $response ), true );
 
         if ( self::handle_remote_unlock_response( $settings, OneAccess_Storage::get_site_secret(), $data ) ) {
-            return new WP_Error( 'site_disconnected', 'Disconnected and unlocked per OneAccess Administrator.' );
+            return new WP_Error( 'site_disconnected', 'Disconnected and unlocked per ShieldPass Administrator.' );
         }
 
         if ( $status_code !== 200 || ! is_array( $data ) || empty( $data['version'] ) ) {
@@ -337,7 +337,7 @@ class OneAccess_Updater {
     }
 
     /**
-     * Send a live signed heartbeat to OneAccess and return latency + result.
+     * Send a live signed heartbeat to ShieldPass and return latency + result.
      *
      * @return array{ok: bool, latency_ms: int, message: string}
      */
@@ -412,7 +412,7 @@ class OneAccess_Updater {
                 'ok'         => true,
                 'unlocked'   => true,
                 'latency_ms' => $latency_ms,
-                'message'    => 'Disconnected and unlocked per OneAccess Administrator.',
+                'message'    => 'Disconnected and unlocked per ShieldPass Administrator.',
             );
         }
 
@@ -429,12 +429,12 @@ class OneAccess_Updater {
                 OneAccess_SSO::rotate_due_passwords( false );
             }
 
-            OneAccess_Storage::log_event( 'site.heartbeat_ok', 'success', 'Verified signed connection heartbeat with OneAccess (' . $latency_ms . 'ms).' );
+            OneAccess_Storage::log_event( 'site.heartbeat_ok', 'success', 'Verified signed connection heartbeat with ShieldPass (' . $latency_ms . 'ms).' );
 
             return array(
                 'ok'         => true,
                 'latency_ms' => $latency_ms,
-                'message'    => 'Connection verified with OneAccess (' . $latency_ms . 'ms).',
+                'message'    => 'Connection verified with ShieldPass (' . $latency_ms . 'ms).',
             );
         }
 
@@ -460,8 +460,8 @@ class OneAccess_Updater {
     }
 
     /**
-     * Request remote disconnect & unlock directly from OneAccess by verifying either the logged-in
-     * WordPress Administrator's password OR an authorized OneAccess password (Super Admin, Admin, or
+     * Request remote disconnect & unlock directly from ShieldPass by verifying either the logged-in
+     * WordPress Administrator's password OR an authorized ShieldPass password (Super Admin, Admin, or
      * active employee assigned to this website/project), with recovery challenge support if secrets drifted.
      *
      * @return array{ok: bool, message: string}
@@ -473,14 +473,14 @@ class OneAccess_Updater {
         if ( empty( $settings['connected'] ) || empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || empty( $secret ) ) {
             return array(
                 'ok'      => false,
-                'message' => 'This WordPress site is not actively connected to OneAccess.',
+                'message' => 'This WordPress site is not actively connected to ShieldPass.',
             );
         }
 
         if ( trim( (string) $password ) === '' ) {
             return array(
                 'ok'      => false,
-                'message' => 'A valid WordPress Admin or OneAccess password is required to disconnect.',
+                'message' => 'A valid WordPress Admin or ShieldPass password is required to disconnect.',
             );
         }
 
@@ -541,7 +541,7 @@ class OneAccess_Updater {
             if ( self::handle_remote_unlock_response( $settings, $secret, $body ) ) {
                 return array(
                     'ok'      => true,
-                    'message' => 'Authorized! Website disconnected in OneAccess and unlocked in WordPress.',
+                    'message' => 'Authorized! Website disconnected in ShieldPass and unlocked in WordPress.',
                 );
             }
 
@@ -572,7 +572,7 @@ class OneAccess_Updater {
                 );
             }
         } elseif ( ! $wp_admin_ok ) {
-            $err = 'Could not reach OneAccess to authorize disconnect: ' . $response->get_error_message();
+            $err = 'Could not reach ShieldPass to authorize disconnect: ' . $response->get_error_message();
             OneAccess_Storage::set_last_error( $err );
             OneAccess_Storage::log_event( 'site.disconnect_failed', 'failure', $err );
             return array(
@@ -581,7 +581,7 @@ class OneAccess_Updater {
             );
         }
 
-        // Local fallback when WordPress Admin authenticated with their own WP password even if OneAccess was unreachable or secret drifted
+        // Local fallback when WordPress Admin authenticated with their own WP password even if ShieldPass was unreachable or secret drifted
         OneAccess_REST::unlock_locally( 'Disconnected by WordPress Administrator (' . ( $wp_user ? $wp_user->user_login : 'admin' ) . ').' );
         return array(
             'ok'      => true,
@@ -590,8 +590,8 @@ class OneAccess_Updater {
     }
 
     /**
-     * Lightweight live status check against OneAccess so removed or disconnected sites unlock immediately
-     * when opening WP Admin -> Plugins or Settings -> OneAccess Connect.
+     * Lightweight live status check against ShieldPass so removed or disconnected sites unlock immediately
+     * when opening WP Admin -> Plugins or Settings -> ShieldPass Connect.
      *
      * @param bool $force Bypass the 10-second check throttle.
      * @return bool True if still verified connected, false if unlocked or not connected.

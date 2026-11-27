@@ -33,7 +33,7 @@ class PluginCallbackController extends Controller
 
     /**
      * One-time secure pairing called by the WordPress plugin when an administrator enters
-     * the Site Key + Pairing Token in WP Admin -> Settings -> Techvizo/RMB Connect.
+     * the Site Key + Pairing Token in WP Admin -> Settings -> ShieldPass Connect.
      */
     public function pair(Request $request): JsonResponse
     {
@@ -101,7 +101,7 @@ class PluginCallbackController extends Controller
             $this->connector->ingestEncryptedWpCredentials($website, $request->input('wp_rotated_credentials'));
         }
 
-        $this->audit->log('website', 'website.paired', "WordPress site {$website->name} paired via Techvizo/RMB Connect.", [
+        $this->audit->log('website', 'website.paired', "WordPress site {$website->name} paired via ShieldPass Connect.", [
             'website_id' => $website->id,
             'project_id' => $website->project_id,
             'metadata' => [
@@ -127,7 +127,7 @@ class PluginCallbackController extends Controller
     /**
      * One-click auto-connect & website registration called directly from the WordPress plugin.
      * Requires either the central Agency Registration Key OR Super Admin / Admin credentials.
-     * Once connected, only an Admin / Super Admin in OneAccess can disconnect the website.
+     * Once connected, only an Admin / Super Admin in ShieldPass can disconnect the website.
      */
     public function autoConnect(Request $request): JsonResponse
     {
@@ -228,7 +228,7 @@ class PluginCallbackController extends Controller
             ], 'warning', 'failure', $request);
 
             return response()->json([
-                'message' => 'This website is already connected and locked in OneAccess. An Administrator must disconnect it in OneAccess first.',
+                'message' => 'This website is already connected and locked in ShieldPass. An Administrator must disconnect it in ShieldPass first.',
             ], 409);
         }
 
@@ -652,7 +652,7 @@ class PluginCallbackController extends Controller
     }
 
     /**
-     * Signed update check endpoint polled by Techvizo/RMB Connect on WordPress.
+     * Signed update check endpoint polled by ShieldPass Connect on WordPress.
      */
     public function checkUpdate(Request $request): JsonResponse
     {
@@ -866,7 +866,7 @@ class PluginCallbackController extends Controller
         return response()->json([
             'status' => 'disconnected',
             'action' => 'unlock',
-            'message' => 'This website was disconnected or removed by an Administrator on OneAccess.',
+            'message' => 'This website was disconnected or removed by an Administrator on ShieldPass.',
             'ts' => $ts,
             'unlock_sig' => $sig,
         ], $statusCode);

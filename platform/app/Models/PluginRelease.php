@@ -54,7 +54,7 @@ class PluginRelease extends Model
     }
 
     /**
-     * Curated release notes for bundled platform releases of Techvizo/RMB Connect.
+     * Curated release notes for bundled platform releases of ShieldPass Connect.
      */
     public static function bundledChangelogFor(string $version): string
     {
@@ -68,25 +68,25 @@ class PluginRelease extends Model
                 '- Seamless backward compatibility with all existing API keys, HMAC signatures, and auto-update endpoints',
             ]),
             '1.2.5' => implode("\n", [
-                "Bundled platform release v1.2.5 of Techvizo/RMB Connect:",
+                "Bundled platform release v1.2.5 of ShieldPass Connect:",
                 "- Enforced WordPress User Creation, Editing & Customization Lock (blocks creating, editing, promoting, deleting WP users in WP Admin & REST API when enabled globally or per company)",
                 "- Expanded Password Rotation and Ephemeral Session timers up to 6 months & custom intervals (up to 365 days)",
-                "- Customizable Blocked Page Title, Message & OneAccess Portal Link on Direct wp-login.php Login Shield",
-                "- Remote WordPress Role Account Provisioning (/wp-json/oneaccess/v1/provision-user) with automatic bypass of local WP user lock for OneAccess-authorized operations",
+                "- Customizable Blocked Page Title, Message & ShieldPass Portal Link on Direct wp-login.php Login Shield",
+                "- Remote WordPress Role Account Provisioning (/wp-json/oneaccess/v1/provision-user) with automatic bypass of local WP user lock for ShieldPass-authorized operations",
                 "- Encrypted WordPress password vault sync & single-use HMAC-SHA256 one-click SSO authentication",
             ]),
             '1.2.4' => implode("\n", [
-                "Bundled platform release v1.2.4 of Techvizo/RMB Connect:",
+                "Bundled platform release v1.2.4 of ShieldPass Connect:",
                 "- Added customizable Blocked Page Title support for the Direct wp-login.php Login Shield (synced from Global System Settings and Company Overrides)",
-                "- Direct wp-login.php Login Shield with custom title, custom message, and clickable OneAccess portal link",
+                "- Direct wp-login.php Login Shield with custom title, custom message, and clickable ShieldPass portal link",
                 "- Remote WordPress Role Account Provisioning (/wp-json/oneaccess/v1/provision-user) + automatic on-login managed user creation when a requested role does not yet exist on the site",
                 "- Scheduled WordPress password rotation & ephemeral single-use login session destroyer",
                 "- Encrypted WordPress password vault sync & on-demand password rotation for authorized administrators",
                 "- Single-use HMAC-SHA256 one-click SSO authentication with instant remote session revocation",
             ]),
             '1.2.3' => implode("\n", [
-                "Bundled platform release v1.2.3 of Techvizo/RMB Connect:",
-                "- Direct wp-login.php Login Shield with customizable message and clickable OneAccess portal link (Global & Company override)",
+                "Bundled platform release v1.2.3 of ShieldPass Connect:",
+                "- Direct wp-login.php Login Shield with customizable message and clickable ShieldPass portal link (Global & Company override)",
                 "- Remote WordPress Role Account Provisioning (/wp-json/oneaccess/v1/provision-user) + automatic on-login managed user creation when a requested role does not yet exist on the site",
                 "- Scheduled WordPress password rotation & ephemeral single-use login session destroyer",
                 "- Encrypted WordPress password vault sync & on-demand password rotation for authorized administrators",
@@ -95,7 +95,7 @@ class PluginRelease extends Model
         ];
 
         return $catalog[$version] ?? implode("\n", [
-            "Bundled platform release v{$version} of Techvizo/RMB Connect:",
+            "Bundled platform release v{$version} of ShieldPass Connect:",
             "- Single-use signed one-click SSO authentication",
             "- Direct wp-login.php Login Shield with custom portal redirect",
             "- Remote WordPress role user provisioning & instant revocation",

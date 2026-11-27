@@ -321,7 +321,7 @@ class WordPressConnectorService
                 return [
                     'ok' => false,
                     'remote_synced' => false,
-                    'message' => "Site secret rotation cancelled so '{$website->name}' stays connected: WordPress could not receive the new secret ({$remoteResult['error']}). Update Techvizo/RMB Connect on WordPress to v1.1.3 or check connectivity first.",
+                    'message' => "Site secret rotation cancelled so '{$website->name}' stays connected: WordPress could not receive the new secret ({$remoteResult['error']}). Update ShieldPass Connect on WordPress to v1.1.3 or check connectivity first.",
                 ];
             }
 
@@ -349,7 +349,7 @@ class WordPressConnectorService
             return [
                 'ok' => true,
                 'remote_synced' => true,
-                'message' => "Site secret rotated on both OneAccess and {$website->name}. Website remains connected seamlessly.",
+                'message' => "Site secret rotated on both ShieldPass and {$website->name}. Website remains connected seamlessly.",
                 'site_secret' => $newSecret,
             ];
         }
@@ -436,8 +436,8 @@ class WordPressConnectorService
             'ok' => true,
             'remote_acknowledged' => $remoteResult['ok'],
             'message' => $remoteResult['ok']
-                ? 'Website securely disconnected and unlocked on both OneAccess and WordPress.'
-                : 'Website disconnected in OneAccess (remote WordPress unlock failed: '.$remoteResult['error'].'). WordPress will auto-unlock on its next sync/heartbeat, or click "Retry Remote WP Unlock".',
+                ? 'Website securely disconnected and unlocked on both ShieldPass and WordPress.'
+                : 'Website disconnected in ShieldPass (remote WordPress unlock failed: '.$remoteResult['error'].'). WordPress will auto-unlock on its next sync/heartbeat, or click "Retry Remote WP Unlock".',
         ];
     }
 
@@ -549,7 +549,7 @@ class WordPressConnectorService
     }
 
     /**
-     * Remotely provision (or update role for) a OneAccess-managed WordPress user account on a connected website
+     * Remotely provision (or update role for) a ShieldPass-managed WordPress user account on a connected website
      * when the desired WordPress role (e.g. editor, author, contributor) does not yet exist on the site.
      *
      * @return array{ok: bool, created?: bool, wp_user_id?: int|null, wp_user_login?: string|null, wp_user_email?: string|null, message: string}
@@ -825,7 +825,7 @@ class WordPressConnectorService
                 ->withoutRedirecting()
                 ->withHeaders(array_merge($headers, [
                     'Accept' => 'application/json',
-                    'User-Agent' => 'Techvizo-OneAccess/1.0',
+                    'User-Agent' => 'ShieldPass/1.0',
                 ]))
                 ->withBody($rawBody, 'application/json')
                 ->post($currentUrl);
@@ -951,7 +951,7 @@ class WordPressConnectorService
 
     /**
      * Request a live WordPress password rotation for a specific WP user on a connected website
-     * and store the newly generated encrypted password in OneAccess.
+     * and store the newly generated encrypted password in ShieldPass.
      *
      * @return array{ok: bool, message: string, credential?: WebsiteWpCredential|null}
      */
@@ -983,13 +983,13 @@ class WordPressConnectorService
 
                 return [
                     'ok' => false,
-                    'message' => "WordPress site '{$website->name}' is running Techvizo/RMB Connect v{$installedVer}, which does not include the v1.2.2 password rotation endpoint yet. Please update the Techvizo/RMB Connect plugin on WordPress to v1.2.2+ (via WP Admin -> Plugins -> Check for updates, or upload techvizo-rmb-connect.zip from Integration Settings) and click Sync.",
+                    'message' => "WordPress site '{$website->name}' is running ShieldPass Connect v{$installedVer}, which does not include the v1.2.2 password rotation endpoint yet. Please update the ShieldPass Connect plugin on WordPress to v1.2.2+ (via WP Admin -> Plugins -> Check for updates, or upload shieldpass-connect.zip from Integration Settings) and click Sync.",
                 ];
             }
 
             return [
                 'ok' => false,
-                'message' => $err ?: 'WordPress did not confirm password rotation (ensure Techvizo/RMB Connect v1.2.2+ is installed).',
+                'message' => $err ?: 'WordPress did not confirm password rotation (ensure ShieldPass Connect v1.2.2+ is installed).',
             ];
         }
 

@@ -38,7 +38,7 @@ class InstallController extends Controller
         return view('install.step2', [
             'step' => 2,
             'defaults' => [
-                'app_name' => env('APP_NAME', 'Techvizo/RMB OneAccess'),
+                'app_name' => env('APP_NAME', 'ShieldPass'),
                 'app_url' => env('APP_URL', url('/')),
                 'db_connection' => env('DB_CONNECTION', 'mysql'),
                 'db_host' => env('DB_HOST', '127.0.0.1'),
@@ -150,8 +150,8 @@ class InstallController extends Controller
             DB::purge();
             Artisan::call('migrate', ['--force' => true]);
 
-            SystemSetting::setValue('platform_name', config('app.name', 'Techvizo/RMB OneAccess'), 'system');
-            SystemSetting::setValue('organisation_name', 'Techvizo/RMB', 'system');
+            SystemSetting::setValue('platform_name', config('app.name', 'ShieldPass'), 'system');
+            SystemSetting::setValue('organisation_name', 'ShieldPass', 'system');
             SystemSetting::setValue('require_https', (bool) config('oneaccess.security.require_https', true), 'integration');
             SystemSetting::setValue('enforce_2fa_admins', false, 'system');
             SystemSetting::setValue('enforce_2fa_all', false, 'system');
@@ -217,7 +217,7 @@ class InstallController extends Controller
             'super_admin_email' => $admin->email,
         ], JSON_PRETTY_PRINT));
 
-        $audit->log('system', 'system.installed', "Completed OneAccess web installation and created Super Administrator {$admin->email}.", [
+        $audit->log('system', 'system.installed', "Completed ShieldPass web installation and created Super Administrator {$admin->email}.", [
             'actor_id' => $admin->id,
         ], 'info', 'success', $request);
 
@@ -226,7 +226,7 @@ class InstallController extends Controller
         $request->session()->put('oneaccess_2fa_verified', true);
 
         return redirect()->route('dashboard')
-            ->with('success', 'Techvizo/RMB OneAccess is installed and locked. Enable 2FA on your Profile page for maximum security.');
+            ->with('success', 'ShieldPass is installed and locked. Enable 2FA on your Profile page for maximum security.');
     }
 
     /**

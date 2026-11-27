@@ -691,7 +691,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                                         One-Time WordPress Integration Credentials — {flash.credentials.website_name}
                                     </h2>
                                     <p className="mt-0.5 text-xs text-zinc-600">
-                                        Or copy your single OneAccess API Key from Integration Settings to auto-connect directly from WordPress.
+                                        Or copy your single ShieldPass API Key from Integration Settings to auto-connect directly from WordPress.
                                     </p>
                                 </div>
                                 <a

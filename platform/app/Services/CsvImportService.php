@@ -338,7 +338,7 @@ class CsvImportService
                         'conflict_type' => 'existing_record',
                         'blocking' => false,
                         'suggested_value' => $suggested,
-                        'message' => "Project code '{$code}' already exists in OneAccess.",
+                        'message' => "Project code '{$code}' already exists in ShieldPass.",
                     ];
                 }
                 continue;
@@ -374,7 +374,7 @@ class CsvImportService
                         'conflict_type' => 'existing_record',
                         'blocking' => false,
                         'suggested_value' => '',
-                        'message' => "Website URL '{$url}' already exists in OneAccess.",
+                        'message' => "Website URL '{$url}' already exists in ShieldPass.",
                     ];
                 }
                 continue;
@@ -456,7 +456,7 @@ class CsvImportService
                         'conflict_type' => 'existing_record',
                         'blocking' => false,
                         'suggested_value' => $suggested,
-                        'message' => "Role slug '{$slug}' already exists in OneAccess.",
+                        'message' => "Role slug '{$slug}' already exists in ShieldPass.",
                     ];
                 }
             }

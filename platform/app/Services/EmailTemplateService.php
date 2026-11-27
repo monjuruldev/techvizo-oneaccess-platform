@@ -40,7 +40,7 @@ class EmailTemplateService
                 'footer_note' => 'If you did not request this code, contact {{support_email}} immediately and change your password.',
                 'available_variables' => [
                     ['key' => 'user_name', 'label' => 'Recipient Name', 'sample' => 'Elena Rostova'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'Techvizo/RMB OneAccess'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                     ['key' => 'heading', 'label' => 'Challenge Heading', 'sample' => 'Sign-In Verification Code'],
                     ['key' => 'otp_code', 'label' => '6-Digit OTP Code', 'sample' => '482910'],
                     ['key' => 'expires_minutes', 'label' => 'Expiry (Minutes)', 'sample' => '10'],
@@ -54,10 +54,10 @@ class EmailTemplateService
                 'description' => 'Sent when an administrator invites an existing account to join an additional company or branch workspace.',
                 'subject' => 'Workspace Invitation: Join {{company_name}} on {{platform_name}}',
                 'heading' => 'You Have Been Invited to {{company_name}}',
-                'body' => "Hello {{user_name}},\n\n{{inviter_name}} has invited your OneAccess account to join {{company_name}} ({{branch_name}}) with the role {{role_name}}.\n\nNote: {{note}}\n\nSign in to your existing account and click Accept to switch between workspaces without creating a second account. This invitation expires on {{expires_at}}.",
+                'body' => "Hello {{user_name}},\n\n{{inviter_name}} has invited your ShieldPass account to join {{company_name}} ({{branch_name}}) with the role {{role_name}}.\n\nNote: {{note}}\n\nSign in to your existing account and click Accept to switch between workspaces without creating a second account. This invitation expires on {{expires_at}}.",
                 'cta_label' => 'Review & Accept Invitation',
                 'cta_url' => '{{action_url}}',
-                'footer_note' => 'If you were not expecting this workspace invitation, you can safely decline it inside OneAccess.',
+                'footer_note' => 'If you were not expecting this workspace invitation, you can safely decline it inside ShieldPass.',
                 'available_variables' => [
                     ['key' => 'user_name', 'label' => 'Invited User Name', 'sample' => 'Marcus Vance'],
                     ['key' => 'company_name', 'label' => 'Inviting Company', 'sample' => 'Acme Digital Holdings'],
@@ -67,7 +67,7 @@ class EmailTemplateService
                     ['key' => 'note', 'label' => 'Admin Note', 'sample' => 'Q4 WooCommerce maintenance coverage'],
                     ['key' => 'action_url', 'label' => 'Portal Dashboard URL', 'sample' => 'https://oneaccess.example.com/dashboard'],
                     ['key' => 'expires_at', 'label' => 'Expiration Timestamp', 'sample' => '14 days'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'Techvizo/RMB OneAccess'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
             'employee_welcome' => [
@@ -77,7 +77,7 @@ class EmailTemplateService
                 'subject' => 'Welcome to {{platform_name}} — Your Account Is Ready',
                 'heading' => 'Welcome aboard, {{user_name}}',
                 'body' => "Hello {{user_name}},\n\nYour account ({{user_email}}) has been created on {{platform_name}}.\n\nRole: {{role_name}}\nCompany: {{company_name}}\nBranch: {{branch_name}}\n\nSign in using the portal button below and set up Two-Factor Authentication on your first login.",
-                'cta_label' => 'Sign In to OneAccess',
+                'cta_label' => 'Sign In to ShieldPass',
                 'cta_url' => '{{login_url}}',
                 'footer_note' => 'Keep your credentials confidential and never share single-use login links.',
                 'available_variables' => [
@@ -87,7 +87,7 @@ class EmailTemplateService
                     ['key' => 'company_name', 'label' => 'Company Name', 'sample' => 'Acme Digital Holdings'],
                     ['key' => 'branch_name', 'label' => 'Branch Name', 'sample' => 'Dhaka Operations'],
                     ['key' => 'login_url', 'label' => 'Login URL', 'sample' => 'https://oneaccess.example.com/login'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'Techvizo/RMB OneAccess'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
             'access_request_submitted' => [
@@ -96,7 +96,7 @@ class EmailTemplateService
                 'description' => 'Notifies reviewers when an employee requests one-click WordPress access to a client website.',
                 'subject' => 'Access Request: {{requester_name}} requested {{website_name}}',
                 'heading' => 'New Website Access Request',
-                'body' => "Hello {{reviewer_name}},\n\n{{requester_name}} ({{requester_email}}) requested {{wp_role}} access to {{website_name}} ({{website_url}}).\n\nReason: {{reason}}\n\nReview and approve or reject this request directly from OneAccess.",
+                'body' => "Hello {{reviewer_name}},\n\n{{requester_name}} ({{requester_email}}) requested {{wp_role}} access to {{website_name}} ({{website_url}}).\n\nReason: {{reason}}\n\nReview and approve or reject this request directly from ShieldPass.",
                 'cta_label' => 'Review Access Request',
                 'cta_url' => '{{action_url}}',
                 'footer_note' => 'All approvals and rejections are permanently recorded in the central audit log.',
@@ -109,7 +109,7 @@ class EmailTemplateService
                     ['key' => 'wp_role', 'label' => 'Requested WP Role', 'sample' => 'editor'],
                     ['key' => 'reason', 'label' => 'Request Justification', 'sample' => 'Urgent checkout hotfix'],
                     ['key' => 'action_url', 'label' => 'Access Requests URL', 'sample' => 'https://oneaccess.example.com/access-requests'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'Techvizo/RMB OneAccess'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
             'access_request_decision' => [
@@ -131,7 +131,7 @@ class EmailTemplateService
                     ['key' => 'reviewer_name', 'label' => 'Reviewer Name', 'sample' => 'Sarah Jenkins'],
                     ['key' => 'review_notes', 'label' => 'Reviewer Notes', 'sample' => 'Approved for 7-day maintenance window'],
                     ['key' => 'action_url', 'label' => 'Websites Portal URL', 'sample' => 'https://oneaccess.example.com/websites'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'Techvizo/RMB OneAccess'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
             'wp_password_rotated' => [
@@ -140,8 +140,8 @@ class EmailTemplateService
                 'description' => 'Optional security notice when a managed WordPress user password is rotated and synced to the vault.',
                 'subject' => 'WP Password Rotated: {{wp_user_login}} on {{website_name}}',
                 'heading' => 'WordPress Credentials Rotated',
-                'body' => "Hello {{admin_name}},\n\nThe WordPress account @{{wp_user_login}} ({{wp_role}}) on {{website_name}} ({{website_url}}) had its password rotated.\n\nReason: {{rotation_reason}}\nTimestamp: {{rotated_at}}\n\nAuthorized Super Admins, Server Admins, and Company Admins can view the encrypted credential in OneAccess.",
-                'cta_label' => 'View Website in OneAccess',
+                'body' => "Hello {{admin_name}},\n\nThe WordPress account @{{wp_user_login}} ({{wp_role}}) on {{website_name}} ({{website_url}}) had its password rotated.\n\nReason: {{rotation_reason}}\nTimestamp: {{rotated_at}}\n\nAuthorized Super Admins, Server Admins, and Company Admins can view the encrypted credential in ShieldPass.",
+                'cta_label' => 'View Website in ShieldPass',
                 'cta_url' => '{{action_url}}',
                 'footer_note' => 'Passwords are never sent in plaintext via email.',
                 'available_variables' => [
@@ -153,7 +153,7 @@ class EmailTemplateService
                     ['key' => 'rotation_reason', 'label' => 'Rotation Trigger', 'sample' => 'scheduled_rotation'],
                     ['key' => 'rotated_at', 'label' => 'Rotation Timestamp', 'sample' => '2026-11-27 15:00 UTC'],
                     ['key' => 'action_url', 'label' => 'Website Details URL', 'sample' => 'https://oneaccess.example.com/websites/1'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'Techvizo/RMB OneAccess'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
             'security_alert' => [
@@ -174,7 +174,7 @@ class EmailTemplateService
                     ['key' => 'ip_address', 'label' => 'Source IP', 'sample' => '198.51.100.10'],
                     ['key' => 'occurred_at', 'label' => 'Occurred At', 'sample' => '2026-11-27 15:10 UTC'],
                     ['key' => 'action_url', 'label' => 'Security Audit URL', 'sample' => 'https://oneaccess.example.com/security-audit'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'Techvizo/RMB OneAccess'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
             'test_email' => [
@@ -186,10 +186,10 @@ class EmailTemplateService
                 'body' => "Hello,\n\nThis is a live test email from {{platform_name}} confirming that your outbound mail transport ({{mailer}}) is configured correctly.\n\nRecipient: {{recipient_email}}\nDispatched At: {{sent_at}}\nRequest IP: {{ip_address}}",
                 'cta_label' => 'Open Email Settings',
                 'cta_url' => '{{action_url}}',
-                'footer_note' => 'Sent from OneAccess Email & Templates Settings.',
+                'footer_note' => 'Sent from ShieldPass Email & Templates Settings.',
                 'available_variables' => [
                     ['key' => 'recipient_email', 'label' => 'Recipient Email', 'sample' => 'admin@techvizo.com'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'Techvizo/RMB OneAccess'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                     ['key' => 'mailer', 'label' => 'Active Mail Driver', 'sample' => 'SMTP'],
                     ['key' => 'sent_at', 'label' => 'Sent Timestamp', 'sample' => '2026-11-27 15:30 UTC'],
                     ['key' => 'ip_address', 'label' => 'Client IP Address', 'sample' => '127.0.0.1'],
@@ -233,7 +233,7 @@ class EmailTemplateService
      */
     public function settingsForUi(): array
     {
-        $platformName = (string) SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'Techvizo/RMB OneAccess'));
+        $platformName = (string) SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'ShieldPass'));
 
         return [
             'mail_mailer' => (string) SystemSetting::getValue('mail_mailer', 'env'),
@@ -347,7 +347,7 @@ class EmailTemplateService
      */
     public function render(EmailTemplate $template, array $variables = []): array
     {
-        $platformName = (string) SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'Techvizo/RMB OneAccess'));
+        $platformName = (string) SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'ShieldPass'));
         $defaults = [
             'platform_name' => $platformName,
             'support_email' => (string) SystemSetting::getValue('support_email', 'support@oneaccess.local'),
@@ -413,7 +413,7 @@ class EmailTemplateService
                 ctaLabel: $rendered['cta_label'],
                 ctaUrl: $rendered['cta_url'],
                 footerNote: $rendered['footer_note'],
-                brandName: $mailSettings['mail_header_logo_text'] ?: (string) SystemSetting::getValue('platform_name', 'OneAccess'),
+                brandName: $mailSettings['mail_header_logo_text'] ?: (string) SystemSetting::getValue('platform_name', 'ShieldPass'),
                 brandColor: $mailSettings['mail_brand_color'] ?: '#09090b',
                 globalFooter: $mailSettings['mail_footer_text'] ?: '',
                 replyToAddress: $mailSettings['mail_reply_to_address'] ?: null,

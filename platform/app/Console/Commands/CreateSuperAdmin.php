@@ -10,7 +10,7 @@ class CreateSuperAdmin extends Command
 {
     protected $signature = 'oneaccess:create-admin {--name= : Full name} {--email= : Email address} {--password= : Password (min 10 chars)} {--lock : Lock web installer after creation}';
 
-    protected $description = 'Create or promote a Super Administrator account for OneAccess';
+    protected $description = 'Create or promote a Super Administrator account for ShieldPass';
 
     public function handle(): int
     {

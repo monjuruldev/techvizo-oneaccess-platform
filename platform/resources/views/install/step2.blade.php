@@ -15,7 +15,7 @@
             <div class="field">
                 <label for="app_url">Platform Base URL <span aria-hidden="true">*</span></label>
                 <input id="app_url" name="app_url" type="url" required autocorrect="off" autocapitalize="none" spellcheck="false" value="{{ old('app_url', $defaults['app_url']) }}">
-                <span class="hint">Use HTTPS in production (e.g. https://oneaccess.techvizo.com)</span>
+                <span class="hint">Use HTTPS in production (e.g. https://shieldpass.example.com)</span>
             </div>
         </div>
 

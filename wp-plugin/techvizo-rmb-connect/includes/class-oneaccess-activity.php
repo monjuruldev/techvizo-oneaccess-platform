@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Captures key WordPress site activities and syncs all local audit logs
- * securely to the central OneAccess platform over HMAC-signed HTTPS.
+ * securely to the central ShieldPass platform over HMAC-signed HTTPS.
  */
 class OneAccess_Activity {
 
@@ -86,7 +86,7 @@ class OneAccess_Activity {
     }
 
     /**
-     * Mark that a new local log was recorded so shutdown pushes it to OneAccess.
+     * Mark that a new local log was recorded so shutdown pushes it to ShieldPass.
      */
     public static function mark_dirty( $event = '' ) {
         if ( self::$syncing ) {
@@ -102,7 +102,7 @@ class OneAccess_Activity {
     }
 
     /**
-     * Push any unsynced local audit logs to OneAccess POST /api/v1/plugin/sync-logs.
+     * Push any unsynced local audit logs to ShieldPass POST /api/v1/plugin/sync-logs.
      *
      * @return bool
      */

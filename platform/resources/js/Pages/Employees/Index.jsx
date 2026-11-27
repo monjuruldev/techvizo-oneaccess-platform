@@ -408,7 +408,7 @@ export default function EmployeesIndex({
             </FilterDrawer>
 
             <ResponsiveTable
-                caption={isUsersMode ? 'All OneAccess users directory' : 'OneAccess employees directory'}
+                caption={isUsersMode ? 'All ShieldPass users directory' : 'ShieldPass employees directory'}
                 headers={[
                     isUsersMode ? 'User' : 'Employee',
                     ...(isUsersMode ? ['Role'] : []),
@@ -551,8 +551,8 @@ export default function EmployeesIndex({
                 title={isUsersMode ? 'Add User Account' : 'Add Employee Account'}
                 description={
                     isUsersMode
-                        ? 'Provision a OneAccess user account and assign their role, company, and branch.'
-                        : 'Provision a branch employee account in OneAccess.'
+                        ? 'Provision a ShieldPass user account and assign their role, company, and branch.'
+                        : 'Provision a branch employee account in ShieldPass.'
                 }
             >
                 <form onSubmit={handleCreate} method="POST" action="/employees" className="space-y-4">
@@ -796,7 +796,7 @@ export default function EmployeesIndex({
                 open={showInvite}
                 onClose={() => setShowInvite(false)}
                 title="Invite Existing User to Workspace"
-                description="Grant an existing OneAccess user account access to a company or branch without creating a duplicate account. The user must accept the invitation from their dashboard."
+                description="Grant an existing ShieldPass user account access to a company or branch without creating a duplicate account. The user must accept the invitation from their dashboard."
                 maxWidth="max-w-lg"
             >
                 <form onSubmit={handleSendInvite} className="space-y-4">

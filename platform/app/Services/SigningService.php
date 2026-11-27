@@ -179,7 +179,7 @@ class SigningService
 
     /**
      * Encrypt a sensitive payload (such as a rotated WordPress password) for transit
-     * between WordPress and OneAccess using AES-256-GCM keyed by the website's site_secret.
+     * between WordPress and ShieldPass using AES-256-GCM keyed by the website's site_secret.
      */
     public function encryptForSite(string $plaintext, string $siteSecret): string
     {

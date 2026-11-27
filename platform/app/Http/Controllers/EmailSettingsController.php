@@ -173,7 +173,7 @@ class EmailSettingsController extends Controller
 
         $variables = $validated['available_variables'] ?? [
             ['key' => 'user_name', 'label' => 'Recipient Name', 'sample' => 'Alex Rivera'],
-            ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'Techvizo/RMB OneAccess'],
+            ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
             ['key' => 'action_url', 'label' => 'Action Link URL', 'sample' => rtrim((string) config('app.url'), '/')],
         ];
 

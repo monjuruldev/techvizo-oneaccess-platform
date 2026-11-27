@@ -143,7 +143,7 @@ class IntegrationSettingsController extends Controller
     }
 
     /**
-     * Upload and publish a new Techvizo/RMB Connect WordPress plugin update release (.zip).
+     * Upload and publish a new ShieldPass Connect WordPress plugin update release (.zip).
      */
     public function storeRelease(Request $request): RedirectResponse
     {
@@ -369,7 +369,7 @@ class IntegrationSettingsController extends Controller
             'file_path' => $relativePath,
             'file_size' => filesize($targetPath) ?: 0,
             'sha256' => hash_file('sha256', $targetPath),
-            'changelog' => "Initial production release of Techvizo/RMB Connect:\n- Single-use signed one-click SSO authentication\n- Atomic DB-backed replay protection\n- Remote session revocation & offboarding\n- Built-in self-hosted plugin updater and full Connection & Activity settings dashboard",
+            'changelog' => "Initial production release of ShieldPass Connect:\n- Single-use signed one-click SSO authentication\n- Atomic DB-backed replay protection\n- Remote session revocation & offboarding\n- Built-in self-hosted plugin updater and full Connection & Activity settings dashboard",
             'requires_wp' => '6.0',
             'tested_up_to' => '6.7',
             'requires_php' => '7.4',

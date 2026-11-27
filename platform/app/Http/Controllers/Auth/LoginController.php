@@ -104,7 +104,7 @@ class LoginController extends Controller
             'last_login_ip' => $request->ip(),
         ])->save();
 
-        $this->audit->log('auth', 'central.login.success', "Employee {$authedUser->email} signed into OneAccess.", [
+        $this->audit->log('auth', 'central.login.success', "Employee {$authedUser->email} signed into ShieldPass.", [
             'actor_id' => $authedUser->id,
         ], 'info', 'success', $request);
 
@@ -115,7 +115,7 @@ class LoginController extends Controller
     {
         $user = $request->user();
         if ($user) {
-            $this->audit->log('auth', 'central.logout', "Employee {$user->email} signed out of OneAccess.", [
+            $this->audit->log('auth', 'central.logout', "Employee {$user->email} signed out of ShieldPass.", [
                 'actor_id' => $user->id,
             ], 'info', 'success', $request);
         }

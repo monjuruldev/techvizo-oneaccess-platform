@@ -1,0 +1,82 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        $replaceBrand = static function (?string $text): ?string {
+            if ($text === null || $text === '') {
+                return $text;
+            }
+
+            return str_replace(
+                ['Techvizo/RMB OneAccess', 'Techvizo/RMB Connect', 'OneAccess Connect', 'Techvizo/RMB', 'OneAccess'],
+                ['ShieldPass', 'ShieldPass Connect', 'ShieldPass Connect', 'ShieldPass', 'ShieldPass'],
+                $text
+            );
+        };
+
+        if (Schema::hasTable('system_settings')) {
+            $keys = [
+                'platform_name',
+                'organisation_name',
+                'mail_header_logo_text',
+                'mail_footer_text',
+                'mail_from_name',
+                'wp_block_login_title',
+                'wp_block_login_message',
+            ];
+
+            $rows = DB::table('system_settings')->whereIn('key', $keys)->get();
+            foreach ($rows as $row) {
+                $next = $replaceBrand(is_string($row->value) ? $row->value : null);
+                if ($next !== $row->value) {
+                    DB::table('system_settings')
+                        ->where('id', $row->id)
+                        ->update(['value' => $next, 'updated_at' => now()]);
+                }
+            }
+        }
+
+        if (Schema::hasTable('email_templates')) {
+            $templates = DB::table('email_templates')->where('is_system', true)->get();
+            foreach ($templates as $tpl) {
+                $updates = [];
+                foreach (['name', 'description', 'subject', 'heading', 'body', 'cta_label', 'footer_note'] as $col) {
+                    $curr = is_string($tpl->{$col} ?? null) ? $tpl->{$col} : null;
+                    $next = $replaceBrand($curr);
+                    if ($next !== $curr) {
+                        $updates[$col] = $next;
+                    }
+                }
+                if ($updates !== []) {
+                    $updates['updated_at'] = now();
+                    DB::table('email_templates')->where('id', $tpl->id)->update($updates);
+                }
+            }
+        }
+
+        if (Schema::hasTable('plugin_releases')) {
+            $releases = DB::table('plugin_releases')->get();
+            foreach ($releases as $rel) {
+                $curr = is_string($rel->changelog ?? null) ? $rel->changelog : null;
+                $next = $replaceBrand($curr);
+                if ($next !== $curr) {
+                    DB::table('plugin_releases')->where('id', $rel->id)->update([
+                        'changelog' => $next,
+                        'updated_at' => now(),
+                    ]);
+                }
+            }
+        }
+    }
+
+    public function down(): void
+    {
+        // Non-destructive branding migration
+    }
+};

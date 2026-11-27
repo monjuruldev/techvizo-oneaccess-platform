@@ -40,7 +40,7 @@ function oneaccess_connect_cron_schedules( $schedules ) {
     if ( ! isset( $schedules['oneaccess_15min'] ) ) {
         $schedules['oneaccess_15min'] = array(
             'interval' => 15 * MINUTE_IN_SECONDS,
-            'display'  => 'Every 15 Minutes (OneAccess Password Rotation)',
+            'display'  => 'Every 15 Minutes (ShieldPass Password Rotation)',
         );
     }
 

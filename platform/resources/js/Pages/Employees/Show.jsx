@@ -253,7 +253,7 @@ export default function EmployeesShow({
                 <div role="status" className="flex items-start gap-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/80 px-5 py-3 text-xs text-indigo-950">
                     <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
                     <span>
-                        <strong>Shared Multi-Company Account:</strong> This user belongs to multiple companies with a single OneAccess login. Global account settings (password, 2FA, suspension, deletion) are managed by Server Admins; you can safely manage or revoke this user&apos;s workspaces and website access inside your company below.
+                        <strong>Shared Multi-Company Account:</strong> This user belongs to multiple companies with a single ShieldPass login. Global account settings (password, 2FA, suspension, deletion) are managed by Server Admins; you can safely manage or revoke this user&apos;s workspaces and website access inside your company below.
                     </span>
                 </div>
             )}
@@ -768,7 +768,7 @@ export default function EmployeesShow({
                 open={showOffboard}
                 onClose={() => setShowOffboard(false)}
                 title={`Offboard & Revoke ${employee.name}?`}
-                description="This immediately deactivates their central OneAccess account, destroys active central sessions, invalidates unused login tokens, revokes all website permissions, and terminates active WordPress sessions across connected client websites."
+                description="This immediately deactivates their central ShieldPass account, destroys active central sessions, invalidates unused login tokens, revokes all website permissions, and terminates active WordPress sessions across connected client websites."
                 maxWidth="max-w-lg"
             >
                 <div className="flex justify-end gap-3 pt-2">

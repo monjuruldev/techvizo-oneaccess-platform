@@ -108,7 +108,7 @@ export default function EmailSettingsIndex({
         subject: '',
         heading: '',
         body: "Hello {{user_name}},\n\nWrite your custom email message here.\n\nRegards,\n{{platform_name}}",
-        cta_label: 'Open OneAccess Portal',
+        cta_label: 'Open ShieldPass Portal',
         cta_url: '{{action_url}}',
         footer_note: 'Sent from {{platform_name}}.',
         is_active: true,
@@ -440,7 +440,7 @@ export default function EmailSettingsIndex({
                                     type="text"
                                     value={formRef.data.cta_label}
                                     onChange={(e) => formRef.setData('cta_label', e.target.value)}
-                                    placeholder="e.g. Open OneAccess Portal (leave empty to hide button)"
+                                    placeholder="e.g. Open ShieldPass Portal (leave empty to hide button)"
                                     className="min-h-[38px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                 />
                             </div>
@@ -940,7 +940,7 @@ export default function EmailSettingsIndex({
                                                 type="text"
                                                 value={settingsForm.data.mail_reply_to_name}
                                                 onChange={(e) => settingsForm.setData('mail_reply_to_name', e.target.value)}
-                                                placeholder="OneAccess Support Desk"
+                                                placeholder="ShieldPass Support Desk"
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>

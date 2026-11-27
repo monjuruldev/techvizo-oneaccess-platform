@@ -419,7 +419,7 @@ class WorkspaceMembershipController extends Controller
 
         return back()->with(
             'success',
-            "Workspace invitation sent to {$email}. Once accepted, they will appear in {$company->name}".($invitation->branch ? " ({$invitation->branch->name})" : '').' using their single OneAccess account.'
+            "Workspace invitation sent to {$email}. Once accepted, they will appear in {$company->name}".($invitation->branch ? " ({$invitation->branch->name})" : '').' using their single ShieldPass account.'
         );
     }
 

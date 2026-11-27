@@ -241,7 +241,7 @@ class WebsiteController extends Controller
                         $fail('HTTPS-only security policy requires the website URL to begin with https://.');
                     }
                     if (Website::query()->where('url', $normalized)->exists()) {
-                        $fail('This website URL is already registered in OneAccess.');
+                        $fail('This website URL is already registered in ShieldPass.');
                     }
                 },
             ],
@@ -343,7 +343,7 @@ class WebsiteController extends Controller
         ], 'info', 'success', $request);
 
         return redirect()->route('websites.show', $website)
-            ->with('success', "Client website '{$website->name}' registered. Install Techvizo/RMB Connect on WordPress and apply the credentials below.")
+            ->with('success', "Client website '{$website->name}' registered. Install ShieldPass Connect on WordPress and apply the credentials below.")
             ->with('credentials', [
                 'website_id' => $website->id,
                 'website_name' => $website->name,
@@ -868,7 +868,7 @@ class WebsiteController extends Controller
             ! empty($disconnectResult['remote_acknowledged']) ? 'success' : 'warning',
             ! empty($disconnectResult['remote_acknowledged'])
                 ? "Client website '{$name}' removed and unlocked cleanly in WordPress."
-                : "Client website '{$name}' removed from OneAccess (WordPress could not be reached right now and will auto-unlock on its next check)."
+                : "Client website '{$name}' removed from ShieldPass (WordPress could not be reached right now and will auto-unlock on its next check)."
         );
     }
 
@@ -938,7 +938,7 @@ class WebsiteController extends Controller
     /**
      * Reveal current rotated WordPress passwords for a website.
      * Strictly limited to Server Super Admin, Server Admin, and the owning Company Admin (Master Admin),
-     * and requires re-verification of the admin's own current OneAccess account password.
+     * and requires re-verification of the admin's own current ShieldPass account password.
      */
     public function revealWpPasswords(Request $request, Website $website): JsonResponse
     {
@@ -959,9 +959,9 @@ class WebsiteController extends Controller
             ], 'warning', 'failure', $request);
 
             return response()->json([
-                'message' => 'Your current OneAccess password is incorrect.',
+                'message' => 'Your current ShieldPass password is incorrect.',
                 'errors' => [
-                    'current_password' => ['Your current OneAccess password is incorrect.'],
+                    'current_password' => ['Your current ShieldPass password is incorrect.'],
                 ],
             ], 422);
         }
@@ -1009,9 +1009,9 @@ class WebsiteController extends Controller
 
         if (! Hash::check($validated['current_password'], $actor->password)) {
             return response()->json([
-                'message' => 'Your current OneAccess password is incorrect.',
+                'message' => 'Your current ShieldPass password is incorrect.',
                 'errors' => [
-                    'current_password' => ['Your current OneAccess password is incorrect.'],
+                    'current_password' => ['Your current ShieldPass password is incorrect.'],
                 ],
             ], 422);
         }

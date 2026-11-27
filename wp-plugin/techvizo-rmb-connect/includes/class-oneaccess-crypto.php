@@ -70,7 +70,7 @@ class OneAccess_Crypto {
     }
 
     /**
-     * Verify signed REST request coming from the central OneAccess Laravel server.
+     * Verify signed REST request coming from the central ShieldPass Laravel server.
      *
      * @return true|WP_Error
      */
@@ -97,11 +97,11 @@ class OneAccess_Crypto {
         $secret   = OneAccess_Storage::get_site_secret();
 
         if ( empty( $settings['site_key'] ) || empty( $secret ) ) {
-            return new WP_Error( 'oneaccess_not_configured', 'Techvizo/RMB Connect is not configured on this site.', array( 'status' => 401 ) );
+            return new WP_Error( 'oneaccess_not_configured', 'ShieldPass Connect is not configured on this site.', array( 'status' => 401 ) );
         }
 
         if ( ! $allow_signed_over_http && ! empty( $settings['require_https'] ) && ! self::is_https_request() ) {
-            return new WP_Error( 'oneaccess_https_required', 'HTTPS is required for OneAccess requests.', array( 'status' => 403 ) );
+            return new WP_Error( 'oneaccess_https_required', 'HTTPS is required for ShieldPass requests.', array( 'status' => 403 ) );
         }
 
         if ( ! hash_equals( (string) $settings['site_key'], (string) $site_key ) ) {
@@ -137,7 +137,7 @@ class OneAccess_Crypto {
     }
 
     /**
-     * Verify signed remote unlock proof returned by OneAccess when an Admin disconnects the site.
+     * Verify signed remote unlock proof returned by ShieldPass when an Admin disconnects the site.
      *
      * @return bool
      */
@@ -206,7 +206,7 @@ class OneAccess_Crypto {
     }
 
     /**
-     * Encrypt a rotated WordPress password for transit to OneAccess using AES-256-GCM
+     * Encrypt a rotated WordPress password for transit to ShieldPass using AES-256-GCM
      * keyed by the website's shared 256-bit site_secret (matches Laravel SigningService::decryptFromSite).
      *
      * @param string $plaintext

@@ -1,6 +1,6 @@
 <?php
 /**
- * Uninstall handler for Techvizo/RMB Connect.
+ * Uninstall handler for ShieldPass Connect.
  */
 
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {

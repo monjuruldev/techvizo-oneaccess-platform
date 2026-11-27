@@ -21,7 +21,7 @@ class OneAccess_REST {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         $endpoint = isset( $_REQUEST['endpoint'] ) ? sanitize_key( wp_unslash( $_REQUEST['endpoint'] ) ) : '';
         if ( $endpoint === '' ) {
-            wp_send_json( array( 'message' => 'Missing OneAccess endpoint parameter.' ), 400 );
+            wp_send_json( array( 'message' => 'Missing ShieldPass endpoint parameter.' ), 400 );
         }
 
         $this->dispatch_fallback_endpoint( $endpoint );
@@ -43,7 +43,7 @@ class OneAccess_REST {
     }
 
     /**
-     * Authenticate and dispatch a fallback OneAccess API endpoint with no-cache headers.
+     * Authenticate and dispatch a fallback ShieldPass API endpoint with no-cache headers.
      *
      * @param string $endpoint
      */
@@ -67,7 +67,7 @@ class OneAccess_REST {
         );
 
         if ( ! isset( $routes[ $endpoint ] ) ) {
-            wp_send_json( array( 'message' => 'Unknown OneAccess API endpoint.' ), 404 );
+            wp_send_json( array( 'message' => 'Unknown ShieldPass API endpoint.' ), 404 );
         }
 
         $method    = strtoupper( $_SERVER['REQUEST_METHOD'] ?? 'GET' );
@@ -230,7 +230,7 @@ class OneAccess_REST {
             OneAccess_SSO::rotate_due_passwords( false );
         }
 
-        OneAccess_Storage::log_event( 'site.verified', 'success', 'Verified secure connection with OneAccess central platform.' );
+        OneAccess_Storage::log_event( 'site.verified', 'success', 'Verified secure connection with ShieldPass central platform.' );
 
         return new WP_REST_Response( self::telemetry_payload( 'verified', true ), 200 );
     }
@@ -369,7 +369,7 @@ class OneAccess_REST {
         OneAccess_Storage::log_event(
             'site.secret_rotated',
             'success',
-            'Rotated site encryption secret seamlessly with OneAccess without disconnecting.'
+            'Rotated site encryption secret seamlessly with ShieldPass without disconnecting.'
         );
 
         return new WP_REST_Response(
@@ -384,7 +384,7 @@ class OneAccess_REST {
 
     /**
      * Rotate a specific WordPress user's password on demand (requested by an authorized Super Admin,
-     * Server Admin, or Company Admin in OneAccess) and return the AES-256-GCM encrypted credential.
+     * Server Admin, or Company Admin in ShieldPass) and return the AES-256-GCM encrypted credential.
      */
     public function handle_rotate_wp_password( WP_REST_Request $request ) {
         $params     = $request->get_json_params();
@@ -429,7 +429,7 @@ class OneAccess_REST {
     }
 
     /**
-     * Provision (or update role for) a OneAccess-managed WordPress user directly from OneAccess
+     * Provision (or update role for) a ShieldPass-managed WordPress user directly from ShieldPass
      * when assigning website access or approving an access request for a role that does not yet exist on the site.
      */
     public function handle_provision_user( WP_REST_Request $request ) {
@@ -473,9 +473,9 @@ class OneAccess_REST {
     }
 
     /**
-     * Unlock the plugin locally when authorized by the OneAccess central server.
+     * Unlock the plugin locally when authorized by the ShieldPass central server.
      */
-    public static function unlock_locally( $reason = 'Disconnected by OneAccess Administrator. Plugin deactivation/deletion is now unlocked.' ) {
+    public static function unlock_locally( $reason = 'Disconnected by ShieldPass Administrator. Plugin deactivation/deletion is now unlocked.' ) {
         $settings                          = OneAccess_Storage::get_settings();
         $settings['connected']             = false;
         $settings['site_key']              = '';
@@ -495,7 +495,7 @@ class OneAccess_REST {
     }
 
     /**
-     * Only the central OneAccess platform (Admin / Super Admin) can invoke signed disconnect,
+     * Only the central ShieldPass platform (Admin / Super Admin) can invoke signed disconnect,
      * which unlocks plugin deactivation/deletion in WordPress.
      */
     public function handle_disconnect( WP_REST_Request $request ) {
@@ -601,7 +601,7 @@ class OneAccess_REST {
     }
 
     /**
-     * Collect existing active WordPress users with their primary role for OneAccess mapping.
+     * Collect existing active WordPress users with their primary role for ShieldPass mapping.
      *
      * @return array<int, array<string, mixed>>
      */

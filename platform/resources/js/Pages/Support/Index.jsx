@@ -183,11 +183,11 @@ export default function SupportIndex({
         },
         {
             q: 'How do I grant Editor/Author access when a site only has an Administrator user?',
-            a: 'In Assign Website Access or Approve Access Request, switch to the "Create Role Account" tab, choose Editor/Author/Contributor, and save. OneAccess automatically creates a passwordless SSO-only WordPress user with that role.',
+            a: 'In Assign Website Access or Approve Access Request, switch to the "Create Role Account" tab, choose Editor/Author/Contributor, and save. ShieldPass automatically creates a passwordless SSO-only WordPress user with that role.',
         },
         {
             q: 'I am locked out of WordPress wp-login.php due to Login Shield',
-            a: 'Sign in directly via OneAccess One-Click Login. For hosting emergencies when OneAccess is unreachable, add define(\'ONEACCESS_BYPASS_LOGIN_BLOCK\', true); in wp-config.php temporarily.',
+            a: 'Sign in directly via ShieldPass One-Click Login. For hosting emergencies when ShieldPass is unreachable, add define(\'ONEACCESS_BYPASS_LOGIN_BLOCK\', true); in wp-config.php temporarily.',
         },
         {
             q: 'How do I work across multiple companies or branches without multiple logins?',

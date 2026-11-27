@@ -439,7 +439,7 @@ export default function WpSecurityPolicyCard({
                                 disabled={readOnly}
                                 onChange={(next) => setData('wp_session_destroy_after_login', next)}
                                 label="Destroy Temporary Login Password & Enforce Ephemeral WP Session"
-                                description="Generates a single-use ephemeral credential for each OneAccess login, destroys the temporary credential immediately after login, enforces strict WP session expiry, and automatically destroys the WP session & rotates credentials when the session ends or logs out."
+                                description="Generates a single-use ephemeral credential for each ShieldPass login, destroys the temporary credential immediately after login, enforces strict WP session expiry, and automatically destroys the WP session & rotates credentials when the session ends or logs out."
                                 badge={
                                     <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
                                         <ShieldAlert className="h-2.5 w-2.5" aria-hidden="true" />
@@ -487,7 +487,7 @@ export default function WpSecurityPolicyCard({
                                 disabled={readOnly}
                                 onChange={(next) => setData('wp_block_login_page', next)}
                                 label="Block Direct WordPress Login Page (wp-login.php)"
-                                description="Blocks direct access to /wp-login.php with a branded security page showing your custom title, message, and a button linking back to the OneAccess platform. One-click SSO logins from OneAccess and WordPress logouts continue to work seamlessly (requires ShieldPass Connect v1.2.4+ for custom title)."
+                                description="Blocks direct access to /wp-login.php with a branded security page showing your custom title, message, and a button linking back to the ShieldPass platform. One-click SSO logins from ShieldPass and WordPress logouts continue to work seamlessly (requires ShieldPass Connect v1.2.4+ for custom title)."
                                 badge={
                                     <span className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
                                         <Lock className="h-2.5 w-2.5" aria-hidden="true" />
@@ -539,7 +539,7 @@ export default function WpSecurityPolicyCard({
                                             disabled={readOnly}
                                             value={data.wp_block_login_message || ''}
                                             onChange={(e) => setData('wp_block_login_message', e.target.value)}
-                                            placeholder="Direct WordPress login is disabled by OneAccess security policy. Please sign in through the OneAccess platform portal to access this website."
+                                            placeholder="Direct WordPress login is disabled by ShieldPass security policy. Please sign in through the ShieldPass platform portal to access this website."
                                             className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900"
                                         />
                                         {errors.wp_block_login_message && (
@@ -554,7 +554,7 @@ export default function WpSecurityPolicyCard({
                                             htmlFor={`${idPrefix}-block-url`}
                                             className="block text-xs font-semibold text-zinc-800"
                                         >
-                                            OneAccess Platform Link URL
+                                            ShieldPass Platform Link URL
                                         </label>
                                         <input
                                             id={`${idPrefix}-block-url`}
@@ -566,7 +566,7 @@ export default function WpSecurityPolicyCard({
                                             className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white px-3 font-mono text-xs text-zinc-900"
                                         />
                                         <p className="text-[11px] text-zinc-500">
-                                            Displayed as the primary &ldquo;Sign in via OneAccess&rdquo; button on the blocked WordPress login page. Leave blank to automatically use this server&apos;s URL.
+                                            Displayed as the primary &ldquo;Sign in via ShieldPass&rdquo; button on the blocked WordPress login page. Leave blank to automatically use this server&apos;s URL.
                                         </p>
                                         {errors.wp_block_login_platform_url && (
                                             <p role="alert" className="text-xs font-medium text-rose-600">
@@ -589,10 +589,10 @@ export default function WpSecurityPolicyCard({
                                             </p>
                                             <p className="mt-1 max-w-md text-[11px] leading-relaxed text-zinc-600">
                                                 {data.wp_block_login_message ||
-                                                    'Direct WordPress login is disabled by OneAccess security policy. Please sign in through the OneAccess platform portal to access this website.'}
+                                                    'Direct WordPress login is disabled by ShieldPass security policy. Please sign in through the ShieldPass platform portal to access this website.'}
                                             </p>
                                             <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 py-1.5 text-[11px] font-semibold text-white">
-                                                <span>Open OneAccess Portal</span>
+                                                <span>Open ShieldPass Portal</span>
                                                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
                                             </span>
                                             {data.wp_block_login_platform_url && (
@@ -624,7 +624,7 @@ export default function WpSecurityPolicyCard({
                                 checkedLabel="Blocked"
                                 uncheckedLabel="Allowed"
                                 label="Block WordPress User Creation, Editing & Customization"
-                                description="Locks WordPress user management on connected sites so logged-in WP users cannot add new users, edit profiles, change passwords/roles, or delete accounts inside WP Admin (users.php, user-new.php, user-edit.php, profile.php) or /wp/v2/users REST API. Managed centrally by OneAccess (requires ShieldPass Connect v1.2.5+)."
+                                description="Locks WordPress user management on connected sites so logged-in WP users cannot add new users, edit profiles, change passwords/roles, or delete accounts inside WP Admin (users.php, user-new.php, user-edit.php, profile.php) or /wp/v2/users REST API. Managed centrally by ShieldPass (requires ShieldPass Connect v1.2.5+)."
                                 badge={
                                     <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
                                         <UserX className="h-2.5 w-2.5" aria-hidden="true" />
@@ -634,7 +634,7 @@ export default function WpSecurityPolicyCard({
                             />
                             {blockWpUserMgmtEnabled && (
                                 <p className="rounded-xl border border-amber-200/70 bg-amber-50/50 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-950">
-                                    OneAccess&apos;s own role account provisioning and scheduled password rotation continue to operate securely. Emergency server bypass:{' '}
+                                    ShieldPass&apos;s own role account provisioning and scheduled password rotation continue to operate securely. Emergency server bypass:{' '}
                                     <code className="rounded bg-white px-1 py-0.5 font-mono text-[10px] ring-1 ring-amber-200">
                                         define(&apos;ONEACCESS_BYPASS_USER_LOCK&apos;, true);
                                     </code>{' '}

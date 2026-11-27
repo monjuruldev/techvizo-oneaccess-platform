@@ -343,7 +343,7 @@ export default function CsvImportModal({
                     </div>
                     <a
                         href={`/csv-import/${resource}/demo`}
-                        download={`oneaccess-${resource}-demo.csv`}
+                        download={`shieldpass-${resource}-demo.csv`}
                         className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-sky-300 bg-white px-3.5 text-xs font-semibold text-sky-900 shadow-2xs transition hover:bg-sky-100"
                     >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />

@@ -113,7 +113,7 @@ export default function WordPressUserPicker({
                         <div className="text-xs leading-relaxed text-emerald-950">
                             <p className="font-semibold">Create / Provision WordPress Role Account</p>
                             <p className="text-[11px] text-emerald-800/90">
-                                Choose any WordPress role below (even if this website currently only has an Administrator). OneAccess creates a dedicated SSO-only managed WordPress user with that role and automatically locks it when access is revoked.
+                                Choose any WordPress role below (even if this website currently only has an Administrator). ShieldPass creates a dedicated SSO-only managed WordPress user with that role and automatically locks it when access is revoked.
                             </p>
                         </div>
                     </div>
@@ -207,7 +207,7 @@ export default function WordPressUserPicker({
                                             )}
                                             {wpUser.is_oneaccess_managed && (
                                                 <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
-                                                    OneAccess Managed
+                                                    ShieldPass Managed
                                                 </span>
                                             )}
                                         </div>

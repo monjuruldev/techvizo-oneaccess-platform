@@ -145,7 +145,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
     const handleUnlockSubmit = async (e) => {
         e.preventDefault();
         if (!currentPassword.trim()) {
-            setError('Please enter your current OneAccess password.');
+            setError('Please enter your current ShieldPass password.');
             return;
         }
         await fetchReveal(currentPassword, syncLive);
@@ -241,7 +241,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                         <div className="space-y-1">
                             <p className="font-semibold">Encrypted WordPress Password Vault</p>
                             <p className="text-indigo-900/90">
-                                Enter <strong>your current OneAccess password</strong> to reveal the latest OneAccess-rotated WordPress account passwords for this website. Every access is recorded in the security audit log.
+                                Enter <strong>your current ShieldPass password</strong> to reveal the latest ShieldPass-rotated WordPress account passwords for this website. Every access is recorded in the security audit log.
                             </p>
                         </div>
                     </div>
@@ -254,7 +254,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
 
                     <div className="space-y-1.5">
                         <label htmlFor="reveal-wp-current-password" className="block text-xs font-semibold text-zinc-800">
-                            Your Current OneAccess Password <span className="text-rose-600">*</span>
+                            Your Current ShieldPass Password <span className="text-rose-600">*</span>
                         </label>
                         <PasswordInput
                             id="reveal-wp-current-password"
@@ -490,7 +490,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                                                 </div>
                                             ) : (
                                                 <p className="text-xs text-zinc-500">
-                                                    Not yet rotated by OneAccess — WordPress stores legacy passwords as one-way hashes. Click <strong>Rotate &amp; Capture Password</strong> above (or enable automatic password rotation) to store &amp; reveal the current password here.
+                                                    Not yet rotated by ShieldPass — WordPress stores legacy passwords as one-way hashes. Click <strong>Rotate &amp; Capture Password</strong> above (or enable automatic password rotation) to store &amp; reveal the current password here.
                                                 </p>
                                             )}
                                         </div>

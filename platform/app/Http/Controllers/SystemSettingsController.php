@@ -56,7 +56,7 @@ class SystemSettingsController extends Controller
         return Inertia::render('SystemSettings/Index', [
             'settings' => [
                 'platform_name' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name')),
-                'organisation_name' => SystemSetting::getValue('organisation_name', 'Techvizo/RMB'),
+                'organisation_name' => SystemSetting::getValue('organisation_name', 'ShieldPass'),
                 'two_factor_server_enabled' => SystemSetting::getBool('two_factor_server_enabled', true),
                 'allow_2fa_app' => SystemSetting::getBool('allow_2fa_app', true),
                 'allow_2fa_email' => SystemSetting::getBool('allow_2fa_email', true),

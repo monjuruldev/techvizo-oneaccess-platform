@@ -132,7 +132,7 @@ class GitHubPlatformUpdater
         $headers = [
             'Accept' => 'application/vnd.github+json',
             'X-GitHub-Api-Version' => '2022-11-28',
-            'User-Agent' => 'Techvizo-OneAccess-Updater/1.0',
+            'User-Agent' => 'ShieldPass-Updater/1.0',
         ];
         if ($token !== '') {
             $headers['Authorization'] = 'Bearer '.$token;
@@ -312,7 +312,7 @@ class GitHubPlatformUpdater
             SystemSetting::setValue('github_last_update_status', 'success', 'github', false, $actor?->id);
             SystemSetting::setValue('github_last_update_output', mb_substr($output, 0, 4000), 'github', false, $actor?->id);
 
-            $this->audit->log('system', 'system.platform_updated', "Updated OneAccess platform from GitHub {$repo}@{$branch} (".substr($targetSha, 0, 7).") via {$trigger}.", [
+            $this->audit->log('system', 'system.platform_updated', "Updated ShieldPass platform from GitHub {$repo}@{$branch} (".substr($targetSha, 0, 7).") via {$trigger}.", [
                 'actor_id' => $actor?->id,
                 'metadata' => ['repo' => $repo, 'branch' => $branch, 'sha' => $targetSha, 'trigger' => $trigger],
             ], 'info', 'success');
@@ -426,7 +426,7 @@ class GitHubPlatformUpdater
             $headers = [
                 'Accept' => 'application/vnd.github+json',
                 'X-GitHub-Api-Version' => '2022-11-28',
-                'User-Agent' => 'Techvizo-OneAccess-Updater/1.0',
+                'User-Agent' => 'ShieldPass-Updater/1.0',
             ];
             if ($token !== '') {
                 $headers['Authorization'] = 'Bearer '.$token;

@@ -331,7 +331,7 @@ export default function ProfileShow({ profile, pendingTwoFactor, pendingEmailTwo
                         <section className="rounded-2xl border border-zinc-200/80 bg-white p-6">
                         <div className="border-b border-zinc-100 pb-3.5">
                             <h2 className="text-sm font-semibold text-zinc-950">Personal Details</h2>
-                            <p className="text-xs text-zinc-500">Your work identity across the OneAccess workspace.</p>
+                            <p className="text-xs text-zinc-500">Your work identity across the ShieldPass workspace.</p>
                         </div>
                         <form onSubmit={saveProfile} className="mt-4 space-y-4">
                             <div className="grid gap-3.5 sm:grid-cols-2">
@@ -706,7 +706,7 @@ export default function ProfileShow({ profile, pendingTwoFactor, pendingEmailTwo
                             <p className="text-xs text-zinc-500">Your latest authentication and one-click WordPress access events.</p>
                         </div>
                         <ResponsiveTable
-                            caption="Your recent OneAccess authentication activity"
+                            caption="Your recent ShieldPass authentication activity"
                             headers={['Time', 'Event', 'Status', 'IP Address', 'Details']}
                             isEmpty={!recentLogins || recentLogins.length === 0}
                         >
@@ -731,7 +731,7 @@ export default function ProfileShow({ profile, pendingTwoFactor, pendingEmailTwo
                 open={Boolean(disableModalMode)}
                 onClose={() => setDisableModalMode(null)}
                 title={disableModalMode === 'email' ? 'Disable Email 2FA' : 'Disable Authenticator App 2FA'}
-                description="Confirm your OneAccess account password to turn off this Two-Factor Authentication method."
+                description="Confirm your ShieldPass account password to turn off this Two-Factor Authentication method."
                 maxWidth="max-w-md"
             >
                 <form onSubmit={handleDisableSubmit} className="space-y-4">

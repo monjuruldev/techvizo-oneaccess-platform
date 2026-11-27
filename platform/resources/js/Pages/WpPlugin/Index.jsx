@@ -129,7 +129,7 @@ export default function WpPluginIndex({ plugin, releases = [], connectionKeys = 
                                     {[
                                         ['1. Download Plugin', `Use the Download Latest v${plugin.version} button in the top header.`],
                                         ['2. Upload to WordPress', 'Open WP Admin → Plugins → Add New → Upload Plugin, select the ZIP, and activate.'],
-                                        ['3. Paste Connection Key', `Switch to the Connection Keys tab, copy your key, and paste it in Settings → OneAccess Connect (${platformUrl}).`],
+                                        ['3. Paste Connection Key', `Switch to the Connection Keys tab, copy your key, and paste it in Settings → ShieldPass Connect (${platformUrl}).`],
                                         ['4. Automatic Updates', 'Once connected, future plugin releases appear natively inside WordPress Plugins for 1-click upgrade.'],
                                     ].map(([stepTitle, stepBody]) => (
                                         <div key={stepTitle} className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-3.5 text-xs">
@@ -252,7 +252,7 @@ export default function WpPluginIndex({ plugin, releases = [], connectionKeys = 
                             <div>
                                 <h2 className="text-sm font-semibold text-zinc-950">One-Click WordPress Connection Keys</h2>
                                 <p className="text-xs text-zinc-500">
-                                    Paste a key into <strong>WP Admin &rarr; Settings &rarr; OneAccess Connect</strong> to pair a WordPress site directly into your company or branch.
+                                    Paste a key into <strong>WP Admin &rarr; Settings &rarr; ShieldPass Connect</strong> to pair a WordPress site directly into your company or branch.
                                 </p>
                             </div>
                         </div>

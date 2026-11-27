@@ -14,7 +14,7 @@ class OneAccess_SSO {
     public static $in_sso_login = false;
 
     /**
-     * Guard flag so OneAccess's own signed role provisioning / password rotation bypasses the WP User Lock.
+     * Guard flag so ShieldPass's own signed role provisioning / password rotation bypasses the WP User Lock.
      *
      * @var bool
      */
@@ -35,7 +35,7 @@ class OneAccess_SSO {
     private static $last_sso_session_token = '';
 
     /**
-     * WP user IDs whose passwords were rotated in this request and should sync to OneAccess on shutdown.
+     * WP user IDs whose passwords were rotated in this request and should sync to ShieldPass on shutdown.
      *
      * @var array<int, int>
      */
@@ -45,7 +45,7 @@ class OneAccess_SSO {
         // Intercept POST /?oneaccess_sso=callback before template rendering
         add_action( 'init', array( $this, 'handle_sso_callback' ), 1 );
 
-        // Enforce strict expiry for ephemeral OneAccess login sessions
+        // Enforce strict expiry for ephemeral ShieldPass login sessions
         add_action( 'init', array( $this, 'enforce_ephemeral_session_expiry' ), 5 );
 
         // Cap auth cookie expiration & capture session token during SSO ephemeral logins
@@ -55,13 +55,13 @@ class OneAccess_SSO {
         // Destroy ephemeral session credentials & rotate WP password hash on logout
         add_action( 'wp_logout', array( $this, 'handle_ephemeral_logout' ), 10, 1 );
 
-        // Sync any background-rotated encrypted credentials to OneAccess cleanly at shutdown
+        // Sync any background-rotated encrypted credentials to ShieldPass cleanly at shutdown
         add_action( 'shutdown', array( __CLASS__, 'flush_rotated_credentials_to_platform' ), 98 );
 
-        // Block direct access to wp-login.php when enabled in OneAccess security policy
+        // Block direct access to wp-login.php when enabled in ShieldPass security policy
         add_action( 'login_init', array( $this, 'guard_wp_login_page' ), 1 );
 
-        // Block WordPress user creation, editing, deletion, and customization when locked by OneAccess global/company policy
+        // Block WordPress user creation, editing, deletion, and customization when locked by ShieldPass global/company policy
         add_filter( 'map_meta_cap', array( $this, 'guard_wp_user_capabilities' ), 999, 4 );
         add_action( 'load-user-new.php', array( $this, 'guard_wp_user_admin_screens' ), 1 );
         add_action( 'load-user-edit.php', array( $this, 'guard_wp_user_admin_screens' ), 1 );
@@ -71,13 +71,13 @@ class OneAccess_SSO {
         add_filter( 'rest_pre_dispatch', array( $this, 'guard_wp_users_rest_api' ), 10, 3 );
         add_filter( 'show_password_fields', array( $this, 'guard_wp_password_fields' ), 999 );
 
-        // Block native WordPress password login & password reset for revoked/managed OneAccess accounts
+        // Block native WordPress password login & password reset for revoked/managed ShieldPass accounts
         add_filter( 'authenticate', array( $this, 'guard_managed_account_login' ), 30, 3 );
         add_filter( 'allow_password_reset', array( $this, 'block_managed_password_reset' ), 10, 2 );
     }
 
     /**
-     * Returns true when WordPress user creation, editing, and customization is currently locked by OneAccess policy.
+     * Returns true when WordPress user creation, editing, and customization is currently locked by ShieldPass policy.
      */
     public static function is_wp_user_management_locked() {
         if ( self::$in_internal_user_op || self::$in_sso_login ) {
@@ -101,7 +101,7 @@ class OneAccess_SSO {
     }
 
     /**
-     * Deny WordPress user creation, editing, role promotion, and deletion capabilities when locked by OneAccess.
+     * Deny WordPress user creation, editing, role promotion, and deletion capabilities when locked by ShieldPass.
      *
      * @param array<int, string> $caps
      * @param string             $cap
@@ -157,7 +157,7 @@ class OneAccess_SSO {
         OneAccess_Storage::log_event(
             'security.wp_user_mgmt_blocked',
             'blocked',
-            'Blocked WordPress user customization screen (' . $screen_file . ') by OneAccess global policy.',
+            'Blocked WordPress user customization screen (' . $screen_file . ') by ShieldPass global policy.',
             array( 'wp_user_id' => get_current_user_id() )
         );
 
@@ -219,7 +219,7 @@ class OneAccess_SSO {
                 OneAccess_Storage::log_event(
                     'security.wp_user_mgmt_blocked',
                     'blocked',
-                    'Blocked WP REST API user mutation (' . $method . ' ' . $route . ') by OneAccess policy.',
+                    'Blocked WP REST API user mutation (' . $method . ' ' . $route . ') by ShieldPass policy.',
                     array( 'wp_user_id' => get_current_user_id() )
                 );
 
@@ -246,8 +246,8 @@ class OneAccess_SSO {
     }
 
     /**
-     * Block direct access to /wp-login.php with a branded OneAccess portal page when enabled.
-     * Allows logout, password-protected public posts, OneAccess SSO callback, and emergency wp-config bypass.
+     * Block direct access to /wp-login.php with a branded ShieldPass portal page when enabled.
+     * Allows logout, password-protected public posts, ShieldPass SSO callback, and emergency wp-config bypass.
      */
     public function guard_wp_login_page() {
         if ( self::$in_sso_login ) {
@@ -356,18 +356,18 @@ class OneAccess_SSO {
         }
 
         if ( strtoupper( $_SERVER['REQUEST_METHOD'] ?? '' ) !== 'POST' ) {
-            $this->fail_sso( 'invalid_method', 'OneAccess login requests must be submitted via HTTPS POST.' );
+            $this->fail_sso( 'invalid_method', 'ShieldPass login requests must be submitted via HTTPS POST.' );
         }
 
         $settings = OneAccess_Storage::get_settings();
         $secret   = OneAccess_Storage::get_site_secret();
 
         if ( empty( $settings['connected'] ) || empty( $settings['site_key'] ) || empty( $secret ) ) {
-            $this->fail_sso( 'not_connected', 'This WordPress site is not currently connected to OneAccess.' );
+            $this->fail_sso( 'not_connected', 'This WordPress site is not currently connected to ShieldPass.' );
         }
 
         if ( ! empty( $settings['require_https'] ) && ! OneAccess_Crypto::is_https_request() ) {
-            $this->fail_sso( 'https_required', 'HTTPS is enforced by Techvizo/RMB Connect.' );
+            $this->fail_sso( 'https_required', 'HTTPS is enforced by ShieldPass Connect.' );
         }
 
         // phpcs:ignore WordPress.Security.NonceVerification.Missing
@@ -400,7 +400,7 @@ class OneAccess_SSO {
                 )
             );
             $this->report_outcome_to_platform( $settings, $secret, $jti, 'rejected', 'Token already used (replay blocked)' );
-            $this->fail_sso( 'token_reused', 'This one-click authentication link has already been used. Launch a fresh login from OneAccess.' );
+            $this->fail_sso( 'token_reused', 'This one-click authentication link has already been used. Launch a fresh login from ShieldPass.' );
         }
 
         $requested_role = sanitize_key( (string) $payload['wp_role'] );
@@ -489,8 +489,8 @@ class OneAccess_SSO {
             'sso.login_success',
             'success',
             $ephemeral_enabled
-                ? 'One-click ephemeral login established via OneAccess (single-use temporary session password active; auto-destroy in ' . (int) $security_policy['session_ttl_minutes'] . ' min & on logout).'
-                : 'One-click login session established via OneAccess.',
+                ? 'One-click ephemeral login established via ShieldPass (single-use temporary session password active; auto-destroy in ' . (int) $security_policy['session_ttl_minutes'] . ' min & on logout).'
+                : 'One-click login session established via ShieldPass.',
             array(
                 'employee_id'    => $payload['employee_id'],
                 'employee_email' => $payload['employee_email'],
@@ -517,7 +517,7 @@ class OneAccess_SSO {
      * Resolve an existing WordPress user to sign into without creating unwanted new WP accounts.
      *
      * Priority:
-     * 1) Explicit mapped wp_user_id chosen in OneAccess / site default connected user
+     * 1) Explicit mapped wp_user_id chosen in ShieldPass / site default connected user
      * 2) Existing WP user linked by _oneaccess_employee_id or matching employee email
      * 3) Saved site default_wp_user_id (if its WP role aligns with the authorized role)
      * 4) First non-revoked existing WP user holding the authorized role
@@ -529,18 +529,18 @@ class OneAccess_SSO {
         $employee_email = sanitize_email( (string) $payload['employee_email'] );
         $target_wp_id   = isset( $payload['wp_user_id'] ) ? absint( $payload['wp_user_id'] ) : 0;
 
-        // 1. Explicit WP User ID selected in OneAccess or mapped to the site's default user
+        // 1. Explicit WP User ID selected in ShieldPass or mapped to the site's default user
         if ( $target_wp_id > 0 ) {
             $explicit = get_user_by( 'id', $target_wp_id );
             if ( $explicit instanceof WP_User && $explicit->exists() ) {
                 if ( get_user_meta( $explicit->ID, '_oneaccess_revoked', true ) === '1' ) {
-                    return new WP_Error( 'user_revoked', 'The mapped WordPress user is currently locked by OneAccess.' );
+                    return new WP_Error( 'user_revoked', 'The mapped WordPress user is currently locked by ShieldPass.' );
                 }
                 return $explicit;
             }
         }
 
-        // 2. Previously linked OneAccess user or matching email already present in WordPress (never auto-creates)
+        // 2. Previously linked ShieldPass user or matching email already present in WordPress (never auto-creates)
         $matches = get_users(
             array(
                 'meta_key'   => '_oneaccess_employee_id',
@@ -588,7 +588,7 @@ class OneAccess_SSO {
             }
         }
 
-        // 5. Auto-provision a dedicated OneAccess-managed WordPress account when explicitly authorized
+        // 5. Auto-provision a dedicated ShieldPass-managed WordPress account when explicitly authorized
         if ( ! empty( $payload['auto_create_wp_user'] ) ) {
             $provisioned = self::provision_managed_user( $payload, $wp_role, $settings );
             if ( is_wp_error( $provisioned ) ) {
@@ -599,12 +599,12 @@ class OneAccess_SSO {
 
         return new WP_Error(
             'no_matching_wp_user',
-            "No existing WordPress user found for role '{$wp_role}' on this website. Assign a specific existing WordPress user, enable 'Create Role Account' in OneAccess, or create one in WordPress Users."
+            "No existing WordPress user found for role '{$wp_role}' on this website. Assign a specific existing WordPress user, enable 'Create Role Account' in ShieldPass, or create one in WordPress Users."
         );
     }
 
     /**
-     * Create (or update/unlock) a secure OneAccess-managed WordPress user holding the requested role.
+     * Create (or update/unlock) a secure ShieldPass-managed WordPress user holding the requested role.
      * Never modifies or downgrades existing non-managed WordPress accounts (such as client owner admins).
      *
      * @param  array<string, mixed> $payload
@@ -639,7 +639,7 @@ class OneAccess_SSO {
         $employee_email = isset( $payload['employee_email'] ) ? sanitize_email( (string) $payload['employee_email'] ) : '';
         $employee_name  = isset( $payload['employee_name'] ) ? sanitize_text_field( (string) $payload['employee_name'] ) : '';
 
-        // 1. Reuse existing OneAccess-managed user for this employee if already created
+        // 1. Reuse existing ShieldPass-managed user for this employee if already created
         if ( $employee_id > 0 ) {
             $existing = get_users(
                 array(
@@ -725,7 +725,7 @@ class OneAccess_SSO {
             }
         }
 
-        $display = $employee_name !== '' ? $employee_name : ucfirst( $role ) . ' (OneAccess)';
+        $display = $employee_name !== '' ? $employee_name : ucfirst( $role ) . ' (ShieldPass)';
         $new_id  = wp_insert_user(
             array(
                 'user_login'   => $login,
@@ -757,7 +757,7 @@ class OneAccess_SSO {
         OneAccess_Storage::log_event(
             'wp.user_provisioned',
             'success',
-            'Auto-created OneAccess-managed WordPress user @' . $created_user->user_login . ' with role ' . $role . '.',
+            'Auto-created ShieldPass-managed WordPress user @' . $created_user->user_login . ' with role ' . $role . '.',
             array(
                 'employee_id'    => $employee_id,
                 'employee_email' => $employee_email,
@@ -773,15 +773,15 @@ class OneAccess_SSO {
     }
 
     /**
-     * Prevent revoked or OneAccess-managed accounts from bypassing OneAccess via wp-login.php password auth.
+     * Prevent revoked or ShieldPass-managed accounts from bypassing ShieldPass via wp-login.php password auth.
      */
     public function guard_managed_account_login( $user, $username, $password ) {
         if ( $user instanceof WP_User ) {
             if ( get_user_meta( $user->ID, '_oneaccess_revoked', true ) === '1' ) {
-                return new WP_Error( 'oneaccess_revoked', 'Access for this account has been revoked centrally by Techvizo/RMB OneAccess.' );
+                return new WP_Error( 'oneaccess_revoked', 'Access for this account has been revoked centrally by ShieldPass.' );
             }
             if ( get_user_meta( $user->ID, '_oneaccess_managed', true ) === '1' ) {
-                return new WP_Error( 'oneaccess_sso_only', 'This managed account must sign in exclusively through Techvizo/RMB OneAccess.' );
+                return new WP_Error( 'oneaccess_sso_only', 'This managed account must sign in exclusively through ShieldPass.' );
             }
         }
 
@@ -821,7 +821,7 @@ class OneAccess_SSO {
     }
 
     /**
-     * Store per-token expiry metadata for an ephemeral OneAccess session.
+     * Store per-token expiry metadata for an ephemeral ShieldPass session.
      */
     private function record_ephemeral_session( $user_id, $session_token, $jti, $expires_at ) {
         $user_id  = absint( $user_id );
@@ -849,7 +849,7 @@ class OneAccess_SSO {
     }
 
     /**
-     * Enforce strict expiry for ephemeral OneAccess sessions: destroy expired WP session token & rotate password hash.
+     * Enforce strict expiry for ephemeral ShieldPass sessions: destroy expired WP session token & rotate password hash.
      */
     public function enforce_ephemeral_session_expiry() {
         if ( ! is_user_logged_in() ) {
@@ -891,7 +891,7 @@ class OneAccess_SSO {
         OneAccess_Storage::log_event(
             'sso.ephemeral_session_destroyed',
             'success',
-            'Ephemeral OneAccess WordPress login session expired; session token destroyed and account password rotated.',
+            'Ephemeral ShieldPass WordPress login session expired; session token destroyed and account password rotated.',
             array( 'wp_user_id' => $user_id )
         );
 
@@ -944,7 +944,7 @@ class OneAccess_SSO {
     }
 
     /**
-     * Rotate WordPress account password hashes for all roles configured in the synced OneAccess policy
+     * Rotate WordPress account password hashes for all roles configured in the synced ShieldPass policy
      * whenever the configured rotation interval has elapsed.
      *
      * @param bool             $force            Force rotation regardless of elapsed interval.
@@ -1101,7 +1101,7 @@ class OneAccess_SSO {
     }
 
     /**
-     * Push any background-rotated encrypted WordPress credentials (cron, logout, expiry) to OneAccess.
+     * Push any background-rotated encrypted WordPress credentials (cron, logout, expiry) to ShieldPass.
      */
     public static function flush_rotated_credentials_to_platform() {
         if ( empty( self::$dirty_credential_user_ids ) ) {
@@ -1148,7 +1148,7 @@ class OneAccess_SSO {
     }
 
     /**
-     * Send signed login confirmation or rejection back to the OneAccess Laravel API.
+     * Send signed login confirmation or rejection back to the ShieldPass Laravel API.
      */
     private function report_outcome_to_platform( array $settings, $secret, $jti, $outcome, $reason = '', $wp_user_id = null ) {
         $endpoint = ! empty( $settings['confirm_endpoint'] )
@@ -1197,8 +1197,8 @@ class OneAccess_SSO {
 
     private function fail_sso( $code, $message ) {
         wp_die(
-            '<h1>OneAccess Authentication Rejected</h1><p>' . esc_html( $message ) . '</p><p><small>Error code: ' . esc_html( $code ) . '</small></p>',
-            'OneAccess Authentication Failed',
+            '<h1>ShieldPass Authentication Rejected</h1><p>' . esc_html( $message ) . '</p><p><small>Error code: ' . esc_html( $code ) . '</small></p>',
+            'ShieldPass Authentication Failed',
             array( 'response' => 403 )
         );
     }

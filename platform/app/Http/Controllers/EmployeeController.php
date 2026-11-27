@@ -30,7 +30,7 @@ class EmployeeController extends Controller
 
     private function userManagementBlockedMessage(User $actor): ?string
     {
-        // OneAccess Employee/User management is governed by Role Permissions (employees.manage),
+        // ShieldPass Employee/User management is governed by Role Permissions (employees.manage),
         // NOT by the WordPress User Lock setting (which locks user creation/editing inside WordPress Admin).
         return null;
     }

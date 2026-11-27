@@ -3333,7 +3333,7 @@ class OneAccessPlatformTest extends TestCase
                 'wp_user_id' => 1,
             ])
             ->assertStatus(422)
-            ->assertJsonPath('message', "WordPress site 'Legacy Site' is running Techvizo/RMB Connect v1.2.1, which does not include the v1.2.2 password rotation endpoint yet. Please update the Techvizo/RMB Connect plugin on WordPress to v1.2.2+ (via WP Admin -> Plugins -> Check for updates, or upload techvizo-rmb-connect.zip from Integration Settings) and click Sync.");
+            ->assertJsonPath('message', "WordPress site 'Legacy Site' is running ShieldPass Connect v1.2.1, which does not include the v1.2.2 password rotation endpoint yet. Please update the ShieldPass Connect plugin on WordPress to v1.2.2+ (via WP Admin -> Plugins -> Check for updates, or upload shieldpass-connect.zip from Integration Settings) and click Sync.");
     }
 
     public function test_csv_demo_downloads_and_bulk_imports_across_all_modules_with_rbac_and_isolation(): void
@@ -3360,7 +3360,7 @@ class OneAccessPlatformTest extends TestCase
                 ->get("/csv-import/{$resource}/demo")
                 ->assertOk();
             $this->assertStringContainsString('text/csv', (string) $resp->headers->get('Content-Type'));
-            $this->assertStringContainsString("oneaccess-{$resource}-demo.csv", (string) $resp->headers->get('Content-Disposition'));
+            $this->assertStringContainsString("shieldpass-{$resource}-demo.csv", (string) $resp->headers->get('Content-Disposition'));
         }
 
         // 2. Import Companies CSV (with skip then update mode)

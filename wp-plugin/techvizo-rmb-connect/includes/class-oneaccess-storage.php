@@ -129,7 +129,7 @@ class OneAccess_Storage {
     }
 
     /**
-     * Fetch unsynced local audit logs after a given ID formatted for central OneAccess ingestion.
+     * Fetch unsynced local audit logs after a given ID formatted for central ShieldPass ingestion.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -150,7 +150,7 @@ class OneAccess_Storage {
     }
 
     /**
-     * Fetch latest local audit logs formatted for central OneAccess telemetry/heartbeat sync.
+     * Fetch latest local audit logs formatted for central ShieldPass telemetry/heartbeat sync.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -328,7 +328,7 @@ class OneAccess_Storage {
         $defaults = array(
             'connected'                 => false,
             'platform_url'              => '',
-            'platform_name'             => 'Techvizo/RMB OneAccess',
+            'platform_name'             => 'ShieldPass',
             'site_key'                  => '',
             'site_secret_enc'           => '',
             'confirm_endpoint'          => '',
@@ -373,7 +373,7 @@ class OneAccess_Storage {
     }
 
     /**
-     * Return the normalized WordPress password rotation & ephemeral session policy synced from OneAccess.
+     * Return the normalized WordPress password rotation & ephemeral session policy synced from ShieldPass.
      *
      * @return array<string, mixed>
      */
@@ -400,7 +400,7 @@ class OneAccess_Storage {
     }
 
     /**
-     * Persist a synced WP security policy payload received from OneAccess and update WP-Cron schedule accordingly.
+     * Persist a synced WP security policy payload received from ShieldPass and update WP-Cron schedule accordingly.
      *
      * @param array<string, mixed> $policy
      * @return array<string, mixed>
@@ -488,7 +488,7 @@ class OneAccess_Storage {
     }
 
     /**
-     * Store a locally AES-256-GCM encrypted copy of a OneAccess-rotated WordPress user password
+     * Store a locally AES-256-GCM encrypted copy of a ShieldPass-rotated WordPress user password
      * so authorized Super Admin / Admin / Company Admin accounts can reveal it after password verification.
      */
     public static function store_rotated_password_meta( $user_id, $plaintext_password, $reason = 'rotated' ) {
@@ -505,8 +505,8 @@ class OneAccess_Storage {
     }
 
     /**
-     * Export OneAccess-rotated WordPress credentials re-encrypted with the site's 256-bit site_secret
-     * for secure sync to the central OneAccess encrypted vault.
+     * Export ShieldPass-rotated WordPress credentials re-encrypted with the site's 256-bit site_secret
+     * for secure sync to the central ShieldPass encrypted vault.
      *
      * @param array<int, int> $user_ids Optional subset of WP user IDs to export.
      * @return array<int, array<string, mixed>>

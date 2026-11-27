@@ -12,7 +12,7 @@ class OneAccess_Admin {
         add_filter( 'plugin_action_links_' . ONEACCESS_CONNECT_BASENAME, array( $this, 'plugin_action_links' ), 999 );
         add_filter( 'network_admin_plugin_action_links_' . ONEACCESS_CONNECT_BASENAME, array( $this, 'plugin_action_links' ), 999 );
 
-        // Hard lock: prevent plugin deactivation & deletion in WordPress while connected to OneAccess
+        // Hard lock: prevent plugin deactivation & deletion in WordPress while connected to ShieldPass
         add_action( 'load-plugins.php', array( $this, 'guard_plugin_deactivation_and_deletion' ), 1 );
         add_action( 'wp_ajax_delete-plugin', array( $this, 'guard_ajax_delete_plugin' ), 1 );
 
@@ -32,7 +32,7 @@ class OneAccess_Admin {
 
     /**
      * Keep our plugin screen clean by hiding external WordPress/third-party notices above the shell;
-     * all OneAccess errors, warnings, and notices render neatly inside the plugin UI.
+     * all ShieldPass errors, warnings, and notices render neatly inside the plugin UI.
      */
     public function suppress_external_admin_notices() {
         $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
@@ -70,7 +70,7 @@ class OneAccess_Admin {
     }
 
     /**
-     * Block direct URL or bulk deactivation / deletion of Techvizo/RMB Connect while connected.
+     * Block direct URL or bulk deactivation / deletion of ShieldPass Connect while connected.
      */
     public function guard_plugin_deactivation_and_deletion() {
         OneAccess_Updater::verify_live_unlock_if_needed( false );
@@ -106,7 +106,7 @@ class OneAccess_Admin {
             // phpcs:ignore WordPress.Security.NonceVerification.Missing
             $checked = array_map( 'sanitize_text_field', wp_unslash( $_POST['checked'] ) );
             if ( in_array( $target, $checked, true ) ) {
-                OneAccess_Storage::log_event( 'security.bulk_action_blocked', 'failure', 'Blocked bulk ' . $action . ' attempt on connected OneAccess plugin.' );
+                OneAccess_Storage::log_event( 'security.bulk_action_blocked', 'failure', 'Blocked bulk ' . $action . ' attempt on connected ShieldPass plugin.' );
                 $_POST['checked'] = array_values( array_diff( $checked, array( $target ) ) );
                 if ( empty( $_POST['checked'] ) ) {
                     wp_die(
@@ -145,7 +145,7 @@ class OneAccess_Admin {
     }
 
     /**
-     * One-Click Connect using ONLY the OneAccess API Key (embeds Platform URL + secret key).
+     * One-Click Connect using ONLY the ShieldPass API Key (embeds Platform URL + secret key).
      */
     public function handle_auto_connect() {
         if ( ! current_user_can( 'manage_options' ) ) {
@@ -154,14 +154,14 @@ class OneAccess_Admin {
         check_admin_referer( 'oneaccess_auto_connect_action', 'oneaccess_auto_connect_nonce' );
 
         if ( self::is_locked_connected() ) {
-            $this->redirect_notice( 'error', 'This website is already connected and locked. Only an Admin or Super Admin in OneAccess can disconnect it.', 'connection' );
+            $this->redirect_notice( 'error', 'This website is already connected and locked. Only an Admin or Super Admin in ShieldPass can disconnect it.', 'connection' );
         }
 
         $api_key      = isset( $_POST['api_key'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['api_key'] ) ) ) : '';
         $override_url = isset( $_POST['platform_url_override'] ) ? rtrim( esc_url_raw( wp_unslash( $_POST['platform_url_override'] ) ), '/' ) : '';
 
         if ( $api_key === '' ) {
-            $this->redirect_notice( 'error', 'Please paste your OneAccess API Key.', 'connection' );
+            $this->redirect_notice( 'error', 'Please paste your ShieldPass API Key.', 'connection' );
         }
 
         $platform_url     = '';
@@ -171,7 +171,7 @@ class OneAccess_Admin {
             $decoded_json = OneAccess_Crypto::base64url_decode( substr( $api_key, 7 ) );
             $decoded      = is_string( $decoded_json ) ? json_decode( $decoded_json, true ) : null;
             if ( ! is_array( $decoded ) || empty( $decoded['url'] ) || empty( $decoded['key'] ) ) {
-                $msg = 'Invalid OneAccess API Key format. Copy the complete API Key from OneAccess -> Integration Settings.';
+                $msg = 'Invalid ShieldPass API Key format. Copy the complete API Key from ShieldPass -> Integration Settings.';
                 OneAccess_Storage::set_last_error( $msg );
                 $this->redirect_notice( 'error', $msg, 'connection' );
             }
@@ -184,7 +184,7 @@ class OneAccess_Admin {
         }
 
         if ( $platform_url === '' ) {
-            $msg = 'Invalid API Key: missing OneAccess server URL. Copy the full oa_api_... key from OneAccess -> Integration Settings.';
+            $msg = 'Invalid API Key: missing ShieldPass server URL. Copy the full oa_api_... key from ShieldPass -> Integration Settings.';
             OneAccess_Storage::set_last_error( $msg );
             $this->redirect_notice( 'error', $msg, 'connection' );
         }
@@ -229,7 +229,7 @@ class OneAccess_Admin {
         );
 
         if ( is_wp_error( $response ) ) {
-            $err = 'Could not reach OneAccess platform (' . $platform_url . '): ' . $response->get_error_message();
+            $err = 'Could not reach ShieldPass platform (' . $platform_url . '): ' . $response->get_error_message();
             OneAccess_Storage::set_last_error( $err );
             OneAccess_Storage::log_event( 'site.connect_failed', 'failure', $err );
             $this->redirect_notice( 'error', $err, 'connection' );
@@ -248,7 +248,7 @@ class OneAccess_Admin {
         $settings                             = OneAccess_Storage::get_settings();
         $settings['connected']                = true;
         $settings['platform_url']             = esc_url_raw( (string) ( $body['platform_url'] ?? $platform_url ) );
-        $settings['platform_name']            = sanitize_text_field( (string) ( $body['platform_name'] ?? 'Techvizo/RMB OneAccess' ) );
+        $settings['platform_name']            = sanitize_text_field( (string) ( $body['platform_name'] ?? 'ShieldPass' ) );
         $settings['site_key']                 = sanitize_text_field( (string) $body['site_key'] );
         $settings['confirm_endpoint']         = esc_url_raw( (string) ( $body['confirm_endpoint'] ?? '' ) );
         $settings['default_wp_user_id']       = isset( $body['default_wp_user_id'] ) ? absint( $body['default_wp_user_id'] ) : ( $default_wp_user ? absint( $default_wp_user['id'] ) : 0 );
@@ -268,8 +268,8 @@ class OneAccess_Admin {
             OneAccess_SSO::rotate_due_passwords( false );
         }
 
-        OneAccess_Storage::log_event( 'site.auto_connected', 'success', 'Website automatically registered via API Key, synced inventory, and locked with OneAccess.' );
-        $this->redirect_notice( 'success', 'Connected & Locked! This website, plugins, themes, and activity logs are now synced with Techvizo/RMB OneAccess.', 'connection' );
+        OneAccess_Storage::log_event( 'site.auto_connected', 'success', 'Website automatically registered via API Key, synced inventory, and locked with ShieldPass.' );
+        $this->redirect_notice( 'success', 'Connected & Locked! This website, plugins, themes, and activity logs are now synced with ShieldPass.', 'connection' );
     }
 
     public function handle_test_connection() {
@@ -937,7 +937,7 @@ class OneAccess_Admin {
                         <span><?php echo $is_connected ? 'Connected &amp; Locked' : 'Not Connected'; ?></span>
                     </div>
 
-                    <nav class="oa-side-nav" aria-label="OneAccess Connect settings">
+                    <nav class="oa-side-nav" aria-label="ShieldPass Connect settings">
                         <?php foreach ( $tabs as $key => $tab ) : ?>
                             <?php $is_active = ( $active_tab === $key ); ?>
                             <a
@@ -1024,7 +1024,7 @@ class OneAccess_Admin {
             $alerts[] = array(
                 'type'    => 'warning',
                 'title'   => 'Not Connected:',
-                'message' => 'This WordPress site is not yet connected to OneAccess. Paste your OneAccess API Key in the Connection tab.',
+                'message' => 'This WordPress site is not yet connected to ShieldPass. Paste your ShieldPass API Key in the Connection tab.',
                 'actions' => '<a href="' . esc_url( add_query_arg( 'tab', 'connection', $base_url ) ) . '" class="oa-btn oa-btn-primary oa-btn-sm">Connect Now</a>',
             );
         }
@@ -1049,7 +1049,7 @@ class OneAccess_Admin {
                 $alerts[] = array(
                     'type'    => 'warning',
                     'title'   => 'Pending Log Sync:',
-                    'message' => $unsynced . ' local WordPress activity log(s) have not been synced to the central OneAccess platform yet.',
+                    'message' => $unsynced . ' local WordPress activity log(s) have not been synced to the central ShieldPass platform yet.',
                     'actions' => $sync_btn,
                 );
             }
@@ -1069,7 +1069,7 @@ class OneAccess_Admin {
             $alerts[] = array(
                 'type'    => 'warning',
                 'title'   => 'Plugin Update Available:',
-                'message' => 'OneAccess Connect v' . (string) $update_cache['version'] . ' is published on your OneAccess platform (running v' . ONEACCESS_CONNECT_VERSION . ').',
+                'message' => 'ShieldPass Connect v' . (string) $update_cache['version'] . ' is published on your ShieldPass platform (running v' . ONEACCESS_CONNECT_VERSION . ').',
                 'actions' => '<a href="' . esc_url( add_query_arg( 'tab', 'updates', $base_url ) ) . '" class="oa-btn oa-btn-primary oa-btn-sm">View Update</a>',
             );
         }
@@ -1098,7 +1098,7 @@ class OneAccess_Admin {
         <div class="oa-header">
             <div>
                 <h2>Connection &amp; Diagnostics</h2>
-                <p>Link this WordPress site to Techvizo/RMB OneAccess with a single encrypted API key.</p>
+                <p>Link this WordPress site to ShieldPass with a single encrypted API key.</p>
             </div>
             <?php if ( $has_secret ) : ?>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -1125,7 +1125,7 @@ class OneAccess_Admin {
             <div class="oa-card oa-card-dark-accent">
                 <h3 class="oa-card-title">Connect This Website</h3>
                 <p class="oa-card-sub">
-                    Paste your <strong>OneAccess API Key</strong> from OneAccess &rarr; <em>Integration Settings</em> and click <strong>Connect Website</strong>. Your site, installed plugins, themes, and activity logs will sync automatically.
+                    Paste your <strong>ShieldPass API Key</strong> from ShieldPass &rarr; <em>Integration Settings</em> and click <strong>Connect Website</strong>. Your site, installed plugins, themes, and activity logs will sync automatically.
                 </p>
 
                 <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
@@ -1133,7 +1133,7 @@ class OneAccess_Admin {
                     <?php wp_nonce_field( 'oneaccess_auto_connect_action', 'oneaccess_auto_connect_nonce' ); ?>
 
                     <label for="oa_api_key" style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;color:#18181b;">
-                        OneAccess API Key <span style="color:#dc2626;">*</span>
+                        ShieldPass API Key <span style="color:#dc2626;">*</span>
                     </label>
                     <input
                         id="oa_api_key"
@@ -1148,7 +1148,7 @@ class OneAccess_Admin {
                     >
 
                     <details style="margin-bottom:16px;">
-                        <summary style="cursor:pointer;color:#71717a;font-size:12px;">Optional: Override OneAccess Server URL (Local / Docker dev)</summary>
+                        <summary style="cursor:pointer;color:#71717a;font-size:12px;">Optional: Override ShieldPass Server URL (Local / Docker dev)</summary>
                         <div style="margin-top:8px;">
                             <input
                                 name="platform_url_override"
@@ -1166,7 +1166,7 @@ class OneAccess_Admin {
         <?php else : ?>
             <div class="oa-alert oa-alert-success" style="margin-bottom:18px;">
                 <span>
-                    <strong>Protected Connection Active:</strong> Managed by <strong><?php echo esc_html( $settings['platform_name'] ); ?></strong>. Plugin deactivation and removal remain locked until authorized with your <strong>WordPress Admin password</strong> or an authorized <strong>OneAccess password</strong>.
+                    <strong>Protected Connection Active:</strong> Managed by <strong><?php echo esc_html( $settings['platform_name'] ); ?></strong>. Plugin deactivation and removal remain locked until authorized with your <strong>WordPress Admin password</strong> or an authorized <strong>ShieldPass password</strong>.
                 </span>
             </div>
 
@@ -1177,13 +1177,13 @@ class OneAccess_Admin {
                     <div style="padding:18px 20px;border-bottom:1px solid #f4f4f5;display:flex;align-items:center;justify-content:space-between;gap:12px;">
                         <div>
                             <h3 style="margin:0;font-size:15px;font-weight:700;color:#09090b;">Disconnect Website?</h3>
-                            <div style="font-size:12px;color:#71717a;margin-top:2px;">WP Admin or OneAccess password required</div>
+                            <div style="font-size:12px;color:#71717a;margin-top:2px;">WP Admin or ShieldPass password required</div>
                         </div>
                         <button type="button" id="oa-disc-close" class="oa-btn oa-btn-secondary oa-btn-sm">Cancel</button>
                     </div>
                     <div style="padding:18px 20px;display:flex;flex-direction:column;gap:12px;">
                         <p style="margin:0;font-size:12.5px;color:#3f3f46;line-height:1.5;">
-                            Enter your <strong>WordPress Admin password</strong> OR the <strong>OneAccess password</strong> of a Super Admin, Admin, or employee assigned to this website/project.
+                            Enter your <strong>WordPress Admin password</strong> OR the <strong>ShieldPass password</strong> of a Super Admin, Admin, or employee assigned to this website/project.
                         </p>
                         <div id="oa-disc-error" role="alert" style="display:none;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45;"></div>
                         <div>
@@ -1196,7 +1196,7 @@ class OneAccess_Admin {
                                 type="password"
                                 required
                                 autocomplete="current-password"
-                                placeholder="Enter WP Admin or OneAccess password"
+                                placeholder="Enter WP Admin or ShieldPass password"
                                 class="oa-input"
                                 style="width:100%;"
                             >
@@ -1257,7 +1257,7 @@ class OneAccess_Admin {
                         clearError();
                         var pwd = passInput ? passInput.value : '';
                         if (!pwd.trim()) {
-                            showError('Please enter your WordPress Admin or OneAccess password.');
+                            showError('Please enter your WordPress Admin or ShieldPass password.');
                             if (passInput) passInput.focus();
                             return;
                         }
@@ -1382,7 +1382,7 @@ class OneAccess_Admin {
         <div class="oa-card">
             <h3 class="oa-card-title">Synced WordPress Password Rotation &amp; Ephemeral Session Policy</h3>
             <p class="oa-card-sub">
-                Managed centrally from OneAccess (<?php echo $sec_policy['source'] === 'company' ? '<strong>Company Override</strong>' : '<strong>Global Settings</strong>'; ?>). Synced automatically on login, verify, and heartbeat.
+                Managed centrally from ShieldPass (<?php echo $sec_policy['source'] === 'company' ? '<strong>Company Override</strong>' : '<strong>Global Settings</strong>'; ?>). Synced automatically on login, verify, and heartbeat.
             </p>
             <div class="oa-grid-2">
                 <div>
@@ -1492,7 +1492,7 @@ class OneAccess_Admin {
         <div class="oa-header">
             <div>
                 <h2>Activity Logs</h2>
-                <p>Live AJAX-filtered audit trail of WordPress &amp; OneAccess SSO events synced to your central platform.</p>
+                <p>Live AJAX-filtered audit trail of WordPress &amp; ShieldPass SSO events synced to your central platform.</p>
             </div>
             <form id="oa-export-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
                 <input type="hidden" name="action" value="oneaccess_export_logs">
@@ -1729,7 +1729,7 @@ class OneAccess_Admin {
         <div class="oa-header">
             <div>
                 <h2>Managed Users (<?php echo (int) $data['total']; ?>)</h2>
-                <p>Team accounts provisioned and role-synced via OneAccess. Native password login &amp; resets are disabled.</p>
+                <p>Team accounts provisioned and role-synced via ShieldPass. Native password login &amp; resets are disabled.</p>
             </div>
         </div>
 
@@ -1856,7 +1856,7 @@ class OneAccess_Admin {
         <div class="oa-header">
             <div>
                 <h2>Plugin Updates</h2>
-                <p>Signed self-hosted releases delivered directly from your central OneAccess platform.</p>
+                <p>Signed self-hosted releases delivered directly from your central ShieldPass platform.</p>
             </div>
             <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
                 <input type="hidden" name="action" value="oneaccess_check_updates">
@@ -1995,7 +1995,7 @@ class OneAccess_Admin {
      */
     private function build_user_rows_html( array $users ) {
         if ( empty( $users ) ) {
-            return '<tr><td colspan="7" style="text-align:center;color:#71717a;padding:28px;">No OneAccess managed users match your filter.</td></tr>';
+            return '<tr><td colspan="7" style="text-align:center;color:#71717a;padding:28px;">No ShieldPass managed users match your filter.</td></tr>';
         }
 
         $html = '';

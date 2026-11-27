@@ -22,7 +22,7 @@ class WpPluginController extends Controller
 
     /**
      * Accessible to Company Master Admins, Branch Admins, Team Leads, and Employees
-     * to download the bundled Techvizo/RMB Connect WordPress plugin, inspect release notes,
+     * to download the bundled ShieldPass Connect WordPress plugin, inspect release notes,
      * and access their scoped One-Click Connection Keys.
      * Server Super Admins and Server Admins manage plugin releases directly under Integrations.
      */
@@ -64,7 +64,7 @@ class WpPluginController extends Controller
                 'is_active' => (bool) $r->is_active,
                 'download_count' => (int) $r->download_count,
                 'file_exists' => is_file($r->absoluteFilePath()),
-                'uploaded_by' => $r->uploader?->name ?? 'OneAccess Platform',
+                'uploaded_by' => $r->uploader?->name ?? 'ShieldPass Platform',
                 'published_at' => $r->published_at?->toIso8601String(),
                 'download_url' => route('wp-plugin.releases.download', $r),
             ])

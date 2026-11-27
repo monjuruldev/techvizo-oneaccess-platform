@@ -1207,7 +1207,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
                 description="Generates a new AES-encrypted HMAC signing secret for this website."
                 safeNote={
                     website.connection_status === 'connected'
-                        ? 'Zero-downtime rotation: OneAccess pushes the new secret to WordPress first so your site stays connected. If WordPress cannot accept the update, the old secret is preserved safely.'
+                        ? 'Zero-downtime rotation: ShieldPass pushes the new secret to WordPress first so your site stays connected. If WordPress cannot accept the update, the old secret is preserved safely.'
                         : 'Generates updated pairing credentials while preserving your website status.'
                 }
                 submitLabel="Rotate Site Secret"
@@ -1218,7 +1218,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
                 open={showDisconnect}
                 onClose={() => setShowDisconnect(false)}
                 title={website.connection_status === 'disconnected' ? `Retry Remote Unlock on ${website.name}?` : `Disconnect ${website.name}?`}
-                description="This marks the site disconnected in OneAccess, revokes active one-click login tokens, and sends a signed unlock command to WordPress (via REST API and fallback query endpoint). If the site is behind a firewall, WordPress will also auto-unlock on its next Sync or heartbeat."
+                description="This marks the site disconnected in ShieldPass, revokes active one-click login tokens, and sends a signed unlock command to WordPress (via REST API and fallback query endpoint). If the site is behind a firewall, WordPress will also auto-unlock on its next Sync or heartbeat."
                 maxWidth="max-w-md"
             >
                 <div className="flex justify-end gap-3 pt-2">
