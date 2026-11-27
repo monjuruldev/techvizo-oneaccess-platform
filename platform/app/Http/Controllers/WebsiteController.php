@@ -322,6 +322,7 @@ class WebsiteController extends Controller
                 'wp_user_id' => $p->wp_user_id,
                 'wp_user_login' => $p->wp_user_login,
                 'wp_user_email' => $p->wp_user_email,
+                'auto_create_wp_user' => (bool) $p->auto_create_wp_user,
                 'is_active' => $p->is_active,
                 'expires_at' => $p->expires_at?->toIso8601String(),
                 'revoked_at' => $p->revoked_at?->toIso8601String(),
@@ -333,10 +334,22 @@ class WebsiteController extends Controller
         $wpLogsCount = ActivityLog::query()->where('website_id', $website->id)->where('source', 'wordpress')->count();
 
         $employees = $user->canManageWebsite($website)
-            ? $user->scopeBranchQuery(User::query())
+            ? $user->scopeUsersInActorScope(User::query())
                 ->where('is_active', true)
-                ->when($website->company_id !== null, fn ($q) => $q->where(fn ($sub) => $sub->where('company_id', $website->company_id)->orWhereNull('company_id')))
-                ->when($website->branch_id !== null, fn ($q) => $q->where(fn ($sub) => $sub->where('branch_id', $website->branch_id)->orWhereNull('branch_id')))
+                ->when($website->company_id !== null, function ($q) use ($website): void {
+                    $q->where(function ($sub) use ($website): void {
+                        $sub->where('company_id', $website->company_id)
+                            ->orWhereNull('company_id')
+                            ->orWhereHas('activeWorkspaceMemberships', fn ($mq) => $mq->where('company_id', $website->company_id));
+                    });
+                })
+                ->when($website->branch_id !== null, function ($q) use ($website): void {
+                    $q->where(function ($sub) use ($website): void {
+                        $sub->where('branch_id', $website->branch_id)
+                            ->orWhereNull('branch_id')
+                            ->orWhereHas('activeWorkspaceMemberships', fn ($mq) => $mq->where('branch_id', $website->branch_id)->orWhereNull('branch_id'));
+                    });
+                })
                 ->orderBy('name')
                 ->get(['id', 'name', 'email', 'role'])
             : collect();

@@ -255,9 +255,10 @@ class CompanyController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isCompanyScoped() && $actor->company_id !== null, 403);
+        $companyId = $actor->effectiveCompanyId() ?? $actor->company_id;
+        abort_unless($actor->isCompanyScoped() && $companyId !== null, 403);
 
-        $company = Company::query()->findOrFail($actor->company_id);
+        $company = Company::query()->findOrFail($companyId);
 
         return Inertia::render('Companies/Settings', [
             'company' => [
@@ -277,9 +278,10 @@ class CompanyController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->isCompanyScoped() && $actor->company_id !== null, 403);
+        $companyId = $actor->effectiveCompanyId() ?? $actor->company_id;
+        abort_unless($actor->isCompanyScoped() && $companyId !== null, 403);
 
-        $company = Company::query()->findOrFail($actor->company_id);
+        $company = Company::query()->findOrFail($companyId);
 
         return $this->persistCompanyWpSecurity($request, $company, $actor);
     }
@@ -296,6 +298,9 @@ class CompanyController extends Controller
             'wp_password_rotation_interval_minutes' => ['required', 'integer', 'min:15', 'max:10080'],
             'wp_session_destroy_after_login' => ['required', 'boolean'],
             'wp_session_ttl_minutes' => ['required', 'integer', 'min:5', 'max:1440'],
+            'wp_block_login_page' => ['sometimes', 'boolean'],
+            'wp_block_login_message' => ['nullable', 'string', 'max:500'],
+            'wp_block_login_platform_url' => ['nullable', 'url', 'max:255'],
         ]);
 
         $override = (bool) $validated['wp_policy_override'];
@@ -308,6 +313,16 @@ class CompanyController extends Controller
             ]);
         }
 
+        $blockLogin = array_key_exists('wp_block_login_page', $validated)
+            ? (bool) $validated['wp_block_login_page']
+            : (bool) $company->wp_block_login_page;
+        $blockMsg = array_key_exists('wp_block_login_message', $validated)
+            ? trim((string) ($validated['wp_block_login_message'] ?? ''))
+            : trim((string) ($company->wp_block_login_message ?? ''));
+        $blockUrl = array_key_exists('wp_block_login_platform_url', $validated)
+            ? trim((string) ($validated['wp_block_login_platform_url'] ?? ''))
+            : trim((string) ($company->wp_block_login_platform_url ?? ''));
+
         $company->forceFill([
             'wp_policy_override' => $override,
             'wp_password_rotation_enabled' => $rotationOn,
@@ -315,6 +330,9 @@ class CompanyController extends Controller
             'wp_password_rotation_interval_minutes' => (int) $validated['wp_password_rotation_interval_minutes'],
             'wp_session_destroy_after_login' => (bool) $validated['wp_session_destroy_after_login'],
             'wp_session_ttl_minutes' => (int) $validated['wp_session_ttl_minutes'],
+            'wp_block_login_page' => $blockLogin,
+            'wp_block_login_message' => $blockMsg !== '' ? $blockMsg : null,
+            'wp_block_login_platform_url' => $blockUrl !== '' ? $blockUrl : null,
         ])->save();
 
         $this->audit->log(

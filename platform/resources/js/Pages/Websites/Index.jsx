@@ -6,6 +6,7 @@ import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import CsvImportModal from '@/Components/CsvImportModal';
+import FilterDrawer, { FilterToggleButton } from '@/Components/FilterDrawer';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
@@ -30,6 +31,7 @@ export default function WebsitesIndex({
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
     const [showCsvImport, setShowCsvImport] = useState(false);
+    const [showFilters, setShowFilters] = useState(false);
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/websites', {
         search: filters.search || '',
@@ -40,6 +42,15 @@ export default function WebsitesIndex({
         company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
     });
+
+    const activeFilterCount = [
+        f.company_id,
+        f.branch_id,
+        f.project_id,
+        f.tier_priority,
+        f.platform,
+        f.status,
+    ].filter(Boolean).length;
 
     const form = useForm({
         name: '',
@@ -143,17 +154,17 @@ export default function WebsitesIndex({
                     onSubmit={handleFilter}
                     method="GET"
                     action="/websites"
-                    className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs"
                 >
-                    <div className="min-w-[220px] flex-1 space-y-1">
-                        <label htmlFor="ws-search" className="block text-xs font-semibold text-slate-600">
+                    <div className="min-w-[220px] flex-1">
+                        <label htmlFor="ws-search" className="sr-only">
                             Search Name, Domain, or Site Key
                         </label>
                         <div className="relative">
                             {isFiltering ? (
                                 <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
                             ) : (
-                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
                             )}
                             <input
                                 id="ws-search"
@@ -164,114 +175,129 @@ export default function WebsitesIndex({
                                 spellCheck={false}
                                 value={f.search}
                                 onChange={(e) => updateDebounced({ search: e.target.value })}
-                                placeholder="Live filter client websites…"
-                                className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                                placeholder="Live search website name, domain, or site key…"
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-zinc-50/40 pr-3 pl-9 text-sm focus:border-zinc-900 focus:bg-white focus:outline-none"
                             />
                         </div>
                     </div>
 
-                    {user?.has_global_company_scope && (
-                        <div className="w-44 space-y-1">
-                            <label htmlFor="ws-company" className="block text-xs font-semibold text-slate-600">Company</label>
-                            <SearchableSelect
-                                id="ws-company"
-                                name="company_id"
-                                value={f.company_id}
-                                onChange={(val) => updateInstant({ company_id: val, branch_id: '', project_id: '' })}
-                                options={buildCompanyFilterOptions(companies)}
-                                searchPlaceholder="Search company…"
-                            />
-                        </div>
-                    )}
+                    <FilterToggleButton
+                        activeCount={activeFilterCount}
+                        onClick={() => setShowFilters(true)}
+                        isFiltering={isFiltering}
+                    />
 
-                    {user?.has_global_branch_scope && (
-                        <div className="w-44 space-y-1">
-                            <label htmlFor="ws-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
-                            <SearchableSelect
-                                id="ws-branch"
-                                name="branch_id"
-                                value={f.branch_id}
-                                onChange={(val) => updateInstant({ branch_id: val, project_id: '' })}
-                                options={buildBranchFilterOptions(branches)}
-                                searchPlaceholder="Search branch…"
-                            />
-                        </div>
-                    )}
-
-                    <div className="w-44 space-y-1">
-                        <label htmlFor="ws-project" className="block text-xs font-semibold text-slate-600">Project</label>
-                        <SearchableSelect
-                            id="ws-project"
-                            name="project_id"
-                            value={f.project_id}
-                            onChange={(val) => updateInstant({ project_id: val })}
-                            options={[
-                                { value: '', label: 'All Projects' },
-                                ...projects.map((p) => ({ value: String(p.id), label: p.name, sublabel: p.client_name })),
-                            ]}
-                            searchPlaceholder="Search project…"
-                        />
-                    </div>
-
-                    <div className="w-44 space-y-1">
-                        <label htmlFor="ws-tier" className="block text-xs font-semibold text-slate-600">Tier Priority</label>
-                        <SearchableSelect
-                            id="ws-tier"
-                            name="tier_priority"
-                            value={f.tier_priority}
-                            onChange={(val) => updateInstant({ tier_priority: val })}
-                            options={[
-                                { value: '', label: 'All Tiers' },
-                                ...Object.entries(projectTiers).map(([val, label]) => ({ value: val, label })),
-                            ]}
-                            searchPlaceholder="Search tier…"
-                        />
-                    </div>
-
-                    <div className="w-40 space-y-1">
-                        <label htmlFor="ws-platform" className="block text-xs font-semibold text-slate-600">Platform</label>
-                        <SearchableSelect
-                            id="ws-platform"
-                            name="platform"
-                            value={f.platform}
-                            onChange={(val) => updateInstant({ platform: val })}
-                            options={[
-                                { value: '', label: 'All Platforms' },
-                                ...Object.entries(platforms).map(([val, label]) => ({ value: val, label })),
-                            ]}
-                            searchPlaceholder="Search platform…"
-                        />
-                    </div>
-
-                    <div className="w-40 space-y-1">
-                        <label htmlFor="ws-status" className="block text-xs font-semibold text-slate-600">Status</label>
-                        <SearchableSelect
-                            id="ws-status"
-                            name="status"
-                            value={f.status}
-                            onChange={(val) => updateInstant({ status: val })}
-                            options={[
-                                { value: '', label: 'All Statuses' },
-                                { value: 'connected', label: 'Connected' },
-                                { value: 'pending', label: 'Pending' },
-                                { value: 'error', label: 'Error' },
-                                { value: 'disconnected', label: 'Disconnected' },
-                            ]}
-                            searchPlaceholder="Search status…"
-                        />
-                    </div>
-
-                    {(f.search || f.project_id || f.tier_priority || f.platform || f.status || f.company_id || f.branch_id) && (
+                    {(f.search || activeFilterCount > 0) && (
                         <button
                             type="button"
                             onClick={() => reset({ search: '', project_id: '', tier_priority: '', platform: '', status: '', company_id: '', branch_id: '' })}
-                            className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                            className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
                         </button>
                     )}
                 </form>
             </search>
+
+            <FilterDrawer
+                open={showFilters}
+                onClose={() => setShowFilters(false)}
+                title="Filter Client Websites"
+                activeCount={activeFilterCount}
+                isFiltering={isFiltering}
+                onReset={() => reset({ search: f.search, project_id: '', tier_priority: '', platform: '', status: '', company_id: '', branch_id: '' })}
+            >
+                {user?.has_global_company_scope && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="ws-company" className="block text-xs font-semibold text-zinc-700">Company</label>
+                        <SearchableSelect
+                            id="ws-company"
+                            name="company_id"
+                            value={f.company_id}
+                            onChange={(val) => updateInstant({ company_id: val, branch_id: '', project_id: '' })}
+                            options={buildCompanyFilterOptions(companies)}
+                            searchPlaceholder="Search company…"
+                        />
+                    </div>
+                )}
+
+                {user?.has_global_branch_scope && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="ws-branch" className="block text-xs font-semibold text-zinc-700">Branch</label>
+                        <SearchableSelect
+                            id="ws-branch"
+                            name="branch_id"
+                            value={f.branch_id}
+                            onChange={(val) => updateInstant({ branch_id: val, project_id: '' })}
+                            options={buildBranchFilterOptions(branches)}
+                            searchPlaceholder="Search branch…"
+                        />
+                    </div>
+                )}
+
+                <div className="space-y-1.5">
+                    <label htmlFor="ws-project" className="block text-xs font-semibold text-zinc-700">Project</label>
+                    <SearchableSelect
+                        id="ws-project"
+                        name="project_id"
+                        value={f.project_id}
+                        onChange={(val) => updateInstant({ project_id: val })}
+                        options={[
+                            { value: '', label: 'All Projects' },
+                            ...projects.map((p) => ({ value: String(p.id), label: p.name, sublabel: p.client_name })),
+                        ]}
+                        searchPlaceholder="Search project…"
+                    />
+                </div>
+
+                <div className="space-y-1.5">
+                    <label htmlFor="ws-tier" className="block text-xs font-semibold text-zinc-700">Tier Priority</label>
+                    <SearchableSelect
+                        id="ws-tier"
+                        name="tier_priority"
+                        value={f.tier_priority}
+                        onChange={(val) => updateInstant({ tier_priority: val })}
+                        options={[
+                            { value: '', label: 'All Tiers' },
+                            ...Object.entries(projectTiers).map(([val, label]) => ({ value: val, label })),
+                        ]}
+                        searchPlaceholder="Search tier…"
+                    />
+                </div>
+
+                <div className="space-y-1.5">
+                    <label htmlFor="ws-platform" className="block text-xs font-semibold text-zinc-700">Platform</label>
+                    <SearchableSelect
+                        id="ws-platform"
+                        name="platform"
+                        value={f.platform}
+                        onChange={(val) => updateInstant({ platform: val })}
+                        options={[
+                            { value: '', label: 'All Platforms' },
+                            ...Object.entries(platforms).map(([val, label]) => ({ value: val, label })),
+                        ]}
+                        searchPlaceholder="Search platform…"
+                    />
+                </div>
+
+                <div className="space-y-1.5">
+                    <label htmlFor="ws-status" className="block text-xs font-semibold text-zinc-700">Connection Status</label>
+                    <SearchableSelect
+                        id="ws-status"
+                        name="status"
+                        value={f.status}
+                        onChange={(val) => updateInstant({ status: val })}
+                        options={[
+                            { value: '', label: 'All Statuses' },
+                            { value: 'connected', label: 'Connected' },
+                            { value: 'pending', label: 'Pending' },
+                            { value: 'error', label: 'Error' },
+                            { value: 'disconnected', label: 'Disconnected' },
+                        ]}
+                        searchPlaceholder="Search status…"
+                    />
+                </div>
+            </FilterDrawer>
 
             <ResponsiveTable
                 caption="Registered client websites"

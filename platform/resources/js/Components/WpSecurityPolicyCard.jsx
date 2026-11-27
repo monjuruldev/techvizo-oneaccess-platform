@@ -1,4 +1,4 @@
-import { Check, Clock, KeyRound, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Check, Clock, ExternalLink, KeyRound, Lock, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import ToggleSwitch from '@/Components/ToggleSwitch';
 
 const ROTATION_PRESETS = [
@@ -51,6 +51,7 @@ export default function WpSecurityPolicyCard({
     const overrideEnabled = isCompanyOverride ? Boolean(data.wp_policy_override) : true;
     const rotationEnabled = Boolean(data.wp_password_rotation_enabled);
     const sessionDestroyEnabled = Boolean(data.wp_session_destroy_after_login);
+    const blockLoginEnabled = Boolean(data.wp_block_login_page);
 
     const toggleRole = (slug) => {
         if (readOnly) return;
@@ -74,13 +75,13 @@ export default function WpSecurityPolicyCard({
 
     const activeBadgeLabel = isCompanyOverride && !overrideEnabled
         ? 'Inheriting Global Policy'
-        : rotationEnabled || sessionDestroyEnabled
+        : rotationEnabled || sessionDestroyEnabled || blockLoginEnabled
           ? 'Protection Active'
           : 'Disabled';
 
     const activeBadgeTone = isCompanyOverride && !overrideEnabled
         ? 'bg-sky-50 text-sky-700 ring-sky-200'
-        : rotationEnabled || sessionDestroyEnabled
+        : rotationEnabled || sessionDestroyEnabled || blockLoginEnabled
           ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
           : 'bg-zinc-100 text-zinc-600 ring-zinc-200';
 
@@ -150,6 +151,14 @@ export default function WpSecurityPolicyCard({
                                             {globalPolicy.wp_session_destroy_after_login
                                                 ? `ON — Auto-destroy after ${formatMinutesLabel(globalPolicy.wp_session_ttl_minutes)} & on logout`
                                                 : 'OFF (Standard WP session)'}
+                                        </p>
+                                    </div>
+                                    <div className="rounded-lg border border-sky-200/70 bg-white/80 p-2.5 sm:col-span-2">
+                                        <p className="text-[11px] font-semibold text-zinc-600">WP Login Page Block (`wp-login.php`)</p>
+                                        <p className="mt-0.5 font-semibold text-zinc-950">
+                                            {globalPolicy.wp_block_login_page
+                                                ? `ON — Direct wp-login.php blocked (Platform link: ${globalPolicy.wp_block_login_platform_url || 'Default portal URL'})`
+                                                : 'OFF (Direct wp-login.php allowed)'}
                                         </p>
                                     </div>
                                 </div>
@@ -378,6 +387,112 @@ export default function WpSecurityPolicyCard({
                                             {errors.wp_session_ttl_minutes}
                                         </p>
                                     )}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* 3. Block Direct WordPress Login Page (wp-login.php) with Custom Message & Platform Link */}
+                        <div className="py-5 space-y-4">
+                            <ToggleSwitch
+                                id={`${idPrefix}-block-login`}
+                                checked={blockLoginEnabled}
+                                disabled={readOnly}
+                                onChange={(next) => setData('wp_block_login_page', next)}
+                                label="Block Direct WordPress Login Page (wp-login.php)"
+                                description="Blocks direct access to /wp-login.php with a branded security page showing your custom message and a button linking back to the OneAccess platform. One-click SSO logins from OneAccess and WordPress logouts continue to work seamlessly (requires Techvizo/RMB Connect v1.2.3+)."
+                                badge={
+                                    <span className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                        <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                                        Login Shield
+                                    </span>
+                                }
+                            />
+
+                            {blockLoginEnabled && (
+                                <div className="space-y-4 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4">
+                                    <div className="space-y-1.5">
+                                        <label
+                                            htmlFor={`${idPrefix}-block-message`}
+                                            className="block text-xs font-semibold text-zinc-800"
+                                        >
+                                            Custom Blocked Page Message
+                                        </label>
+                                        <textarea
+                                            id={`${idPrefix}-block-message`}
+                                            rows={3}
+                                            maxLength={500}
+                                            disabled={readOnly}
+                                            value={data.wp_block_login_message || ''}
+                                            onChange={(e) => setData('wp_block_login_message', e.target.value)}
+                                            placeholder="Direct WordPress login is disabled by OneAccess security policy. Please sign in through the OneAccess platform portal to access this website."
+                                            className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-900"
+                                        />
+                                        {errors.wp_block_login_message && (
+                                            <p role="alert" className="text-xs font-medium text-rose-600">
+                                                {errors.wp_block_login_message}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                        <label
+                                            htmlFor={`${idPrefix}-block-url`}
+                                            className="block text-xs font-semibold text-zinc-800"
+                                        >
+                                            OneAccess Platform Link URL
+                                        </label>
+                                        <input
+                                            id={`${idPrefix}-block-url`}
+                                            type="url"
+                                            disabled={readOnly}
+                                            value={data.wp_block_login_platform_url || ''}
+                                            onChange={(e) => setData('wp_block_login_platform_url', e.target.value)}
+                                            placeholder="https://oneaccess.yourcompany.com"
+                                            className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white px-3 font-mono text-xs text-zinc-900"
+                                        />
+                                        <p className="text-[11px] text-zinc-500">
+                                            Displayed as the primary &ldquo;Sign in via OneAccess&rdquo; button on the blocked WordPress login page. Leave blank to automatically use this server&apos;s URL.
+                                        </p>
+                                        {errors.wp_block_login_platform_url && (
+                                            <p role="alert" className="text-xs font-medium text-rose-600">
+                                                {errors.wp_block_login_platform_url}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    {/* Live Blocked Page Preview */}
+                                    <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-2xs">
+                                        <p className="mb-2 text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
+                                            Live Preview — What Visitors See on /wp-login.php
+                                        </p>
+                                        <div className="flex flex-col items-center rounded-xl border border-zinc-100 bg-zinc-50/70 px-5 py-4 text-center">
+                                            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-950 text-white">
+                                                <Lock className="h-4 w-4" aria-hidden="true" />
+                                            </span>
+                                            <p className="mt-2.5 text-xs font-bold text-zinc-950">Direct WordPress Login Disabled</p>
+                                            <p className="mt-1 max-w-md text-[11px] leading-relaxed text-zinc-600">
+                                                {data.wp_block_login_message ||
+                                                    'Direct WordPress login is disabled by OneAccess security policy. Please sign in through the OneAccess platform portal to access this website.'}
+                                            </p>
+                                            <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 px-3.5 py-1.5 text-[11px] font-semibold text-white">
+                                                <span>Open OneAccess Portal</span>
+                                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                            </span>
+                                            {data.wp_block_login_platform_url && (
+                                                <span className="mt-1.5 font-mono text-[10px] text-zinc-400">
+                                                    {data.wp_block_login_platform_url}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <p className="text-[11px] text-zinc-500">
+                                        Emergency bypass: if needed, site owners with server access can define{' '}
+                                        <code className="rounded bg-white px-1 py-0.5 font-mono text-[10px] ring-1 ring-zinc-200">
+                                            define(&apos;ONEACCESS_BYPASS_LOGIN_BLOCK&apos;, true);
+                                        </code>{' '}
+                                        in <code className="font-mono text-[10px]">wp-config.php</code>.
+                                    </p>
                                 </div>
                             )}
                         </div>

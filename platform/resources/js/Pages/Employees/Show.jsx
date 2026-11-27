@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { ArrowLeft, Ban, KeyRound, Lock, Pencil, Search, ShieldOff, Trash2, UserCheck, UserX } from 'lucide-react';
+import { ArrowLeft, Ban, Building2, KeyRound, Lock, Pencil, Plus, Search, ShieldOff, Trash2, UserCheck, UserX } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge from '@/Components/BranchBadge';
@@ -15,6 +15,10 @@ import WordPressUserPicker from '@/Components/WordPressUserPicker';
 
 export default function EmployeesShow({
     employee,
+    workspaces = [],
+    isSharedMultiCompany = false,
+    canAssignWorkspaces = false,
+    workspaceRoles = {},
     permissions,
     projects,
     revocations,
@@ -33,11 +37,36 @@ export default function EmployeesShow({
     const isBlocked = Boolean(userManagementPolicy?.blocked);
     const isSelf = Number(auth?.user?.id) === Number(employee.id);
     const [showEdit, setShowEdit] = useState(false);
+    const [showAssignWorkspace, setShowAssignWorkspace] = useState(false);
     const [showSuspend, setShowSuspend] = useState(false);
     const [showOffboard, setShowOffboard] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
     const [showGrant, setShowGrant] = useState(false);
     const [siteFilter, setSiteFilter] = useState('');
+
+    const defaultWsRole = workspaceRoles.employee ? 'employee' : Object.keys(workspaceRoles)[0] || 'employee';
+    const wsForm = useForm({
+        company_id: auth?.user?.has_global_company_scope ? '' : (auth?.user?.company_id ? String(auth.user.company_id) : ''),
+        branch_id: '',
+        role: defaultWsRole,
+    });
+
+    const wsRoleScope = roleScopesBySlug[wsForm.data.role] || 'branch';
+    const wsBranches = useMemo(() => {
+        if (!auth?.user?.has_global_company_scope || !wsForm.data.company_id) return branches;
+        return branches.filter((b) => String(b.company_id ?? '') === String(wsForm.data.company_id));
+    }, [branches, auth?.user?.has_global_company_scope, wsForm.data.company_id]);
+
+    const handleAssignWorkspace = (e) => {
+        e.preventDefault();
+        wsForm.post(`/employees/${employee.id}/workspaces`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                wsForm.reset('branch_id');
+                setShowAssignWorkspace(false);
+            },
+        });
+    };
 
     const editForm = useForm({
         name: employee.name,
@@ -218,6 +247,15 @@ export default function EmployeesShow({
                 </div>
             )}
 
+            {isSharedMultiCompany && (
+                <div role="status" className="flex items-start gap-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/80 px-5 py-3 text-xs text-indigo-950">
+                    <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
+                    <span>
+                        <strong>Shared Multi-Company Account:</strong> This user belongs to multiple companies with a single OneAccess login. Global account settings (password, 2FA, suspension, deletion) are managed by Server Admins; you can safely manage or revoke this user&apos;s workspaces and website access inside your company below.
+                    </span>
+                </div>
+            )}
+
             <section className="grid gap-4 md:grid-cols-3">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs md:col-span-2">
                     <div className="flex items-center justify-between">
@@ -290,6 +328,77 @@ export default function EmployeesShow({
                         )}
                     </div>
                 </div>
+            </section>
+
+            {/* Way A: Assigned Company & Branch Workspaces Section */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+                    <div>
+                        <h2 className="text-base font-bold text-slate-900">
+                            Assigned Company &amp; Branch Workspaces ({workspaces.length})
+                        </h2>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                            Single-account multi-workspace access. Employees switch seamlessly between assigned companies and branches using the sidebar Workspace Switcher.
+                        </p>
+                    </div>
+                    {canAssignWorkspaces && (
+                        <button
+                            type="button"
+                            onClick={() => setShowAssignWorkspace(true)}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800"
+                        >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Assign Workspace</span>
+                        </button>
+                    )}
+                </div>
+
+                {workspaces.length === 0 ? (
+                    <p className="pt-4 text-xs text-slate-500">No company or branch workspace memberships recorded.</p>
+                ) : (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {workspaces.map((ws) => (
+                            <div
+                                key={ws.id}
+                                className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200/90 bg-slate-50/60 p-3.5"
+                            >
+                                <div className="space-y-1.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        {ws.company && <CompanyBadge company={ws.company} />}
+                                        {ws.branch ? (
+                                            <BranchBadge branch={ws.branch} />
+                                        ) : (
+                                            <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                                                All Branches
+                                            </span>
+                                        )}
+                                        {ws.is_primary && (
+                                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                                Primary
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="text-xs font-semibold text-slate-800">{ws.role_label}</p>
+                                    {ws.granted_by && (
+                                        <p className="text-[11px] text-slate-500">Assigned by {ws.granted_by}</p>
+                                    )}
+                                </div>
+                                {ws.can_remove && (
+                                    <div className="flex justify-end border-t border-slate-200/70 pt-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => router.delete(`/employees/${employee.id}/workspaces/${ws.id}`, { preserveScroll: true })}
+                                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50"
+                                        >
+                                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                            <span>Remove Access</span>
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                )}
             </section>
 
             {/* Assigned Websites */}
@@ -671,6 +780,96 @@ export default function EmployeesShow({
                         Confirm Immediate Offboarding
                     </button>
                 </div>
+            </ModalDialog>
+
+            {/* Way A: Assign Additional Workspace Modal */}
+            <ModalDialog
+                open={showAssignWorkspace}
+                onClose={() => setShowAssignWorkspace(false)}
+                title={`Assign Workspace — ${employee.name}`}
+                description={
+                    auth?.user?.has_global_company_scope
+                        ? 'Grant this single account direct access to an additional company and branch.'
+                        : 'Assign an additional branch inside your company to this account.'
+                }
+                maxWidth="max-w-lg"
+            >
+                <form onSubmit={handleAssignWorkspace} className="space-y-4">
+                    <div className="space-y-1.5">
+                        <label htmlFor="ws-role" className="block text-xs font-semibold text-zinc-700">
+                            Workspace Role *
+                        </label>
+                        <select
+                            id="ws-role"
+                            value={wsForm.data.role}
+                            onChange={(e) => wsForm.setData('role', e.target.value)}
+                            className="min-h-[42px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                        >
+                            {Object.entries(workspaceRoles).map(([slug, label]) => (
+                                <option key={slug} value={slug}>{label}</option>
+                            ))}
+                        </select>
+                        {wsForm.errors.role && <p role="alert" className="text-xs text-rose-600">{wsForm.errors.role}</p>}
+                    </div>
+
+                    {auth?.user?.has_global_company_scope && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="ws-company" className="block text-xs font-semibold text-zinc-700">
+                                Company *
+                            </label>
+                            <SearchableSelect
+                                id="ws-company"
+                                name="company_id"
+                                value={wsForm.data.company_id}
+                                onChange={(val) => wsForm.setData((prev) => ({ ...prev, company_id: val, branch_id: '' }))}
+                                options={[
+                                    { value: '', label: 'Select company…' },
+                                    ...companies.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                                ]}
+                                searchPlaceholder="Search company…"
+                            />
+                            {wsForm.errors.company_id && <p role="alert" className="text-xs text-rose-600">{wsForm.errors.company_id}</p>}
+                        </div>
+                    )}
+
+                    {wsRoleScope === 'branch' && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="ws-branch" className="block text-xs font-semibold text-zinc-700">
+                                Branch *
+                            </label>
+                            <SearchableSelect
+                                id="ws-branch"
+                                name="branch_id"
+                                value={wsForm.data.branch_id}
+                                onChange={(val) => wsForm.setData('branch_id', val)}
+                                options={[
+                                    { value: '', label: 'Select branch…' },
+                                    ...wsBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                ]}
+                                searchPlaceholder="Search branch…"
+                                emptyText="Select a company first"
+                            />
+                            {wsForm.errors.branch_id && <p role="alert" className="text-xs text-rose-600">{wsForm.errors.branch_id}</p>}
+                        </div>
+                    )}
+
+                    <div className="flex justify-end gap-2 border-t border-zinc-100 pt-4">
+                        <button
+                            type="button"
+                            onClick={() => setShowAssignWorkspace(false)}
+                            className="min-h-[38px] rounded-xl border border-zinc-200 px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={wsForm.processing}
+                            className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                        >
+                            {wsForm.processing ? 'Assigning…' : 'Assign Workspace'}
+                        </button>
+                    </div>
+                </form>
             </ModalDialog>
 
             {/* Permanent Delete Confirmation Modal */}

@@ -132,37 +132,6 @@ class EmailOtpService
      */
     public function applyServerMailConfig(): void
     {
-        if (app()->runningUnitTests()) {
-            return;
-        }
-
-        $mode = (string) SystemSetting::getValue('mail_mailer', 'env');
-        if ($mode === '' || $mode === 'env') {
-            return;
-        }
-
-        Config::set('mail.default', $mode);
-
-        if ($mode === 'smtp') {
-            $host = trim((string) SystemSetting::getValue('mail_host', ''));
-            $port = SystemSetting::getInt('mail_port', 587);
-            $enc = trim((string) SystemSetting::getValue('mail_encryption', 'tls'));
-            if ($host !== '') {
-                Config::set('mail.mailers.smtp.host', $host);
-                Config::set('mail.mailers.smtp.port', $port > 0 ? $port : 587);
-                Config::set('mail.mailers.smtp.scheme', $enc === 'ssl' ? 'smtps' : ($enc === 'none' ? null : 'smtp'));
-                Config::set('mail.mailers.smtp.username', SystemSetting::getValue('mail_username') ?: null);
-                Config::set('mail.mailers.smtp.password', SystemSetting::getValue('mail_password') ?: null);
-            }
-        }
-
-        $fromAddr = trim((string) SystemSetting::getValue('mail_from_address', ''));
-        $fromName = trim((string) SystemSetting::getValue('mail_from_name', ''));
-        if ($fromAddr !== '') {
-            Config::set('mail.from.address', $fromAddr);
-        }
-        if ($fromName !== '') {
-            Config::set('mail.from.name', $fromName);
-        }
+        app(EmailTemplateService::class)->applyServerMailConfig();
     }
 }

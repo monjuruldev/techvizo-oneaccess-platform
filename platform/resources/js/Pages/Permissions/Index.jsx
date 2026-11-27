@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Clock, KeyRound, Loader2, Plus, Search, ShieldOff, Upload } from 'lucide-react';
+import { Clock, KeyRound, Loader2, Plus, Search, ShieldOff, Sparkles, Upload } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import CsvImportModal from '@/Components/CsvImportModal';
+import FilterDrawer, { FilterToggleButton } from '@/Components/FilterDrawer';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -32,6 +33,7 @@ export default function PermissionsIndex({
     const user = auth?.user;
     const [showGrant, setShowGrant] = useState(false);
     const [showCsvImport, setShowCsvImport] = useState(false);
+    const [showFilters, setShowFilters] = useState(false);
     const [siteSearch, setSiteSearch] = useState('');
     const [modalCompanyId, setModalCompanyId] = useState('');
     const [modalBranchId, setModalBranchId] = useState('');
@@ -46,6 +48,15 @@ export default function PermissionsIndex({
         status: filters.status || 'active',
     });
 
+    const activeFilterCount = [
+        f.company_id,
+        f.branch_id,
+        f.user_id,
+        f.website_id,
+        f.wp_role,
+        f.status !== 'active' ? f.status : '',
+    ].filter(Boolean).length;
+
     const form = useForm({
         user_id: '',
         website_ids: [],
@@ -53,6 +64,7 @@ export default function PermissionsIndex({
         wp_role: 'administrator',
         wp_user_id: '',
         use_default_wp_user: true,
+        auto_create_wp_user: false,
         expires_at: '',
         notes: '',
     });
@@ -209,14 +221,14 @@ export default function PermissionsIndex({
             )}
 
             <search>
-                <form onSubmit={applyFilters} method="GET" action="/permissions" className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                    <div className="min-w-[210px] flex-1 space-y-1">
-                        <label htmlFor="pf-search" className="block text-xs font-semibold text-slate-600">Search Employee, Website, or WP User</label>
+                <form onSubmit={applyFilters} method="GET" action="/permissions" className="flex flex-wrap items-center gap-3 rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
+                    <div className="min-w-[210px] flex-1">
+                        <label htmlFor="pf-search" className="sr-only">Search Employee, Website, or WP User</label>
                         <div className="relative">
                             {isFiltering ? (
                                 <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
                             ) : (
-                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
                             )}
                             <input
                                 id="pf-search"
@@ -227,105 +239,122 @@ export default function PermissionsIndex({
                                 spellCheck={false}
                                 value={f.search}
                                 onChange={(e) => updateDebounced({ search: e.target.value })}
-                                placeholder="Live search permissions…"
-                                className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                                placeholder="Live search employee, website, or WP user…"
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-zinc-50/40 pr-3 pl-9 text-sm focus:border-zinc-900 focus:bg-white focus:outline-none"
                             />
                         </div>
                     </div>
-                    {user?.has_global_company_scope && (
-                        <div className="w-44 space-y-1">
-                            <label htmlFor="pf-company" className="block text-xs font-semibold text-slate-600">Company</label>
-                            <SearchableSelect
-                                id="pf-company"
-                                name="company_id"
-                                value={f.company_id}
-                                onChange={(val) => updateInstant({ company_id: val, branch_id: '', user_id: '', website_id: '' })}
-                                options={buildCompanyFilterOptions(companies)}
-                                searchPlaceholder="Search company…"
-                            />
-                        </div>
-                    )}
-                    {user?.has_global_branch_scope && (
-                        <div className="w-44 space-y-1">
-                            <label htmlFor="pf-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
-                            <SearchableSelect
-                                id="pf-branch"
-                                name="branch_id"
-                                value={f.branch_id}
-                                onChange={(val) => updateInstant({ branch_id: val, user_id: '', website_id: '' })}
-                                options={buildBranchFilterOptions(branches)}
-                                searchPlaceholder="Search branch…"
-                            />
-                        </div>
-                    )}
-                    <div className="min-w-[180px] flex-1 space-y-1">
-                        <label htmlFor="pf-emp" className="block text-xs font-semibold text-slate-600">Employee / User</label>
-                        <SearchableSelect
-                            id="pf-emp"
-                            name="user_id"
-                            value={f.user_id}
-                            onChange={(val) => updateInstant({ user_id: val })}
-                            options={[
-                                { value: '', label: 'All Employees & Users' },
-                                ...employees.map((e) => ({ value: String(e.id), label: e.name, sublabel: e.email })),
-                            ]}
-                            searchPlaceholder="Search employee…"
-                        />
-                    </div>
-                    <div className="min-w-[180px] flex-1 space-y-1">
-                        <label htmlFor="pf-site" className="block text-xs font-semibold text-slate-600">Website</label>
-                        <SearchableSelect
-                            id="pf-site"
-                            name="website_id"
-                            value={f.website_id}
-                            onChange={(val) => updateInstant({ website_id: val })}
-                            options={[
-                                { value: '', label: 'All Websites' },
-                                ...websites.map((w) => ({ value: String(w.id), label: w.name, sublabel: w.url })),
-                            ]}
-                            searchPlaceholder="Search website…"
-                        />
-                    </div>
-                    <div className="w-44 space-y-1">
-                        <label htmlFor="pf-role" className="block text-xs font-semibold text-slate-600">WP Role</label>
-                        <SearchableSelect
-                            id="pf-role"
-                            name="wp_role"
-                            value={f.wp_role}
-                            onChange={(val) => updateInstant({ wp_role: val })}
-                            options={[
-                                { value: '', label: 'All WP Roles' },
-                                ...Object.entries(wpRoles).map(([val, label]) => ({ value: val, label })),
-                            ]}
-                            searchPlaceholder="Search WP role…"
-                        />
-                    </div>
-                    <div className="w-36 space-y-1">
-                        <label htmlFor="pf-status" className="block text-xs font-semibold text-slate-600">Status</label>
-                        <SearchableSelect
-                            id="pf-status"
-                            name="status"
-                            value={f.status}
-                            onChange={(val) => updateInstant({ status: val })}
-                            options={[
-                                { value: 'active', label: 'Active' },
-                                { value: 'revoked', label: 'Revoked' },
-                                { value: 'all', label: 'All' },
-                            ]}
-                            searchPlaceholder="Search status…"
-                        />
-                    </div>
-                    {(f.search || f.company_id || f.branch_id || f.user_id || f.website_id || f.wp_role || f.status !== 'active') && (
+
+                    <FilterToggleButton
+                        activeCount={activeFilterCount}
+                        onClick={() => setShowFilters(true)}
+                        isFiltering={isFiltering}
+                    />
+
+                    {(f.search || activeFilterCount > 0) && (
                         <button
                             type="button"
                             onClick={() => reset({ search: '', company_id: '', branch_id: '', website_id: '', user_id: '', wp_role: '', status: 'active' })}
-                            className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                            className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
                         </button>
                     )}
                 </form>
             </search>
+
+            <FilterDrawer
+                open={showFilters}
+                onClose={() => setShowFilters(false)}
+                title="Filter Permissions"
+                activeCount={activeFilterCount}
+                isFiltering={isFiltering}
+                onReset={() => reset({ search: f.search, company_id: '', branch_id: '', website_id: '', user_id: '', wp_role: '', status: 'active' })}
+            >
+                {user?.has_global_company_scope && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="pf-company" className="block text-xs font-semibold text-zinc-700">Company</label>
+                        <SearchableSelect
+                            id="pf-company"
+                            name="company_id"
+                            value={f.company_id}
+                            onChange={(val) => updateInstant({ company_id: val, branch_id: '', user_id: '', website_id: '' })}
+                            options={buildCompanyFilterOptions(companies)}
+                            searchPlaceholder="Search company…"
+                        />
+                    </div>
+                )}
+                {user?.has_global_branch_scope && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="pf-branch" className="block text-xs font-semibold text-zinc-700">Branch</label>
+                        <SearchableSelect
+                            id="pf-branch"
+                            name="branch_id"
+                            value={f.branch_id}
+                            onChange={(val) => updateInstant({ branch_id: val, user_id: '', website_id: '' })}
+                            options={buildBranchFilterOptions(branches)}
+                            searchPlaceholder="Search branch…"
+                        />
+                    </div>
+                )}
+                <div className="space-y-1.5">
+                    <label htmlFor="pf-emp" className="block text-xs font-semibold text-zinc-700">Employee / User</label>
+                    <SearchableSelect
+                        id="pf-emp"
+                        name="user_id"
+                        value={f.user_id}
+                        onChange={(val) => updateInstant({ user_id: val })}
+                        options={[
+                            { value: '', label: 'All Employees & Users' },
+                            ...employees.map((e) => ({ value: String(e.id), label: e.name, sublabel: e.email })),
+                        ]}
+                        searchPlaceholder="Search employee…"
+                    />
+                </div>
+                <div className="space-y-1.5">
+                    <label htmlFor="pf-site" className="block text-xs font-semibold text-zinc-700">Website</label>
+                    <SearchableSelect
+                        id="pf-site"
+                        name="website_id"
+                        value={f.website_id}
+                        onChange={(val) => updateInstant({ website_id: val })}
+                        options={[
+                            { value: '', label: 'All Websites' },
+                            ...websites.map((w) => ({ value: String(w.id), label: w.name, sublabel: w.url })),
+                        ]}
+                        searchPlaceholder="Search website…"
+                    />
+                </div>
+                <div className="space-y-1.5">
+                    <label htmlFor="pf-role" className="block text-xs font-semibold text-zinc-700">WordPress Role</label>
+                    <SearchableSelect
+                        id="pf-role"
+                        name="wp_role"
+                        value={f.wp_role}
+                        onChange={(val) => updateInstant({ wp_role: val })}
+                        options={[
+                            { value: '', label: 'All WP Roles' },
+                            ...Object.entries(wpRoles).map(([val, label]) => ({ value: val, label })),
+                        ]}
+                        searchPlaceholder="Search WP role…"
+                    />
+                </div>
+                <div className="space-y-1.5">
+                    <label htmlFor="pf-status" className="block text-xs font-semibold text-zinc-700">Status</label>
+                    <SearchableSelect
+                        id="pf-status"
+                        name="status"
+                        value={f.status}
+                        onChange={(val) => updateInstant({ status: val })}
+                        options={[
+                            { value: 'active', label: 'Active' },
+                            { value: 'revoked', label: 'Revoked' },
+                            { value: 'all', label: 'All' },
+                        ]}
+                        searchPlaceholder="Search status…"
+                    />
+                </div>
+            </FilterDrawer>
 
             <div className={`transition-opacity ${isFiltering ? 'opacity-60' : 'opacity-100'}`}>
             <ResponsiveTable
@@ -351,6 +380,11 @@ export default function PermissionsIndex({
                                 <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800">{perm.wp_role}</span>
                                 {perm.wp_user_login && (
                                     <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-700">@{perm.wp_user_login}</span>
+                                )}
+                                {perm.auto_create_wp_user && (
+                                    <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                        Auto-Provisioned Role
+                                    </span>
                                 )}
                             </div>
                         </td>
@@ -533,9 +567,29 @@ export default function PermissionsIndex({
                             selectedUserId={form.data.wp_user_id}
                             selectedRole={form.data.wp_role}
                             wpRoles={wpRoles}
+                            allowCreateRole
+                            autoCreateWpUser={form.data.auto_create_wp_user}
+                            onToggleAutoCreate={(next) => {
+                                if (next) {
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        auto_create_wp_user: true,
+                                        wp_user_id: '',
+                                        use_default_wp_user: false,
+                                        wp_role: prev.wp_role || 'editor',
+                                    }));
+                                } else {
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        auto_create_wp_user: false,
+                                        wp_user_id: selectedSingleSite.default_wp_user_id ? String(selectedSingleSite.default_wp_user_id) : '',
+                                        use_default_wp_user: Boolean(selectedSingleSite.default_wp_user_id),
+                                    }));
+                                }
+                            }}
                             onSelectUser={(wpUser) => {
                                 if (!wpUser) {
-                                    form.setData((prev) => ({ ...prev, wp_user_id: '', use_default_wp_user: false }));
+                                    form.setData((prev) => ({ ...prev, wp_user_id: '', use_default_wp_user: false, auto_create_wp_user: false }));
                                     return;
                                 }
                                 form.setData((prev) => ({
@@ -543,6 +597,7 @@ export default function PermissionsIndex({
                                     wp_user_id: String(wpUser.id),
                                     wp_role: wpRoles[wpUser.wp_role] ? wpUser.wp_role : prev.wp_role,
                                     use_default_wp_user: Number(wpUser.id) === Number(selectedSingleSite.default_wp_user_id),
+                                    auto_create_wp_user: false,
                                 }));
                             }}
                             onSelectRoleFallback={(role) => form.setData((prev) => ({ ...prev, wp_role: role, wp_user_id: '', use_default_wp_user: false }))}
@@ -550,19 +605,49 @@ export default function PermissionsIndex({
                     ) : (
                         <div className="space-y-3">
                             <div className="space-y-1.5">
-                                <label htmlFor="pg-role" className="block text-sm font-semibold text-slate-800">Fallback WordPress Role *</label>
+                                <label htmlFor="pg-role" className="block text-sm font-semibold text-slate-800">WordPress Role *</label>
                                 <select id="pg-role" value={form.data.wp_role} onChange={(e) => form.setData('wp_role', e.target.value)} className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3">
                                     {Object.entries(wpRoles).map(([val, label]) => <option key={val} value={val}>{label}</option>)}
                                 </select>
                             </div>
-                            <label className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs font-medium text-zinc-700">
+                            <label className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-xs transition ${
+                                form.data.auto_create_wp_user
+                                    ? 'border-emerald-300 bg-emerald-50/70 text-emerald-950'
+                                    : 'border-zinc-200 bg-zinc-50 text-zinc-700'
+                            }`}>
                                 <input
                                     type="checkbox"
-                                    checked={form.data.use_default_wp_user}
-                                    onChange={(e) => form.setData('use_default_wp_user', e.target.checked)}
+                                    checked={form.data.auto_create_wp_user}
+                                    onChange={(e) => {
+                                        const checked = e.target.checked;
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            auto_create_wp_user: checked,
+                                            use_default_wp_user: checked ? false : prev.use_default_wp_user,
+                                        }));
+                                    }}
+                                    className="mt-0.5 accent-emerald-600"
                                 />
-                                <span>Automatically bind each selected website&apos;s Default Connected WP User (when configured)</span>
+                                <span>
+                                    <span className="inline-flex items-center gap-1 font-semibold">
+                                        <Sparkles className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                                        Create WordPress &ldquo;{wpRoles[form.data.wp_role] || form.data.wp_role}&rdquo; account if missing
+                                    </span>
+                                    <span className="mt-0.5 block text-[11px] opacity-80">
+                                        Even if a project&apos;s website only has an Administrator user, OneAccess automatically creates a dedicated SSO-only {wpRoles[form.data.wp_role] || form.data.wp_role} user on WordPress.
+                                    </span>
+                                </span>
                             </label>
+                            {!form.data.auto_create_wp_user && (
+                                <label className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs font-medium text-zinc-700">
+                                    <input
+                                        type="checkbox"
+                                        checked={form.data.use_default_wp_user}
+                                        onChange={(e) => form.setData('use_default_wp_user', e.target.checked)}
+                                    />
+                                    <span>Automatically bind each selected website&apos;s Default Connected WP User (when configured)</span>
+                                </label>
+                            )}
                         </div>
                     )}
 

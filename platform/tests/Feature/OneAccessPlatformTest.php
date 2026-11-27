@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Mail\TemplatedEmailMail;
 use App\Mail\TwoFactorOtpMail;
 use App\Models\AccessRequest;
 use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\EmailTemplate;
 use App\Models\LoginToken;
 use App\Models\PluginRelease;
 use App\Models\Project;
@@ -14,10 +16,14 @@ use App\Models\RevocationTask;
 use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Models\UserWorkspaceMembership;
 use App\Models\Website;
 use App\Models\WebsitePermission;
+use App\Models\WorkspaceInvitation;
 use App\Services\SigningService;
 use App\Services\TotpService;
+use App\Services\WordPressConnectorService;
+use App\Services\WpSecurityPolicyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
@@ -3852,5 +3858,503 @@ class OneAccessPlatformTest extends TestCase
                 ->where('websites.data.0.url', 'https://critical-shop.tier.test')
                 ->where('websites.data.0.tier_priority', 'tier_4')
             );
+    }
+
+    public function test_multi_company_single_account_way_a_workspace_switcher_and_cross_company_safety(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+
+        $coA = Company::query()->create(['name' => 'Alpha Co', 'code' => 'MW-ALP', 'status' => Company::STATUS_ACTIVE]);
+        $brA1 = Branch::query()->create(['company_id' => $coA->id, 'name' => 'Alpha North', 'code' => 'MW-AN', 'status' => Branch::STATUS_ACTIVE]);
+        $brA2 = Branch::query()->create(['company_id' => $coA->id, 'name' => 'Alpha South', 'code' => 'MW-AS', 'status' => Branch::STATUS_ACTIVE]);
+
+        $coB = Company::query()->create(['name' => 'Beta Co', 'code' => 'MW-BET', 'status' => Company::STATUS_ACTIVE]);
+        $brB1 = Branch::query()->create(['company_id' => $coB->id, 'name' => 'Beta West', 'code' => 'MW-BW', 'status' => Branch::STATUS_ACTIVE]);
+
+        $masterA = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $coA->id]);
+        $masterB = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $coB->id]);
+        $sharedEmp = $this->createUser(User::ROLE_EMPLOYEE, [
+            'name' => 'Shared Dev',
+            'email' => 'shared.dev@agency.test',
+            'company_id' => $coA->id,
+            'branch_id' => $brA1->id,
+        ]);
+        $sharedEmp->ensurePrimaryWorkspaceSynced();
+
+        $siteA = $this->createWebsite(['name' => 'Alpha Shop', 'url' => 'https://alpha-mw.test', 'company_id' => $coA->id, 'branch_id' => $brA1->id]);
+        $siteB = $this->createWebsite(['name' => 'Beta Shop', 'url' => 'https://beta-mw.test', 'company_id' => $coB->id, 'branch_id' => $brB1->id]);
+
+        // Way A: Company A Master Admin can assign extra branch in Company A, but NOT Company B
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/employees/{$sharedEmp->id}/workspaces", [
+                'company_id' => $coA->id,
+                'branch_id' => $brA2->id,
+                'role' => User::ROLE_EMPLOYEE,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->actingAs($masterA)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/employees/{$sharedEmp->id}/workspaces", [
+                'company_id' => $coB->id,
+                'branch_id' => $brB1->id,
+                'role' => User::ROLE_EMPLOYEE,
+            ])
+            ->assertForbidden();
+
+        // Way A: Server Super Admin assigns Company B / Branch B1 to the SAME single account
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/employees/{$sharedEmp->id}/workspaces", [
+                'company_id' => $coB->id,
+                'branch_id' => $brB1->id,
+                'role' => User::ROLE_EMPLOYEE,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        // Server role escalation via workspace membership is rejected
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/employees/{$sharedEmp->id}/workspaces", [
+                'company_id' => $coB->id,
+                'branch_id' => $brB1->id,
+                'role' => User::ROLE_SUPER_ADMIN,
+            ])
+            ->assertSessionHasErrors('role');
+
+        $membershipB = UserWorkspaceMembership::query()
+            ->where('user_id', $sharedEmp->id)
+            ->where('company_id', $coB->id)
+            ->firstOrFail();
+
+        // Grant website access in BOTH companies to this single user
+        WebsitePermission::query()->create(['website_id' => $siteA->id, 'user_id' => $sharedEmp->id, 'wp_role' => 'editor', 'is_active' => true]);
+        WebsitePermission::query()->create(['website_id' => $siteB->id, 'user_id' => $sharedEmp->id, 'wp_role' => 'editor', 'is_active' => true]);
+
+        // In default 'all' mode, shared employee sees websites from BOTH Company A and Company B
+        $this->actingAs($sharedEmp->fresh())->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/websites')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('auth.user.has_multiple_workspaces', true)
+                ->has('websites.data', 2)
+            );
+
+        // Switch workspace to Company B only -> sees ONLY Beta Shop
+        $this->actingAs($sharedEmp->fresh())->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/workspace/switch', ['workspace_id' => (string) $membershipB->id])
+            ->assertRedirect()
+            ->assertSessionHas('oneaccess_active_workspace_id', $membershipB->id);
+
+        $this->actingAs($sharedEmp->fresh())->withSession([
+            'oneaccess_2fa_verified' => true,
+            'oneaccess_active_workspace_id' => $membershipB->id,
+        ])
+            ->get('/websites')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('websites.data', 1)
+                ->where('websites.data.0.name', 'Beta Shop')
+            );
+
+        // Switch back to 'all'
+        $this->actingAs($sharedEmp->fresh())->withSession([
+            'oneaccess_2fa_verified' => true,
+            'oneaccess_active_workspace_id' => $membershipB->id,
+        ])
+            ->post('/workspace/switch', ['workspace_id' => 'all'])
+            ->assertRedirect()
+            ->assertSessionMissing('oneaccess_active_workspace_id');
+
+        // Cross-company safety: Company B Master Admin CANNOT suspend or delete shared user
+        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/employees/{$sharedEmp->id}/suspend", ['reason' => 'attempt'])
+            ->assertForbidden();
+
+        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/employees/{$sharedEmp->id}")
+            ->assertForbidden();
+
+        // Company B Master Admin CAN remove ONLY Company B workspace membership (revoking Beta Shop, preserving Alpha Shop!)
+        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/employees/{$sharedEmp->id}/workspaces/{$membershipB->id}")
+            ->assertRedirect()
+            ->assertSessionHas('warning');
+
+        $this->assertFalse(
+            WebsitePermission::query()->where('website_id', $siteB->id)->where('user_id', $sharedEmp->id)->value('is_active')
+        );
+        $this->assertTrue(
+            (bool) WebsitePermission::query()->where('website_id', $siteA->id)->where('user_id', $sharedEmp->id)->value('is_active')
+        );
+        $this->assertTrue((bool) $sharedEmp->fresh()->is_active);
+    }
+
+    public function test_multi_company_way_b_workspace_invitation_accept_decline_and_revoke(): void
+    {
+        $coA = Company::query()->create(['name' => 'Origin Co', 'code' => 'INV-A', 'status' => Company::STATUS_ACTIVE]);
+        $brA = Branch::query()->create(['company_id' => $coA->id, 'name' => 'Origin Main', 'code' => 'INV-A1', 'status' => Branch::STATUS_ACTIVE]);
+
+        $coB = Company::query()->create(['name' => 'Partner Co', 'code' => 'INV-B', 'status' => Company::STATUS_ACTIVE]);
+        $brB = Branch::query()->create(['company_id' => $coB->id, 'name' => 'Partner Ops', 'code' => 'INV-B1', 'status' => Branch::STATUS_ACTIVE]);
+
+        $coC = Company::query()->create(['name' => 'Third Co', 'code' => 'INV-C', 'status' => Company::STATUS_ACTIVE]);
+        $brC = Branch::query()->create(['company_id' => $coC->id, 'name' => 'Third Ops', 'code' => 'INV-C1', 'status' => Branch::STATUS_ACTIVE]);
+
+        $masterB = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $coB->id]);
+        $masterC = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $coC->id]);
+        $empA = $this->createUser(User::ROLE_EMPLOYEE, [
+            'email' => 'dev.cross@origin.test',
+            'company_id' => $coA->id,
+            'branch_id' => $brA->id,
+        ]);
+        $empA->ensurePrimaryWorkspaceSynced();
+
+        $siteB = $this->createWebsite(['name' => 'Partner Store', 'url' => 'https://partner-inv.test', 'company_id' => $coB->id, 'branch_id' => $brB->id]);
+
+        // Way B: Company B Master Admin sends invitation by email without seeing Company A data
+        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/workspace-invitations', [
+                'email' => 'dev.cross@origin.test',
+                'company_id' => $coB->id,
+                'branch_id' => $brB->id,
+                'role' => User::ROLE_EMPLOYEE,
+                'note' => 'Needed for Q4 migration',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $invB = WorkspaceInvitation::query()->where('email', 'dev.cross@origin.test')->where('company_id', $coB->id)->firstOrFail();
+        $this->assertSame(WorkspaceInvitation::STATUS_PENDING, $invB->status);
+
+        // Employee accepts invitation -> single account is linked to Company B
+        $this->actingAs($empA)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/workspace-invitations/{$invB->id}/accept")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame(WorkspaceInvitation::STATUS_ACCEPTED, $invB->fresh()->status);
+        $this->assertTrue($empA->fresh()->canAccessCompany($coB->id));
+        $this->assertTrue($empA->fresh()->canAccessBranch($brB->id, $coB->id));
+
+        // Company B admin can now grant Partner Store permission and employee can issue SSO token
+        $this->actingAs($masterB)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/permissions', [
+                'user_id' => $empA->id,
+                'website_ids' => [$siteB->id],
+                'wp_role' => 'editor',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $tokenPayload = app(WordPressConnectorService::class)->issueLoginToken($empA->fresh(), $siteB);
+        $this->assertSame('editor', $tokenPayload['wp_role']);
+
+        // Decline & Revoke flows
+        $this->actingAs($masterC)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/workspace-invitations', [
+                'email' => 'dev.cross@origin.test',
+                'company_id' => $coC->id,
+                'branch_id' => $brC->id,
+                'role' => User::ROLE_EMPLOYEE,
+            ])
+            ->assertRedirect();
+        $invC = WorkspaceInvitation::query()->where('company_id', $coC->id)->firstOrFail();
+
+        $this->actingAs($empA)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/workspace-invitations/{$invC->id}/decline")
+            ->assertRedirect();
+        $this->assertSame(WorkspaceInvitation::STATUS_DECLINED, $invC->fresh()->status);
+        $this->assertFalse($empA->fresh()->canAccessCompany($coC->id));
+    }
+
+    public function test_wp_login_page_block_global_and_company_override_policy(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $company = Company::query()->create(['name' => 'Shield Corp', 'code' => 'SHLD', 'status' => Company::STATUS_ACTIVE]);
+        $master = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $company->id]);
+        $site = $this->createWebsite(['name' => 'Shield Site', 'url' => 'https://shield-login.test', 'company_id' => $company->id]);
+
+        // 1. Enable wp-login.php block globally in System Settings
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/settings', [
+                'platform_name' => 'OneAccess Shield',
+                'organisation_name' => 'Techvizo',
+                'enforce_2fa_all' => false,
+                'enforce_2fa_admins' => true,
+                'audit_retention_days' => 365,
+                'wp_block_login_page' => true,
+                'wp_block_login_message' => 'Direct wp-login.php is locked. Sign in via OneAccess.',
+                'wp_block_login_platform_url' => 'https://portal.techvizo.test',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $payloadGlobal = app(WpSecurityPolicyService::class)->toPluginPayload($site->fresh());
+        $this->assertTrue($payloadGlobal['block_wp_login_page']);
+        $this->assertSame('Direct wp-login.php is locked. Sign in via OneAccess.', $payloadGlobal['block_wp_login_message']);
+        $this->assertSame('https://portal.techvizo.test', $payloadGlobal['block_wp_login_platform_url']);
+        $this->assertSame('global', $payloadGlobal['source']);
+
+        // 2. Company Master Admin overrides with company-specific custom message & link
+        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/company-settings', [
+                'wp_policy_override' => true,
+                'wp_password_rotation_enabled' => false,
+                'wp_password_rotation_roles' => ['administrator'],
+                'wp_password_rotation_interval_minutes' => 60,
+                'wp_session_destroy_after_login' => false,
+                'wp_session_ttl_minutes' => 60,
+                'wp_block_login_page' => true,
+                'wp_block_login_message' => 'Shield Corp staff must log in via Shield SSO.',
+                'wp_block_login_platform_url' => 'https://sso.shieldcorp.test',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $payloadCompany = app(WpSecurityPolicyService::class)->toPluginPayload($site->fresh());
+        $this->assertSame('company', $payloadCompany['source']);
+        $this->assertTrue($payloadCompany['block_wp_login_page']);
+        $this->assertSame('Shield Corp staff must log in via Shield SSO.', $payloadCompany['block_wp_login_message']);
+        $this->assertSame('https://sso.shieldcorp.test', $payloadCompany['block_wp_login_platform_url']);
+    }
+
+    public function test_email_settings_and_templates_crud_reset_and_test_dispatch(): void
+    {
+        Mail::fake();
+
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $employee = $this->createUser(User::ROLE_EMPLOYEE);
+
+        // Non-super-admin cannot access email settings
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/email-settings')
+            ->assertForbidden();
+
+        // Super Admin opens /email-settings -> seeds all 8 system templates
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/email-settings')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('EmailSettings/Index')
+                ->has('templates', 8)
+            );
+
+        // Save comprehensive SMTP, Reply-To, Support Email, and branding settings
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/email-settings', [
+                'mail_mailer' => 'smtp',
+                'mail_host' => 'smtp.agency.test',
+                'mail_port' => 587,
+                'mail_encryption' => 'tls',
+                'mail_username' => 'mailer@agency.test',
+                'mail_password' => 'SmtpSecret!99',
+                'mail_timeout' => 25,
+                'mail_from_address' => 'no-reply@agency.test',
+                'mail_from_name' => 'Agency OneAccess',
+                'mail_reply_to_address' => 'support@agency.test',
+                'mail_reply_to_name' => 'Agency Support',
+                'support_email' => 'security@agency.test',
+                'mail_brand_color' => '#1e293b',
+                'mail_header_logo_text' => 'Agency Security Portal',
+                'mail_footer_text' => 'Confidential Agency Mail',
+                'mail_enable_notifications' => true,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame('smtp.agency.test', SystemSetting::getValue('mail_host'));
+        $this->assertSame('support@agency.test', SystemSetting::getValue('mail_reply_to_address'));
+        $this->assertSame('security@agency.test', SystemSetting::getValue('support_email'));
+        $this->assertSame('SmtpSecret!99', SystemSetting::getValue('mail_password'));
+
+        // Create custom email template with custom available variables
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/email-settings/templates', [
+                'name' => 'Client Maintenance Notice',
+                'slug' => 'client_maintenance_notice',
+                'category' => 'custom',
+                'description' => 'Scheduled maintenance email for project leads.',
+                'subject' => 'Maintenance for {{website_name}} on {{maintenance_date}}',
+                'heading' => 'Scheduled Maintenance',
+                'body' => "Hello {{recipient_name}},\n\n{{website_name}} has maintenance scheduled on {{maintenance_date}}.",
+                'cta_label' => 'View Dashboard',
+                'cta_url' => '{{platform_url}}',
+                'footer_note' => 'Automated ops notice.',
+                'is_active' => true,
+                'available_variables' => [
+                    ['key' => 'recipient_name', 'label' => 'Recipient Name', 'sample' => 'Sarah'],
+                    ['key' => 'website_name', 'label' => 'Website Name', 'sample' => 'Acme Store'],
+                    ['key' => 'maintenance_date', 'label' => 'Maintenance Date', 'sample' => 'Sunday 02:00 UTC'],
+                    ['key' => 'platform_url', 'label' => 'Portal URL', 'sample' => 'https://oneaccess.test'],
+                ],
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $customTpl = EmailTemplate::query()->where('slug', 'client_maintenance_notice')->firstOrFail();
+        $this->assertFalse($customTpl->is_system);
+
+        // Test dispatching both global test email and custom template preview test
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/email-settings/test', ['test_email' => 'qa@agency.test'])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/email-settings/templates/{$customTpl->id}/test", ['test_email' => 'qa@agency.test'])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        Mail::assertSent(TemplatedEmailMail::class, 2);
+
+        // Edit system template then reset to defaults; confirm system template cannot be deleted
+        $otpTpl = EmailTemplate::query()->where('slug', 'two_factor_otp')->firstOrFail();
+        $originalSubject = $otpTpl->subject;
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/email-settings/templates/{$otpTpl->id}", [
+                'name' => $otpTpl->name,
+                'category' => $otpTpl->category,
+                'subject' => 'Custom OTP Subject {{otp_code}}',
+                'heading' => 'Custom OTP Heading',
+                'body' => 'Code is {{otp_code}}',
+                'is_active' => true,
+            ])
+            ->assertRedirect();
+        $this->assertSame('Custom OTP Subject {{otp_code}}', $otpTpl->fresh()->subject);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/email-settings/templates/{$otpTpl->id}/reset")
+            ->assertRedirect();
+        $this->assertSame($originalSubject, $otpTpl->fresh()->subject);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/email-settings/templates/{$otpTpl->id}")
+            ->assertRedirect()
+            ->assertSessionHas('error');
+        $this->assertNotNull(EmailTemplate::query()->find($otpTpl->id));
+
+        // Delete custom template succeeds
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/email-settings/templates/{$customTpl->id}")
+            ->assertRedirect()
+            ->assertSessionHas('warning');
+        $this->assertNull(EmailTemplate::query()->find($customTpl->id));
+    }
+
+    public function test_assign_access_and_access_requests_can_create_missing_wordpress_role_account(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $company = Company::query()->create(['name' => 'Role Provision Co', 'code' => 'RPRV', 'status' => Company::STATUS_ACTIVE]);
+        $branch = Branch::query()->create(['company_id' => $company->id, 'name' => 'Main Office', 'code' => 'RPRV-M', 'status' => Branch::STATUS_ACTIVE]);
+        $dev1 = $this->createUser(User::ROLE_EMPLOYEE, ['name' => 'Editor Dev', 'email' => 'editor.dev@rprv.test', 'company_id' => $company->id, 'branch_id' => $branch->id]);
+        $dev2 = $this->createUser(User::ROLE_EMPLOYEE, ['name' => 'Requester Dev', 'email' => 'req.dev@rprv.test', 'company_id' => $company->id, 'branch_id' => $branch->id]);
+
+        // Website currently ONLY has 1 WP user: @admin (administrator) — NO editor role account exists yet
+        $site = $this->createWebsite([
+            'name' => 'Admin Only WP Site',
+            'url' => 'https://admin-only-wp.test',
+            'company_id' => $company->id,
+            'branch_id' => $branch->id,
+            'default_wp_user_id' => 1,
+            'default_wp_user_login' => 'admin',
+            'default_wp_user_email' => 'admin@admin-only-wp.test',
+            'default_wp_role' => 'administrator',
+            'wp_users' => [
+                ['id' => 1, 'user_login' => 'admin', 'user_email' => 'admin@admin-only-wp.test', 'display_name' => 'Site Admin', 'wp_role' => 'administrator', 'role_label' => 'Administrator'],
+            ],
+        ]);
+
+        Http::fake([
+            'https://admin-only-wp.test/wp-json/oneaccess/v1/provision-user' => Http::response([
+                'status' => 'created',
+                'created' => true,
+                'wp_user' => [
+                    'id' => 42,
+                    'user_login' => 'oa_editor_dev_editor',
+                    'user_email' => 'editor.dev@rprv.test',
+                    'display_name' => 'Editor Dev',
+                    'wp_role' => 'editor',
+                ],
+                'wp_users' => [
+                    ['id' => 1, 'user_login' => 'admin', 'user_email' => 'admin@admin-only-wp.test', 'display_name' => 'Site Admin', 'wp_role' => 'administrator', 'role_label' => 'Administrator'],
+                    ['id' => 42, 'user_login' => 'oa_editor_dev_editor', 'user_email' => 'editor.dev@rprv.test', 'display_name' => 'Editor Dev', 'wp_role' => 'editor', 'role_label' => 'Editor', 'is_oneaccess_managed' => true],
+                ],
+            ], 200),
+        ]);
+
+        // 1. Direct Assign Website Access with Create Role Account = true (Editor)
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/permissions', [
+                'user_id' => $dev1->id,
+                'website_ids' => [$site->id],
+                'wp_role' => 'editor',
+                'use_default_wp_user' => true, // must be ignored when auto_create_wp_user is true
+                'auto_create_wp_user' => true,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $perm1 = WebsitePermission::query()->where('website_id', $site->id)->where('user_id', $dev1->id)->firstOrFail();
+        $this->assertSame('editor', $perm1->wp_role);
+        $this->assertTrue($perm1->auto_create_wp_user);
+        $this->assertSame(42, $perm1->wp_user_id);
+        $this->assertSame('oa_editor_dev_editor', $perm1->wp_user_login);
+        $this->assertCount(2, $site->fresh()->wp_users ?? []);
+
+        // Issued SSO login token carries auto_create_wp_user=true and wp_role='editor'
+        $issued = app(WordPressConnectorService::class)->issueLoginToken($dev1, $site->fresh());
+        $this->assertSame('editor', $issued['wp_role']);
+        $decodedPayload = json_decode(
+            base64_decode(strtr(explode('.', $issued['token'])[0], '-_', '+/')),
+            true
+        );
+        $this->assertTrue((bool) ($decodedPayload['auto_create_wp_user'] ?? false));
+        $this->assertSame('editor', $decodedPayload['wp_role'] ?? null);
+
+        // 2. Access Request flow with Create Role Account = true (Author) + graceful offline fallback
+        $siteOffline = $this->createWebsite([
+            'name' => 'Offline WP Site',
+            'url' => 'https://offline-wp.test',
+            'company_id' => $company->id,
+            'branch_id' => $branch->id,
+            'default_wp_user_id' => 1,
+            'default_wp_user_login' => 'admin',
+            'default_wp_role' => 'administrator',
+        ]);
+
+        Http::fake([
+            'https://offline-wp.test/*' => Http::response(['message' => 'Temporarily offline'], 503),
+        ]);
+
+        $this->actingAs($dev2)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/access-requests', [
+                'website_id' => $siteOffline->id,
+                'requested_wp_role' => 'author',
+                'auto_create_wp_user' => true,
+                'reason' => 'Need Author role to publish blog drafts',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $req = AccessRequest::query()->where('user_id', $dev2->id)->where('website_id', $siteOffline->id)->firstOrFail();
+        $this->assertSame('author', $req->requested_wp_role);
+        $this->assertTrue($req->auto_create_wp_user);
+
+        // Admin approves even while WP site is unreachable -> saves auto_create_wp_user=true for on-login creation
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/access-requests/{$req->id}/approve", [
+                'approved_wp_role' => 'author',
+                'auto_create_wp_user' => true,
+                'use_default_wp_user' => true,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $perm2 = WebsitePermission::query()->where('website_id', $siteOffline->id)->where('user_id', $dev2->id)->firstOrFail();
+        $this->assertSame('author', $perm2->wp_role);
+        $this->assertTrue($perm2->auto_create_wp_user);
+        $this->assertNull($perm2->wp_user_id);
+        $this->assertSame(AccessRequest::STATUS_APPROVED, $req->fresh()->status);
     }
 }

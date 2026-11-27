@@ -42,6 +42,9 @@ class Company extends Model
         'wp_password_rotation_interval_minutes',
         'wp_session_destroy_after_login',
         'wp_session_ttl_minutes',
+        'wp_block_login_page',
+        'wp_block_login_message',
+        'wp_block_login_platform_url',
         'suspended_at',
         'created_by',
     ];
@@ -63,6 +66,7 @@ class Company extends Model
             'wp_password_rotation_interval_minutes' => 'integer',
             'wp_session_destroy_after_login' => 'boolean',
             'wp_session_ttl_minutes' => 'integer',
+            'wp_block_login_page' => 'boolean',
             'suspended_at' => 'datetime',
         ];
     }

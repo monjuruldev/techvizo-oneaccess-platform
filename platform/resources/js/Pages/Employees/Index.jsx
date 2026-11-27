@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Ban, Eye, Loader2, Lock, Search, ShieldCheck, Trash2, Upload, UserCheck, UserPlus } from 'lucide-react';
+import { Ban, Eye, Loader2, Lock, Mail, Search, ShieldCheck, Trash2, Upload, UserCheck, UserPlus, X } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import CsvImportModal from '@/Components/CsvImportModal';
+import FilterDrawer, { FilterToggleButton } from '@/Components/FilterDrawer';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
@@ -25,6 +26,8 @@ export default function EmployeesIndex({
     branches = [],
     allBranches = null,
     canManageEmployees = true,
+    pendingInvitations = [],
+    inviteRoles = {},
     userManagementPolicy,
     filters = {},
 }) {
@@ -32,7 +35,9 @@ export default function EmployeesIndex({
     const user = auth?.user;
     const isUsersMode = directoryMode === 'users';
     const [showCreate, setShowCreate] = useState(false);
+    const [showInvite, setShowInvite] = useState(false);
     const [showCsvImport, setShowCsvImport] = useState(false);
+    const [showFilters, setShowFilters] = useState(false);
     const [suspendTarget, setSuspendTarget] = useState(null);
     const [deleteTarget, setDeleteTarget] = useState(null);
     const isBlocked = Boolean(userManagementPolicy?.blocked);
@@ -47,6 +52,40 @@ export default function EmployeesIndex({
         company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
     });
+
+    const activeFilterCount = [
+        f.company_id,
+        f.branch_id,
+        isUsersMode ? f.role : '',
+        f.status,
+    ].filter(Boolean).length;
+
+    const inviteDefaultRole = inviteRoles.employee ? 'employee' : Object.keys(inviteRoles)[0] || 'employee';
+    const inviteForm = useForm({
+        email: '',
+        company_id: user?.has_global_company_scope ? '' : (user?.company_id ? String(user.company_id) : ''),
+        branch_id: user?.has_global_branch_scope ? '' : (user?.branch_id ? String(user.branch_id) : ''),
+        role: inviteDefaultRole,
+        note: '',
+    });
+
+    const inviteRoleScope = roleScopesBySlug[inviteForm.data.role] || 'branch';
+    const inviteBranches = useMemo(() => {
+        const list = allBranches ?? branches;
+        if (!user?.has_global_company_scope || !inviteForm.data.company_id) return list;
+        return list.filter((b) => String(b.company_id ?? '') === String(inviteForm.data.company_id));
+    }, [allBranches, branches, user?.has_global_company_scope, inviteForm.data.company_id]);
+
+    const handleSendInvite = (e) => {
+        e.preventDefault();
+        inviteForm.post('/workspace-invitations', {
+            preserveScroll: true,
+            onSuccess: () => {
+                inviteForm.reset('email', 'note');
+                setShowInvite(false);
+            },
+        });
+    };
 
     const form = useForm({
         name: '',
@@ -136,31 +175,43 @@ export default function EmployeesIndex({
             }
             actions={
                 canManageEmployees ? (
-                    !isBlocked ? (
-                        <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        {Object.keys(inviteRoles).length > 0 && (
                             <button
                                 type="button"
-                                onClick={() => setShowCsvImport(true)}
-                                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                                onClick={() => setShowInvite(true)}
+                                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 text-sm font-semibold text-indigo-900 hover:bg-indigo-100"
                             >
-                                <Upload className="h-4 w-4" aria-hidden="true" />
-                                <span>CSV Import</span>
+                                <Mail className="h-4 w-4" aria-hidden="true" />
+                                <span>Invite Existing User</span>
                             </button>
-                            <button
-                                type="button"
-                                onClick={openCreateModal}
-                                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white hover:bg-zinc-800"
-                            >
-                                <UserPlus className="h-4 w-4" aria-hidden="true" />
-                                <span>{isUsersMode ? 'Add User' : 'Add Employee'}</span>
-                            </button>
-                        </div>
-                    ) : (
-                        <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900">
-                            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>User Creation Blocked by Policy</span>
-                        </span>
-                    )
+                        )}
+                        {!isBlocked ? (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowCsvImport(true)}
+                                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                                >
+                                    <Upload className="h-4 w-4" aria-hidden="true" />
+                                    <span>CSV Import</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={openCreateModal}
+                                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white hover:bg-zinc-800"
+                                >
+                                    <UserPlus className="h-4 w-4" aria-hidden="true" />
+                                    <span>{isUsersMode ? 'Add User' : 'Add Employee'}</span>
+                                </button>
+                            </>
+                        ) : (
+                            <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900">
+                                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>User Creation Blocked by Policy</span>
+                            </span>
+                        )}
+                    </div>
                 ) : null
             }
         >
@@ -183,22 +234,60 @@ export default function EmployeesIndex({
                 </div>
             )}
 
+            {pendingInvitations.length > 0 && (
+                <section className="rounded-2xl border border-indigo-200/80 bg-indigo-50/50 p-4">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-indigo-950">
+                            <Mail className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                            <span>Pending Workspace Invitations ({pendingInvitations.length})</span>
+                        </div>
+                        <span className="text-[11px] text-indigo-800/80">
+                            Invited users gain access once they click Accept on their account.
+                        </span>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        {pendingInvitations.map((inv) => (
+                            <div
+                                key={inv.id}
+                                className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200/70 bg-white px-3.5 py-2.5 text-xs"
+                            >
+                                <div className="min-w-0">
+                                    <p className="truncate font-semibold text-zinc-950">{inv.email}</p>
+                                    <p className="truncate text-[11px] text-zinc-500">
+                                        {inv.company?.name}
+                                        {inv.branch?.name ? ` • ${inv.branch.name}` : ' • All Branches'} • {inv.role_label}
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => router.delete(`/workspace-invitations/${inv.id}`, { preserveScroll: true })}
+                                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 text-[11px] font-semibold text-zinc-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                                >
+                                    <X className="h-3 w-3" aria-hidden="true" />
+                                    <span>Cancel</span>
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                </section>
+            )}
+
             <search>
                 <form
                     onSubmit={handleFilter}
                     method="GET"
                     action={basePath}
-                    className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs"
                 >
-                    <div className="min-w-[220px] flex-1 space-y-1">
-                        <label htmlFor="emp-search" className="block text-xs font-semibold text-slate-600">
+                    <div className="min-w-[220px] flex-1">
+                        <label htmlFor="emp-search" className="sr-only">
                             Search Name, Email, or Department
                         </label>
                         <div className="relative">
                             {isFiltering ? (
                                 <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
                             ) : (
-                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
                             )}
                             <input
                                 id="emp-search"
@@ -209,84 +298,99 @@ export default function EmployeesIndex({
                                 spellCheck={false}
                                 value={f.search}
                                 onChange={(e) => updateDebounced({ search: e.target.value })}
-                                placeholder={isUsersMode ? 'Live search all users…' : 'Live search employees…'}
-                                className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                                placeholder={isUsersMode ? 'Live search name, email, or department…' : 'Live search employees by name, email, or department…'}
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-zinc-50/40 pr-3 pl-9 text-sm focus:border-zinc-900 focus:bg-white focus:outline-none"
                             />
                         </div>
                     </div>
 
-                    {user?.has_global_company_scope && (
-                        <div className="w-48 space-y-1">
-                            <label htmlFor="emp-company" className="block text-xs font-semibold text-slate-600">Company</label>
-                            <SearchableSelect
-                                id="emp-company"
-                                name="company_id"
-                                value={f.company_id}
-                                onChange={(val) => updateInstant({ company_id: val, branch_id: '' })}
-                                options={buildCompanyFilterOptions(companies)}
-                                searchPlaceholder="Search company…"
-                            />
-                        </div>
-                    )}
+                    <FilterToggleButton
+                        activeCount={activeFilterCount}
+                        onClick={() => setShowFilters(true)}
+                        isFiltering={isFiltering}
+                    />
 
-                    {user?.has_global_branch_scope && (
-                        <div className="w-48 space-y-1">
-                            <label htmlFor="emp-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
-                            <SearchableSelect
-                                id="emp-branch"
-                                name="branch_id"
-                                value={f.branch_id}
-                                onChange={(val) => updateInstant({ branch_id: val })}
-                                options={buildBranchFilterOptions(branches)}
-                                searchPlaceholder="Search branch…"
-                            />
-                        </div>
-                    )}
-
-                    {isUsersMode && (
-                        <div className="w-48 space-y-1">
-                            <label htmlFor="emp-role" className="block text-xs font-semibold text-slate-600">Role</label>
-                            <SearchableSelect
-                                id="emp-role"
-                                name="role"
-                                value={f.role}
-                                onChange={(val) => updateInstant({ role: val })}
-                                options={[
-                                    { value: '', label: 'All Roles' },
-                                    ...Object.entries(allRoles).map(([val, label]) => ({ value: val, label })),
-                                ]}
-                                searchPlaceholder="Search role…"
-                            />
-                        </div>
-                    )}
-
-                    <div className="w-44 space-y-1">
-                        <label htmlFor="emp-status" className="block text-xs font-semibold text-slate-600">Account Status</label>
-                        <SearchableSelect
-                            id="emp-status"
-                            name="status"
-                            value={f.status}
-                            onChange={(val) => updateInstant({ status: val })}
-                            options={[
-                                { value: '', label: 'All Statuses' },
-                                { value: 'active', label: 'Active' },
-                                { value: 'inactive', label: 'Suspended / Offboarded' },
-                            ]}
-                            searchPlaceholder="Search status…"
-                        />
-                    </div>
-
-                    {(f.search || f.role || f.status || f.company_id || f.branch_id) && (
+                    {(f.search || activeFilterCount > 0) && (
                         <button
                             type="button"
                             onClick={() => reset({ search: '', role: '', status: '', company_id: '', branch_id: '' })}
-                            className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                            className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
                         </button>
                     )}
                 </form>
             </search>
+
+            <FilterDrawer
+                open={showFilters}
+                onClose={() => setShowFilters(false)}
+                title={isUsersMode ? 'Filter Users' : 'Filter Employees'}
+                activeCount={activeFilterCount}
+                isFiltering={isFiltering}
+                onReset={() => reset({ search: f.search, role: '', status: '', company_id: '', branch_id: '' })}
+            >
+                {user?.has_global_company_scope && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="emp-company" className="block text-xs font-semibold text-zinc-700">Company</label>
+                        <SearchableSelect
+                            id="emp-company"
+                            name="company_id"
+                            value={f.company_id}
+                            onChange={(val) => updateInstant({ company_id: val, branch_id: '' })}
+                            options={buildCompanyFilterOptions(companies)}
+                            searchPlaceholder="Search company…"
+                        />
+                    </div>
+                )}
+
+                {user?.has_global_branch_scope && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="emp-branch" className="block text-xs font-semibold text-zinc-700">Branch</label>
+                        <SearchableSelect
+                            id="emp-branch"
+                            name="branch_id"
+                            value={f.branch_id}
+                            onChange={(val) => updateInstant({ branch_id: val })}
+                            options={buildBranchFilterOptions(branches)}
+                            searchPlaceholder="Search branch…"
+                        />
+                    </div>
+                )}
+
+                {isUsersMode && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="emp-role" className="block text-xs font-semibold text-zinc-700">Role</label>
+                        <SearchableSelect
+                            id="emp-role"
+                            name="role"
+                            value={f.role}
+                            onChange={(val) => updateInstant({ role: val })}
+                            options={[
+                                { value: '', label: 'All Roles' },
+                                ...Object.entries(allRoles).map(([val, label]) => ({ value: val, label })),
+                            ]}
+                            searchPlaceholder="Search role…"
+                        />
+                    </div>
+                )}
+
+                <div className="space-y-1.5">
+                    <label htmlFor="emp-status" className="block text-xs font-semibold text-zinc-700">Account Status</label>
+                    <SearchableSelect
+                        id="emp-status"
+                        name="status"
+                        value={f.status}
+                        onChange={(val) => updateInstant({ status: val })}
+                        options={[
+                            { value: '', label: 'All Statuses' },
+                            { value: 'active', label: 'Active' },
+                            { value: 'inactive', label: 'Suspended / Offboarded' },
+                        ]}
+                        searchPlaceholder="Search status…"
+                    />
+                </div>
+            </FilterDrawer>
 
             <ResponsiveTable
                 caption={isUsersMode ? 'All OneAccess users directory' : 'OneAccess employees directory'}
@@ -307,9 +411,21 @@ export default function EmployeesIndex({
                 {employees.data.map((emp) => (
                     <tr key={emp.id} className="hover:bg-slate-50/80">
                         <th scope="row" className="px-4 py-3.5 text-left font-medium">
-                            <Link href={`/employees/${emp.id}`} className="font-semibold text-slate-900 hover:text-sky-700">
-                                {emp.name}
-                            </Link>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <Link href={`/employees/${emp.id}`} className="font-semibold text-slate-900 hover:text-sky-700">
+                                    {emp.name}
+                                </Link>
+                                {emp.workspaces_count > 1 && (
+                                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                        {emp.workspaces_count} workspaces
+                                    </span>
+                                )}
+                                {emp.is_shared_multi_company && (
+                                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                        Shared User
+                                    </span>
+                                )}
+                            </div>
                             <div className="text-xs font-normal text-slate-500">{emp.email}</div>
                             {(emp.job_title || emp.department) && (
                                 <div className="text-[11px] font-normal text-slate-400">
@@ -652,6 +768,124 @@ export default function EmployeesIndex({
                         </button>
                     </div>
                 </div>
+            </ModalDialog>
+
+            {/* Way B: Invite Existing User by Email Modal */}
+            <ModalDialog
+                open={showInvite}
+                onClose={() => setShowInvite(false)}
+                title="Invite Existing User to Workspace"
+                description="Grant an existing OneAccess user account access to a company or branch without creating a duplicate account. The user must accept the invitation from their dashboard."
+                maxWidth="max-w-lg"
+            >
+                <form onSubmit={handleSendInvite} className="space-y-4">
+                    <div className="space-y-1.5">
+                        <label htmlFor="inv-email" className="block text-xs font-semibold text-zinc-700">
+                            User Email Address *
+                        </label>
+                        <input
+                            id="inv-email"
+                            type="email"
+                            required
+                            autoFocus
+                            value={inviteForm.data.email}
+                            onChange={(e) => inviteForm.setData('email', e.target.value)}
+                            placeholder="employee@company.com"
+                            className="min-h-[42px] w-full rounded-xl border border-zinc-200 px-3.5 text-sm"
+                        />
+                        {inviteForm.errors.email && <p role="alert" className="text-xs text-rose-600">{inviteForm.errors.email}</p>}
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label htmlFor="inv-role" className="block text-xs font-semibold text-zinc-700">
+                            Workspace Role *
+                        </label>
+                        <select
+                            id="inv-role"
+                            value={inviteForm.data.role}
+                            onChange={(e) => inviteForm.setData('role', e.target.value)}
+                            className="min-h-[42px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                        >
+                            {Object.entries(inviteRoles).map(([slug, label]) => (
+                                <option key={slug} value={slug}>{label}</option>
+                            ))}
+                        </select>
+                        {inviteForm.errors.role && <p role="alert" className="text-xs text-rose-600">{inviteForm.errors.role}</p>}
+                    </div>
+
+                    {user?.has_global_company_scope && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="inv-company" className="block text-xs font-semibold text-zinc-700">
+                                Target Company *
+                            </label>
+                            <SearchableSelect
+                                id="inv-company"
+                                name="company_id"
+                                value={inviteForm.data.company_id}
+                                onChange={(val) => inviteForm.setData((prev) => ({ ...prev, company_id: val, branch_id: '' }))}
+                                options={[
+                                    { value: '', label: 'Select company…' },
+                                    ...companies.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                                ]}
+                                searchPlaceholder="Search company…"
+                            />
+                            {inviteForm.errors.company_id && <p role="alert" className="text-xs text-rose-600">{inviteForm.errors.company_id}</p>}
+                        </div>
+                    )}
+
+                    {user?.has_global_branch_scope && inviteRoleScope === 'branch' && (
+                        <div className="space-y-1.5">
+                            <label htmlFor="inv-branch" className="block text-xs font-semibold text-zinc-700">
+                                Target Branch *
+                            </label>
+                            <SearchableSelect
+                                id="inv-branch"
+                                name="branch_id"
+                                value={inviteForm.data.branch_id}
+                                onChange={(val) => inviteForm.setData('branch_id', val)}
+                                options={[
+                                    { value: '', label: 'Select branch…' },
+                                    ...inviteBranches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                ]}
+                                searchPlaceholder="Search branch…"
+                                emptyText="Select a company first"
+                            />
+                            {inviteForm.errors.branch_id && <p role="alert" className="text-xs text-rose-600">{inviteForm.errors.branch_id}</p>}
+                        </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                        <label htmlFor="inv-note" className="block text-xs font-semibold text-zinc-700">
+                            Optional Note
+                        </label>
+                        <input
+                            id="inv-note"
+                            type="text"
+                            value={inviteForm.data.note}
+                            onChange={(e) => inviteForm.setData('note', e.target.value)}
+                            placeholder="e.g. Support coverage for Q4 WooCommerce launch"
+                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                        />
+                    </div>
+
+                    <div className="flex justify-end gap-2 border-t border-zinc-100 pt-4">
+                        <button
+                            type="button"
+                            onClick={() => setShowInvite(false)}
+                            className="min-h-[38px] rounded-xl border border-zinc-200 px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={inviteForm.processing}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                        >
+                            <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{inviteForm.processing ? 'Sending…' : 'Send Workspace Invite'}</span>
+                        </button>
+                    </div>
+                </form>
             </ModalDialog>
 
             {canManageEmployees && !isBlocked && (

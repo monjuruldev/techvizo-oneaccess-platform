@@ -117,6 +117,7 @@ class PermissionController extends Controller
                 'wp_user_id' => $p->wp_user_id,
                 'wp_user_login' => $p->wp_user_login,
                 'wp_user_email' => $p->wp_user_email,
+                'auto_create_wp_user' => (bool) $p->auto_create_wp_user,
                 'is_active' => $p->is_active,
                 'expires_at' => $p->expires_at?->toIso8601String(),
                 'revoked_at' => $p->revoked_at?->toIso8601String(),
@@ -152,7 +153,7 @@ class PermissionController extends Controller
             ->when($branchId !== '' && $branchId !== 'hq', fn ($c) => $c->where('branch_id', (int) $branchId))
             ->values();
 
-        $allEmployees = $user->scopeBranchQuery(User::query())
+        $allEmployees = $user->scopeUsersInActorScope(User::query())
             ->where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'name', 'email', 'role', 'company_id', 'branch_id']);
@@ -217,12 +218,13 @@ class PermissionController extends Controller
             'wp_role' => ['required', Rule::in(array_keys(config('oneaccess.wp_roles')))],
             'wp_user_id' => ['nullable', 'integer', 'min:1'],
             'use_default_wp_user' => ['sometimes', 'boolean'],
+            'auto_create_wp_user' => ['sometimes', 'boolean'],
             'expires_at' => ['nullable', 'date', 'after:now'],
             'notes' => ['nullable', 'string', 'max:255'],
         ]);
 
         $employee = User::query()->findOrFail($validated['user_id']);
-        if (! $actor->canAccessCompany($employee->company_id) || ! $actor->canAccessBranch($employee->branch_id, $employee->company_id)) {
+        if (! $employee->isAccessibleToActor($actor)) {
             abort(403, 'You cannot manage website permissions for employees outside your company or branch.');
         }
         if (! $employee->is_active) {
@@ -259,7 +261,9 @@ class PermissionController extends Controller
         }
 
         $allowedWpRoleKeys = array_keys(config('oneaccess.wp_roles'));
+        $autoCreateWpUser = (bool) ($validated['auto_create_wp_user'] ?? false);
         $assignedCount = 0;
+        $provisionedCount = 0;
         foreach ($websites as $website) {
             $existing = WebsitePermission::query()
                 ->where('website_id', $website->id)
@@ -273,7 +277,17 @@ class PermissionController extends Controller
             $targetWpUserEmail = null;
             $effectiveRole = $validated['wp_role'];
 
-            if (! empty($validated['wp_user_id'])) {
+            if ($autoCreateWpUser) {
+                if ($website->connection_status === Website::STATUS_CONNECTED) {
+                    $prov = $this->connector->provisionWpUserOnWebsite($employee, $website, $effectiveRole, $actor);
+                    if ($prov['ok']) {
+                        $targetWpUserId = $prov['wp_user_id'] ?? null;
+                        $targetWpUserLogin = $prov['wp_user_login'] ?? null;
+                        $targetWpUserEmail = $prov['wp_user_email'] ?? null;
+                        $provisionedCount++;
+                    }
+                }
+            } elseif (! empty($validated['wp_user_id'])) {
                 $synced = $website->findSyncedWpUser((int) $validated['wp_user_id']);
                 if ($synced !== null) {
                     $targetWpUserId = (int) $synced['id'];
@@ -302,6 +316,7 @@ class PermissionController extends Controller
                     'wp_user_id' => $targetWpUserId,
                     'wp_user_login' => $targetWpUserLogin,
                     'wp_user_email' => $targetWpUserEmail,
+                    'auto_create_wp_user' => $autoCreateWpUser,
                     'is_active' => true,
                     'expires_at' => $validated['expires_at'] ?? null,
                     'granted_by' => $actor->id,
@@ -311,11 +326,11 @@ class PermissionController extends Controller
                 ]
             );
 
-            if ($wasRevoked && $website->connection_status === Website::STATUS_CONNECTED) {
+            if ($wasRevoked && ! $autoCreateWpUser && $website->connection_status === Website::STATUS_CONNECTED) {
                 $this->connector->restoreEmployeeOnWebsite($employee, $website, $effectiveRole, $actor);
             }
 
-            $this->audit->log('permission', 'permission.granted', "Granted {$employee->email} ({$effectiveRole}".($targetWpUserLogin ? " -> {$targetWpUserLogin}" : '').") access to {$website->name}.", [
+            $this->audit->log('permission', 'permission.granted', "Granted {$employee->email} ({$effectiveRole}".($targetWpUserLogin ? " -> {$targetWpUserLogin}" : ($autoCreateWpUser ? ' [auto-create]' : '')).") access to {$website->name}.", [
                 'actor_id' => $actor->id,
                 'target_user_id' => $employee->id,
                 'website_id' => $website->id,
@@ -324,6 +339,7 @@ class PermissionController extends Controller
                     'wp_role' => $effectiveRole,
                     'wp_user_id' => $targetWpUserId,
                     'wp_user_login' => $targetWpUserLogin,
+                    'auto_create_wp_user' => $autoCreateWpUser,
                     'expires_at' => $validated['expires_at'] ?? null,
                 ],
             ], 'info', 'success', $request);
@@ -331,7 +347,14 @@ class PermissionController extends Controller
             $assignedCount++;
         }
 
-        return back()->with('success', "Granted {$employee->name} ({$validated['wp_role']}) access to {$assignedCount} website(s).");
+        $msg = "Granted {$employee->name} ({$validated['wp_role']}) access to {$assignedCount} website(s).";
+        if ($autoCreateWpUser) {
+            $msg .= $provisionedCount > 0
+                ? " Provisioned {$provisionedCount} WordPress {$validated['wp_role']} account(s) immediately."
+                : " WordPress {$validated['wp_role']} account(s) will be auto-created on first one-click login.";
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function revoke(Request $request, WebsitePermission $permission): RedirectResponse

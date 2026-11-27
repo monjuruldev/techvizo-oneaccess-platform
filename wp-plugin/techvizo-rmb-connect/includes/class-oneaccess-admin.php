@@ -1426,6 +1426,27 @@ class OneAccess_Admin {
                     <div class="oa-kv-label">Last Scheduled Password Rotation</div>
                     <div class="oa-kv-val"><?php echo esc_html( $last_rot ); ?></div>
                 </div>
+                <div>
+                    <div class="oa-kv-label">Direct wp-login.php Block</div>
+                    <div class="oa-kv-val">
+                        <?php if ( ! empty( $sec_policy['block_wp_login_page'] ) ) : ?>
+                            <span class="oa-pill oa-pill-green">Blocked — Redirects users to OneAccess portal</span>
+                        <?php else : ?>
+                            <span class="oa-pill oa-pill-gray">Off (Standard wp-login.php allowed)</span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <div>
+                    <div class="oa-kv-label">Portal Link on Blocked Screen</div>
+                    <div class="oa-kv-val">
+                        <?php
+                        $block_link = ! empty( $sec_policy['block_wp_login_platform_url'] )
+                            ? $sec_policy['block_wp_login_platform_url']
+                            : ( ! empty( $settings['platform_url'] ) ? $settings['platform_url'] : '—' );
+                        echo esc_html( $block_link );
+                        ?>
+                    </div>
+                </div>
             </div>
         </div>
         <?php

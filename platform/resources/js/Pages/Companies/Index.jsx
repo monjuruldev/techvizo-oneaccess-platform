@@ -27,6 +27,7 @@ import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import CountryRegionFields from '@/Components/CountryRegionFields';
 import CsvImportModal from '@/Components/CsvImportModal';
+import FilterDrawer, { FilterToggleButton } from '@/Components/FilterDrawer';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
@@ -40,6 +41,7 @@ import useLiveFilter from '@/hooks/useLiveFilter';
 export default function CompaniesIndex({ companies, canManageCompanies = false, filters = {} }) {
     const [showCreate, setShowCreate] = useState(false);
     const [showCsvImport, setShowCsvImport] = useState(false);
+    const [showFilters, setShowFilters] = useState(false);
     const [editingCompany, setEditingCompany] = useState(null);
     const [createCodeState, setCreateCodeState] = useState({ checking: false, hasConflict: false });
     const [editCodeState, setEditCodeState] = useState({ checking: false, hasConflict: false });
@@ -52,6 +54,8 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
         search: filters.search || '',
         status: filters.status || '',
     });
+
+    const activeFilterCount = [f.status].filter(Boolean).length;
 
     const createForm = useForm({
         name: '',
@@ -254,10 +258,10 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                     }}
                     method="GET"
                     action="/companies"
-                    className="flex flex-wrap items-end gap-3 rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-2xs"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs"
                 >
-                    <div className="min-w-[220px] flex-1 space-y-1">
-                        <label htmlFor="co-search" className="block text-xs font-semibold text-zinc-600">
+                    <div className="min-w-[220px] flex-1">
+                        <label htmlFor="co-search" className="sr-only">
                             Search Company Name, Code, Email, or Location
                         </label>
                         <div className="relative">
@@ -275,42 +279,57 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                                 spellCheck={false}
                                 value={f.search}
                                 onChange={(e) => updateDebounced({ search: e.target.value })}
-                                placeholder="Live search companies…"
-                                className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                                placeholder="Live search company name, code, email, or location…"
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-zinc-50/40 pr-3 pl-9 text-sm focus:border-zinc-900 focus:bg-white focus:outline-none"
                             />
                         </div>
                     </div>
 
-                    <div className="w-44 space-y-1">
-                        <label htmlFor="co-status" className="block text-xs font-semibold text-zinc-600">
-                            Status
-                        </label>
-                        <SearchableSelect
-                            id="co-status"
-                            name="status"
-                            value={f.status}
-                            onChange={(val) => updateInstant({ status: val })}
-                            options={[
-                                { value: '', label: 'All Statuses' },
-                                { value: 'active', label: 'Active' },
-                                { value: 'suspended', label: 'Suspended' },
-                                { value: 'inactive', label: 'Inactive' },
-                            ]}
-                            searchPlaceholder="Search status…"
-                        />
-                    </div>
+                    <FilterToggleButton
+                        activeCount={activeFilterCount}
+                        onClick={() => setShowFilters(true)}
+                        isFiltering={isFiltering}
+                    />
 
-                    {(f.search || f.status) && (
+                    {(f.search || activeFilterCount > 0) && (
                         <button
                             type="button"
                             onClick={() => reset({ search: '', status: '' })}
-                            className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                            className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
                         </button>
                     )}
                 </form>
             </search>
+
+            <FilterDrawer
+                open={showFilters}
+                onClose={() => setShowFilters(false)}
+                title="Filter Companies"
+                activeCount={activeFilterCount}
+                isFiltering={isFiltering}
+                onReset={() => reset({ search: f.search, status: '' })}
+            >
+                <div className="space-y-1.5">
+                    <label htmlFor="co-status" className="block text-xs font-semibold text-zinc-700">
+                        Company Status
+                    </label>
+                    <SearchableSelect
+                        id="co-status"
+                        name="status"
+                        value={f.status}
+                        onChange={(val) => updateInstant({ status: val })}
+                        options={[
+                            { value: '', label: 'All Statuses' },
+                            { value: 'active', label: 'Active' },
+                            { value: 'suspended', label: 'Suspended' },
+                            { value: 'inactive', label: 'Inactive' },
+                        ]}
+                        searchPlaceholder="Search status…"
+                    />
+                </div>
+            </FilterDrawer>
 
             {/* Companies Table */}
             <ResponsiveTable

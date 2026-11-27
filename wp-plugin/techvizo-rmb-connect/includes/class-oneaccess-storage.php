@@ -352,6 +352,9 @@ class OneAccess_Storage {
             'wp_password_rotation_interval_minutes' => 60,
             'wp_session_destroy_after_login'        => false,
             'wp_session_ttl_minutes'                => 60,
+            'wp_block_login_page'                   => false,
+            'wp_block_login_message'                => '',
+            'wp_block_login_platform_url'           => '',
             'last_password_rotation_at'             => 0,
         );
 
@@ -385,6 +388,9 @@ class OneAccess_Storage {
             'password_rotation_interval_minutes' => max( 15, min( 10080, isset( $settings['wp_password_rotation_interval_minutes'] ) ? (int) $settings['wp_password_rotation_interval_minutes'] : 60 ) ),
             'session_destroy_after_login'        => ! empty( $settings['wp_session_destroy_after_login'] ),
             'session_ttl_minutes'                => max( 5, min( 1440, isset( $settings['wp_session_ttl_minutes'] ) ? (int) $settings['wp_session_ttl_minutes'] : 60 ) ),
+            'block_wp_login_page'                => ! empty( $settings['wp_block_login_page'] ),
+            'block_wp_login_message'             => isset( $settings['wp_block_login_message'] ) ? (string) $settings['wp_block_login_message'] : '',
+            'block_wp_login_platform_url'        => isset( $settings['wp_block_login_platform_url'] ) ? (string) $settings['wp_block_login_platform_url'] : '',
             'last_password_rotation_at'          => isset( $settings['last_password_rotation_at'] ) ? (int) $settings['last_password_rotation_at'] : 0,
         );
     }
@@ -426,6 +432,16 @@ class OneAccess_Storage {
         $settings['wp_password_rotation_interval_minutes'] = $interval;
         $settings['wp_session_destroy_after_login']        = $session_destroy;
         $settings['wp_session_ttl_minutes']                = $session_ttl;
+
+        if ( array_key_exists( 'block_wp_login_page', $policy ) ) {
+            $settings['wp_block_login_page'] = ! empty( $policy['block_wp_login_page'] );
+        }
+        if ( array_key_exists( 'block_wp_login_message', $policy ) ) {
+            $settings['wp_block_login_message'] = substr( sanitize_textarea_field( (string) $policy['block_wp_login_message'] ), 0, 500 );
+        }
+        if ( array_key_exists( 'block_wp_login_platform_url', $policy ) ) {
+            $settings['wp_block_login_platform_url'] = esc_url_raw( trim( (string) $policy['block_wp_login_platform_url'] ) );
+        }
 
         self::save_settings( $settings );
 

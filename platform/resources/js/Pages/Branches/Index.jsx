@@ -24,6 +24,7 @@ import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import CountryRegionFields from '@/Components/CountryRegionFields';
 import CsvImportModal from '@/Components/CsvImportModal';
+import FilterDrawer, { FilterToggleButton } from '@/Components/FilterDrawer';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -37,6 +38,7 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
     const [showCsvImport, setShowCsvImport] = useState(false);
+    const [showFilters, setShowFilters] = useState(false);
     const [editingBranch, setEditingBranch] = useState(null);
     const [createCodeState, setCreateCodeState] = useState({ checking: false, hasConflict: false });
     const [editCodeState, setEditCodeState] = useState({ checking: false, hasConflict: false });
@@ -49,6 +51,8 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
         status: filters.status || '',
         company_id: filters.company_id || '',
     });
+
+    const activeFilterCount = [f.company_id, f.status].filter(Boolean).length;
 
     const createForm = useForm({
         company_id: '',
@@ -224,10 +228,10 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                     }}
                     method="GET"
                     action="/branches"
-                    className="flex flex-wrap items-end gap-3 rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-2xs"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs"
                 >
-                    <div className="min-w-[220px] flex-1 space-y-1">
-                        <label htmlFor="br-search" className="block text-xs font-semibold text-zinc-600">
+                    <div className="min-w-[220px] flex-1">
+                        <label htmlFor="br-search" className="sr-only">
                             Search Branch Name, Code, or Location
                         </label>
                         <div className="relative">
@@ -242,57 +246,72 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                                 type="search"
                                 value={f.search}
                                 onChange={(e) => updateDebounced({ search: e.target.value })}
-                                placeholder="Search branches…"
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 pr-3 pl-9 text-sm text-zinc-900 focus:border-zinc-950 focus:outline-none"
+                                placeholder="Live search branch name, code, or location…"
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-zinc-50/40 pr-3 pl-9 text-sm text-zinc-900 focus:border-zinc-900 focus:bg-white focus:outline-none"
                             />
                         </div>
                     </div>
 
-                    {user?.has_global_company_scope && (
-                        <div className="w-48 space-y-1">
-                            <label htmlFor="br-company" className="block text-xs font-semibold text-zinc-600">
-                                Company
-                            </label>
-                            <SearchableSelect
-                                id="br-company"
-                                name="company_id"
-                                value={f.company_id}
-                                onChange={(val) => updateInstant({ company_id: val })}
-                                options={buildCompanyFilterOptions(companies)}
-                                searchPlaceholder="Search company…"
-                            />
-                        </div>
-                    )}
+                    <FilterToggleButton
+                        activeCount={activeFilterCount}
+                        onClick={() => setShowFilters(true)}
+                        isFiltering={isFiltering}
+                    />
 
-                    <div className="w-44 space-y-1">
-                        <label htmlFor="br-status" className="block text-xs font-semibold text-zinc-600">
-                            Status
-                        </label>
-                        <SearchableSelect
-                            id="br-status"
-                            name="status"
-                            value={f.status}
-                            onChange={(val) => updateInstant({ status: val })}
-                            options={[
-                                { value: '', label: 'All Statuses' },
-                                { value: 'active', label: 'Active' },
-                                { value: 'inactive', label: 'Inactive' },
-                            ]}
-                            searchPlaceholder="Search status…"
-                        />
-                    </div>
-
-                    {(f.search || f.status || f.company_id) && (
+                    {(f.search || activeFilterCount > 0) && (
                         <button
                             type="button"
                             onClick={() => reset({ search: '', status: '', company_id: '' })}
-                            className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                            className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
                         </button>
                     )}
                 </form>
             </search>
+
+            <FilterDrawer
+                open={showFilters}
+                onClose={() => setShowFilters(false)}
+                title="Filter Branches"
+                activeCount={activeFilterCount}
+                isFiltering={isFiltering}
+                onReset={() => reset({ search: f.search, status: '', company_id: '' })}
+            >
+                {user?.has_global_company_scope && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="br-company" className="block text-xs font-semibold text-zinc-700">
+                            Company
+                        </label>
+                        <SearchableSelect
+                            id="br-company"
+                            name="company_id"
+                            value={f.company_id}
+                            onChange={(val) => updateInstant({ company_id: val })}
+                            options={buildCompanyFilterOptions(companies)}
+                            searchPlaceholder="Search company…"
+                        />
+                    </div>
+                )}
+
+                <div className="space-y-1.5">
+                    <label htmlFor="br-status" className="block text-xs font-semibold text-zinc-700">
+                        Branch Status
+                    </label>
+                    <SearchableSelect
+                        id="br-status"
+                        name="status"
+                        value={f.status}
+                        onChange={(val) => updateInstant({ status: val })}
+                        options={[
+                            { value: '', label: 'All Statuses' },
+                            { value: 'active', label: 'Active' },
+                            { value: 'inactive', label: 'Inactive' },
+                        ]}
+                        searchPlaceholder="Search status…"
+                    />
+                </div>
+            </FilterDrawer>
 
             {/* Branches Table */}
             <ResponsiveTable

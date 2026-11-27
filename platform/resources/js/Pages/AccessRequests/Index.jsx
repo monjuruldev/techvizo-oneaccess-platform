@@ -6,6 +6,7 @@ import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
+import FilterDrawer, { FilterToggleButton } from '@/Components/FilterDrawer';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -30,6 +31,7 @@ export default function AccessRequestsIndex({
     const user = auth?.user;
     const [activeSection, setActiveSection] = useState(canReview ? 'review' : 'request');
     const [catalogSearch, setCatalogSearch] = useState('');
+    const [showFilters, setShowFilters] = useState(false);
 
     const { values: qf, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/access-requests', {
         status: filters.status || 'pending',
@@ -37,6 +39,12 @@ export default function AccessRequestsIndex({
         company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
     });
+
+    const activeFilterCount = [
+        qf.company_id,
+        qf.branch_id,
+        qf.status !== 'pending' ? qf.status : '',
+    ].filter(Boolean).length;
 
     // Modals
     const [requestSite, setRequestSite] = useState(null);
@@ -47,6 +55,7 @@ export default function AccessRequestsIndex({
         website_id: '',
         requested_wp_role: 'editor',
         requested_wp_user_id: '',
+        auto_create_wp_user: false,
         requested_expires_at: '',
         reason: '',
     });
@@ -55,6 +64,7 @@ export default function AccessRequestsIndex({
         approved_wp_role: 'editor',
         approved_wp_user_id: '',
         use_default_wp_user: true,
+        auto_create_wp_user: false,
         expires_at: '',
         review_notes: '',
     });
@@ -83,6 +93,7 @@ export default function AccessRequestsIndex({
             website_id: site.id,
             requested_wp_role: site.default_wp_role && wpRoles[site.default_wp_role] ? site.default_wp_role : 'editor',
             requested_wp_user_id: site.default_wp_user_id ? String(site.default_wp_user_id) : '',
+            auto_create_wp_user: false,
             requested_expires_at: '',
             reason: '',
         });
@@ -102,11 +113,13 @@ export default function AccessRequestsIndex({
 
     const openApproveModal = (req) => {
         approveForm.clearErrors();
-        const preferredWpId = req.requested_wp_user_id || req.website?.default_wp_user_id || '';
+        const shouldAutoCreate = Boolean(req.auto_create_wp_user);
+        const preferredWpId = shouldAutoCreate ? '' : (req.requested_wp_user_id || req.website?.default_wp_user_id || '');
         approveForm.setData({
             approved_wp_role: req.requested_wp_role || req.website?.default_wp_role || 'editor',
             approved_wp_user_id: preferredWpId ? String(preferredWpId) : '',
-            use_default_wp_user: Boolean(preferredWpId && Number(preferredWpId) === Number(req.website?.default_wp_user_id)),
+            use_default_wp_user: !shouldAutoCreate && Boolean(preferredWpId && Number(preferredWpId) === Number(req.website?.default_wp_user_id)),
+            auto_create_wp_user: shouldAutoCreate,
             expires_at: req.requested_expires_at ? req.requested_expires_at.slice(0, 16) : '',
             review_notes: '',
         });
@@ -200,92 +213,107 @@ export default function AccessRequestsIndex({
                             onSubmit={filterQueue}
                             method="GET"
                             action="/access-requests"
-                            className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                            className="flex flex-wrap items-center gap-3 rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs"
                         >
-                            <div className="min-w-[220px] flex-1 space-y-1">
-                                <label htmlFor="ar-search" className="block text-xs font-semibold text-slate-600">
+                            <div className="min-w-[220px] flex-1">
+                                <label htmlFor="ar-search" className="sr-only">
                                     Search Employee, Website, or Reason
                                 </label>
                                 <div className="relative">
                                     {isFiltering ? (
                                         <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
                                     ) : (
-                                        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                                        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" aria-hidden="true" />
                                     )}
                                     <input
                                         id="ar-search"
                                         type="search"
                                         value={qf.search}
                                         onChange={(e) => updateDebounced({ search: e.target.value })}
-                                        placeholder="Live filter access requests…"
-                                        className="min-h-[40px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                                        placeholder="Live search employee, website, or reason…"
+                                        className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-zinc-50/40 pr-3 pl-9 text-sm focus:border-zinc-900 focus:bg-white focus:outline-none"
                                     />
                                 </div>
                             </div>
 
-                            {user?.has_global_company_scope && (
-                                <div className="w-48 space-y-1">
-                                    <label htmlFor="ar-company" className="block text-xs font-semibold text-slate-600">
-                                        Company
-                                    </label>
-                                    <SearchableSelect
-                                        id="ar-company"
-                                        name="company_id"
-                                        value={qf.company_id}
-                                        onChange={(val) => updateInstant({ company_id: val, branch_id: '' })}
-                                        options={buildCompanyFilterOptions(companies)}
-                                        searchPlaceholder="Search company…"
-                                    />
-                                </div>
-                            )}
+                            <FilterToggleButton
+                                activeCount={activeFilterCount}
+                                onClick={() => setShowFilters(true)}
+                                isFiltering={isFiltering}
+                            />
 
-                            {user?.has_global_branch_scope && (
-                                <div className="w-48 space-y-1">
-                                    <label htmlFor="ar-branch" className="block text-xs font-semibold text-slate-600">
-                                        Branch
-                                    </label>
-                                    <SearchableSelect
-                                        id="ar-branch"
-                                        name="branch_id"
-                                        value={qf.branch_id}
-                                        onChange={(val) => updateInstant({ branch_id: val })}
-                                        options={buildBranchFilterOptions(branches)}
-                                        searchPlaceholder="Search branch…"
-                                    />
-                                </div>
-                            )}
-
-                            <div className="w-48 space-y-1">
-                                <label htmlFor="ar-status" className="block text-xs font-semibold text-slate-600">
-                                    Status
-                                </label>
-                                <SearchableSelect
-                                    id="ar-status"
-                                    name="status"
-                                    value={qf.status}
-                                    onChange={(val) => updateInstant({ status: val })}
-                                    options={[
-                                        { value: 'pending', label: `Pending (${pendingIncomingCount})` },
-                                        { value: 'approved', label: 'Approved' },
-                                        { value: 'rejected', label: 'Rejected' },
-                                        { value: 'cancelled', label: 'Cancelled' },
-                                        { value: 'all', label: 'All Requests' },
-                                    ]}
-                                    searchPlaceholder="Search status…"
-                                />
-                            </div>
-
-                            {(qf.search || qf.company_id || qf.branch_id || qf.status !== 'pending') && (
+                            {(qf.search || activeFilterCount > 0) && (
                                 <button
                                     type="button"
                                     onClick={() => reset({ status: 'pending', search: '', company_id: '', branch_id: '' })}
-                                    className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                                    className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                                 >
                                     Reset
                                 </button>
                             )}
                         </form>
                     </search>
+
+                    <FilterDrawer
+                        open={showFilters}
+                        onClose={() => setShowFilters(false)}
+                        title="Filter Access Requests"
+                        activeCount={activeFilterCount}
+                        isFiltering={isFiltering}
+                        onReset={() => reset({ status: 'pending', search: qf.search, company_id: '', branch_id: '' })}
+                    >
+                        {user?.has_global_company_scope && (
+                            <div className="space-y-1.5">
+                                <label htmlFor="ar-company" className="block text-xs font-semibold text-zinc-700">
+                                    Company
+                                </label>
+                                <SearchableSelect
+                                    id="ar-company"
+                                    name="company_id"
+                                    value={qf.company_id}
+                                    onChange={(val) => updateInstant({ company_id: val, branch_id: '' })}
+                                    options={buildCompanyFilterOptions(companies)}
+                                    searchPlaceholder="Search company…"
+                                />
+                            </div>
+                        )}
+
+                        {user?.has_global_branch_scope && (
+                            <div className="space-y-1.5">
+                                <label htmlFor="ar-branch" className="block text-xs font-semibold text-zinc-700">
+                                    Branch
+                                </label>
+                                <SearchableSelect
+                                    id="ar-branch"
+                                    name="branch_id"
+                                    value={qf.branch_id}
+                                    onChange={(val) => updateInstant({ branch_id: val })}
+                                    options={buildBranchFilterOptions(branches)}
+                                    searchPlaceholder="Search branch…"
+                                />
+                            </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                            <label htmlFor="ar-status" className="block text-xs font-semibold text-zinc-700">
+                                Request Status
+                            </label>
+                            <SearchableSelect
+                                id="ar-status"
+                                name="status"
+                                value={qf.status}
+                                onChange={(val) => updateInstant({ status: val })}
+                                options={[
+                                    { value: 'pending', label: `Pending (${pendingIncomingCount})` },
+                                    { value: 'approved', label: 'Approved' },
+                                    { value: 'rejected', label: 'Rejected' },
+                                    { value: 'cancelled', label: 'Cancelled' },
+                                    { value: 'all', label: 'All Requests' },
+                                ]}
+                                searchPlaceholder="Search status…"
+                            />
+                        </div>
+                    </FilterDrawer>
 
                     <ResponsiveTable
                         caption="Employee website access requests"
@@ -315,6 +343,11 @@ export default function AccessRequestsIndex({
                                         {(req.approved_wp_user_login || req.requested_wp_user_login) && (
                                             <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-700">
                                                 @{req.approved_wp_user_login || req.requested_wp_user_login}
+                                            </span>
+                                        )}
+                                        {req.auto_create_wp_user && (
+                                            <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                                Create WP Role
                                             </span>
                                         )}
                                     </div>
@@ -541,15 +574,34 @@ export default function AccessRequestsIndex({
                         selectedUserId={requestForm.data.requested_wp_user_id}
                         selectedRole={requestForm.data.requested_wp_role}
                         wpRoles={wpRoles}
+                        allowCreateRole
+                        autoCreateWpUser={requestForm.data.auto_create_wp_user}
+                        onToggleAutoCreate={(next) => {
+                            if (next) {
+                                requestForm.setData((prev) => ({
+                                    ...prev,
+                                    auto_create_wp_user: true,
+                                    requested_wp_user_id: '',
+                                    requested_wp_role: prev.requested_wp_role || 'editor',
+                                }));
+                            } else {
+                                requestForm.setData((prev) => ({
+                                    ...prev,
+                                    auto_create_wp_user: false,
+                                    requested_wp_user_id: requestSite?.default_wp_user_id ? String(requestSite.default_wp_user_id) : '',
+                                }));
+                            }
+                        }}
                         onSelectUser={(wpUser) => {
                             if (!wpUser) {
-                                requestForm.setData('requested_wp_user_id', '');
+                                requestForm.setData((prev) => ({ ...prev, requested_wp_user_id: '', auto_create_wp_user: false }));
                                 return;
                             }
                             requestForm.setData((prev) => ({
                                 ...prev,
                                 requested_wp_user_id: String(wpUser.id),
                                 requested_wp_role: wpRoles[wpUser.wp_role] ? wpUser.wp_role : prev.requested_wp_role,
+                                auto_create_wp_user: false,
                             }));
                         }}
                         onSelectRoleFallback={(role) => requestForm.setData((prev) => ({ ...prev, requested_wp_role: role, requested_wp_user_id: '' }))}
@@ -640,9 +692,30 @@ export default function AccessRequestsIndex({
                         selectedUserId={approveForm.data.approved_wp_user_id}
                         selectedRole={approveForm.data.approved_wp_role}
                         wpRoles={wpRoles}
+                        allowCreateRole
+                        autoCreateWpUser={approveForm.data.auto_create_wp_user}
+                        onToggleAutoCreate={(next) => {
+                            if (next) {
+                                approveForm.setData((prev) => ({
+                                    ...prev,
+                                    auto_create_wp_user: true,
+                                    approved_wp_user_id: '',
+                                    use_default_wp_user: false,
+                                    approved_wp_role: prev.approved_wp_role || 'editor',
+                                }));
+                            } else {
+                                const defId = approveTarget?.website?.default_wp_user_id ? String(approveTarget.website.default_wp_user_id) : '';
+                                approveForm.setData((prev) => ({
+                                    ...prev,
+                                    auto_create_wp_user: false,
+                                    approved_wp_user_id: defId,
+                                    use_default_wp_user: Boolean(defId),
+                                }));
+                            }
+                        }}
                         onSelectUser={(wpUser) => {
                             if (!wpUser) {
-                                approveForm.setData((prev) => ({ ...prev, approved_wp_user_id: '', use_default_wp_user: false }));
+                                approveForm.setData((prev) => ({ ...prev, approved_wp_user_id: '', use_default_wp_user: false, auto_create_wp_user: false }));
                                 return;
                             }
                             approveForm.setData((prev) => ({
@@ -650,6 +723,7 @@ export default function AccessRequestsIndex({
                                 approved_wp_user_id: String(wpUser.id),
                                 approved_wp_role: wpRoles[wpUser.wp_role] ? wpUser.wp_role : prev.approved_wp_role,
                                 use_default_wp_user: Number(wpUser.id) === Number(approveTarget?.website?.default_wp_user_id),
+                                auto_create_wp_user: false,
                             }));
                         }}
                         onSelectRoleFallback={(role) => approveForm.setData((prev) => ({ ...prev, approved_wp_role: role, approved_wp_user_id: '', use_default_wp_user: false }))}

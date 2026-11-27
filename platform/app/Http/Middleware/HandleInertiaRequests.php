@@ -3,10 +3,13 @@
 namespace App\Http\Middleware;
 
 use App\Models\AccessRequest;
+use App\Models\Branch;
+use App\Models\Company;
 use App\Models\RevocationTask;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
+use App\Models\WorkspaceInvitation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Middleware;
@@ -73,10 +76,14 @@ class HandleInertiaRequests extends Middleware
             }
         }
 
+        $effectiveCompanyId = $user?->effectiveCompanyId();
+        $effectiveBranchId = $user?->effectiveBranchId();
+        $activeWorkspaceMembership = $user?->activeSessionWorkspaceMembership();
+
         $companySummary = null;
-        if ($user && $user->company_id) {
+        if ($user && $effectiveCompanyId) {
             try {
-                $company = $user->company;
+                $company = $activeWorkspaceMembership?->company ?? ($effectiveCompanyId === $user->company_id ? $user->company : Company::query()->find($effectiveCompanyId));
                 if ($company) {
                     $companySummary = [
                         'id' => $company->id,
@@ -94,9 +101,9 @@ class HandleInertiaRequests extends Middleware
         }
 
         $branchSummary = null;
-        if ($user && $user->branch_id) {
+        if ($user && $effectiveBranchId) {
             try {
-                $branch = $user->branch;
+                $branch = $activeWorkspaceMembership?->branch ?? ($effectiveBranchId === $user->branch_id ? $user->branch : Branch::query()->find($effectiveBranchId));
                 if ($branch) {
                     $branchSummary = [
                         'id' => $branch->id,
@@ -111,6 +118,74 @@ class HandleInertiaRequests extends Middleware
             }
         }
 
+        $workspacesList = [];
+        $pendingWorkspaceInvitations = [];
+        if ($user && ! $user->isServerScoped()) {
+            try {
+                if (Schema::hasTable('user_workspace_memberships')) {
+                    $memberships = $user->activeWorkspaceMemberships()
+                        ->with(['company:id,name,code,status', 'branch:id,name,code'])
+                        ->orderByDesc('is_primary')
+                        ->orderBy('id')
+                        ->get();
+
+                    foreach ($memberships as $m) {
+                        if ($m->company && ! $m->company->isActive()) {
+                            continue;
+                        }
+                        $workspacesList[] = [
+                            'id' => $m->id,
+                            'company_id' => $m->company_id,
+                            'company_name' => $m->company?->name,
+                            'company_code' => $m->company?->code,
+                            'branch_id' => $m->branch_id,
+                            'branch_name' => $m->branch?->name,
+                            'branch_code' => $m->branch?->code,
+                            'role' => $m->role,
+                            'role_label' => $m->roleLabel(),
+                            'is_primary' => (bool) $m->is_primary,
+                        ];
+                    }
+                }
+            } catch (\Throwable) {
+                $workspacesList = [];
+            }
+
+            try {
+                if (Schema::hasTable('workspace_invitations')) {
+                    $pendingWorkspaceInvitations = WorkspaceInvitation::query()
+                        ->where('status', WorkspaceInvitation::STATUS_PENDING)
+                        ->where(function ($q) use ($user): void {
+                            $q->where('invited_user_id', $user->id)
+                                ->orWhereRaw('LOWER(email) = ?', [strtolower($user->email)]);
+                        })
+                        ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+                        ->with(['company:id,name,code,status', 'branch:id,name,code', 'inviter:id,name,email'])
+                        ->latest('created_at')
+                        ->get()
+                        ->filter(fn (WorkspaceInvitation $inv) => $inv->company && $inv->company->isActive())
+                        ->values()
+                        ->map(fn (WorkspaceInvitation $inv) => [
+                            'id' => $inv->id,
+                            'company_id' => $inv->company_id,
+                            'company_name' => $inv->company?->name,
+                            'company_code' => $inv->company?->code,
+                            'branch_id' => $inv->branch_id,
+                            'branch_name' => $inv->branch?->name,
+                            'role' => $inv->role,
+                            'role_label' => $inv->roleLabel(),
+                            'note' => $inv->note,
+                            'inviter_name' => $inv->inviter?->name ?? 'Administrator',
+                            'expires_at' => $inv->expires_at?->toIso8601String(),
+                            'created_at' => $inv->created_at?->toIso8601String(),
+                        ])
+                        ->all();
+                }
+            } catch (\Throwable) {
+                $pendingWorkspaceInvitations = [];
+            }
+        }
+
         return [
             ...parent::share($request),
             'appName' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'Techvizo/RMB OneAccess')),
@@ -119,14 +194,20 @@ class HandleInertiaRequests extends Middleware
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
-                    'role' => $user->role,
+                    'role' => $user->effectiveRole(),
+                    'primary_role' => $user->role,
                     'role_label' => $user->roleLabel(),
                     'role_scope' => $user->roleScope(),
                     'has_global_company_scope' => $user->hasGlobalCompanyScope(),
                     'has_global_branch_scope' => $user->hasGlobalBranchScope(),
-                    'company_id' => $user->company_id,
+                    'has_multiple_workspaces' => count($workspacesList) > 1,
+                    'has_multi_company_access' => count(array_unique(array_filter(array_column($workspacesList, 'company_id')))) > 1,
+                    'active_workspace_id' => $activeWorkspaceMembership ? $activeWorkspaceMembership->id : 'all',
+                    'workspaces' => $workspacesList,
+                    'pending_workspace_invitations' => $pendingWorkspaceInvitations,
+                    'company_id' => $effectiveCompanyId,
                     'company' => $companySummary,
-                    'branch_id' => $user->branch_id,
+                    'branch_id' => $effectiveBranchId,
                     'branch' => $branchSummary,
                     'job_title' => $user->job_title,
                     'department' => $user->department,
@@ -135,7 +216,7 @@ class HandleInertiaRequests extends Middleware
                     'permissions' => $user->resolvedPermissions(),
                     'can_view_companies' => $user->hasPermission('companies.view') && $user->hasGlobalCompanyScope(),
                     'can_manage_companies' => $user->hasPermission('companies.manage') && $user->hasGlobalCompanyScope(),
-                    'can_manage_company_settings' => $user->isCompanyScoped() && $user->company_id !== null,
+                    'can_manage_company_settings' => $user->isCompanyScoped() && $effectiveCompanyId !== null,
                     'can_view_branches' => $user->hasPermission('branches.view') && $user->hasGlobalBranchScope(),
                     'can_manage_branches' => $user->hasPermission('branches.manage') && $user->hasGlobalBranchScope(),
                     'can_manage_employees' => $user->hasPermission('employees.view') || $user->hasPermission('employees.manage'),
@@ -148,6 +229,7 @@ class HandleInertiaRequests extends Middleware
                     'can_view_audit' => $user->hasPermission('activity_logs.view_all') || $user->hasPermission('activity_logs.export'),
                     'can_manage_security' => $user->hasPermission('security_audit.view'),
                     'can_manage_integrations' => $user->hasPermission('integrations.manage'),
+                    'can_manage_emails' => $user->isSuperAdmin(),
                     'can_manage_settings' => $user->isSuperAdmin(),
                     'can_manage_roles' => $user->isSuperAdmin(),
                     'is_super_admin' => $user->isSuperAdmin(),
@@ -156,6 +238,7 @@ class HandleInertiaRequests extends Middleware
             'alerts' => [
                 'pending_revocations' => $pendingRevocations,
                 'pending_access_requests' => $pendingAccessRequests,
+                'pending_workspace_invitations' => count($pendingWorkspaceInvitations),
             ],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),

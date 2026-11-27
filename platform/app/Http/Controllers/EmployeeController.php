@@ -9,7 +9,9 @@ use App\Models\Project;
 use App\Models\Role;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Models\UserWorkspaceMembership;
 use App\Models\Website;
+use App\Models\WorkspaceInvitation;
 use App\Services\AuditLogger;
 use App\Services\OffboardingService;
 use Illuminate\Http\RedirectResponse;
@@ -59,8 +61,11 @@ class EmployeeController extends Controller
     private function assertCanMutateEmployee(User $actor, User $employee): void
     {
         abort_unless($actor->hasPermission('employees.manage'), 403);
-        abort_unless($actor->canAccessCompany($employee->company_id), 403, 'You can only manage users inside your own company.');
-        abort_unless($actor->canAccessBranch($employee->branch_id, $employee->company_id), 403, 'You can only manage employees inside your own branch.');
+        abort_unless($employee->isAccessibleToActor($actor), 403, 'You can only manage users inside your own company or branch.');
+
+        if (! $actor->isServerScoped() && $employee->belongsToOtherCompanyThan($actor->effectiveCompanyId())) {
+            abort(403, 'This user also belongs to another company. Global account settings, password, 2FA, suspension, and deletion are restricted to Server Admins. You can manage or remove their workspace access inside your company.');
+        }
 
         if ($employee->isSuperAdmin() && ! $actor->isSuperAdmin()) {
             abort(403, 'Only Server Super Administrators can modify a Server Super Administrator account.');
@@ -94,24 +99,40 @@ class EmployeeController extends Controller
         $companyId = $actor->hasGlobalCompanyScope() ? (string) $request->query('company_id', '') : '';
         $branchId = $actor->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
 
-        $query = $actor->scopeBranchQuery(User::query(), 'users.branch_id')
-            ->with(['company:id,name,code', 'branch:id,name,code'])
+        $query = $actor->scopeUsersInActorScope(User::query())
+            ->with([
+                'company:id,name,code',
+                'branch:id,name,code',
+                'activeWorkspaceMemberships.company:id,name,code',
+                'activeWorkspaceMemberships.branch:id,name,code',
+            ])
             ->withCount(['activeWebsitePermissions as websites_count', 'projects as projects_count']);
 
         if ($isEmployeesOnly) {
-            $query->whereIn('users.role', [User::ROLE_EMPLOYEE, User::ROLE_DEVELOPER]);
+            $query->where(function ($eq): void {
+                $eq->whereIn('users.role', [User::ROLE_EMPLOYEE, User::ROLE_DEVELOPER])
+                    ->orWhereHas('activeWorkspaceMemberships', fn ($mq) => $mq->whereIn('role', [User::ROLE_EMPLOYEE, User::ROLE_DEVELOPER]));
+            });
         }
 
         if ($companyId === 'hq') {
             $query->whereNull('users.company_id');
         } elseif ($companyId !== '') {
-            $query->where('users.company_id', (int) $companyId);
+            $coInt = (int) $companyId;
+            $query->where(function ($cq) use ($coInt): void {
+                $cq->where('users.company_id', $coInt)
+                    ->orWhereHas('activeWorkspaceMemberships', fn ($mq) => $mq->where('company_id', $coInt));
+            });
         }
 
         if ($branchId === 'hq') {
             $query->whereNull('users.branch_id');
         } elseif ($branchId !== '') {
-            $query->where('users.branch_id', (int) $branchId);
+            $brInt = (int) $branchId;
+            $query->where(function ($bq) use ($brInt): void {
+                $bq->where('users.branch_id', $brInt)
+                    ->orWhereHas('activeWorkspaceMemberships', fn ($mq) => $mq->where('branch_id', $brInt));
+            });
         }
 
         if ($search !== '') {
@@ -140,33 +161,71 @@ class EmployeeController extends Controller
         }
 
         $employees = $query->orderByDesc('is_active')->orderBy('name')->paginate(20)->withQueryString()
-            ->through(fn (User $u) => [
-                'id' => $u->id,
-                'name' => $u->name,
-                'email' => $u->email,
-                'role' => $u->role,
-                'role_label' => $u->roleLabel(),
-                'company_id' => $u->company_id,
-                'company' => $u->company?->only(['id', 'name', 'code']),
-                'branch_id' => $u->branch_id,
-                'branch' => $u->branch?->only(['id', 'name', 'code']),
-                'job_title' => $u->job_title,
-                'department' => $u->department,
-                'phone' => $u->phone,
-                'is_active' => $u->is_active,
-                'two_factor_enabled' => $u->hasTwoFactorEnabled(),
-                'two_factor_app_enabled' => $u->hasAppTwoFactorEnabled(),
-                'two_factor_email_enabled' => $u->hasEmailTwoFactorEnabled(),
-                'websites_count' => $u->websites_count,
-                'projects_count' => $u->projects_count,
-                'last_login_at' => $u->last_login_at?->toIso8601String(),
-                'deactivated_at' => $u->deactivated_at?->toIso8601String(),
-                'created_at' => $u->created_at?->toIso8601String(),
-                'can_manage' => $actor->hasPermission('employees.manage')
-                    && $u->id !== $actor->id
-                    && (! $u->isSuperAdmin() || $actor->isSuperAdmin())
-                    && ($actor->isSuperAdmin() || $u->roleHierarchyLevel() <= $actor->roleHierarchyLevel()),
-            ]);
+            ->through(function (User $u) use ($actor): array {
+                $isSharedCrossCompany = ! $actor->isServerScoped() && $u->belongsToOtherCompanyThan($actor->effectiveCompanyId());
+                $visibleMemberships = $u->activeWorkspaceMemberships
+                    ->filter(fn (UserWorkspaceMembership $m) => $actor->isServerScoped() || ($actor->canAccessCompany($m->company_id) && $actor->canAccessBranch($m->branch_id, $m->company_id)))
+                    ->values();
+
+                return [
+                    'id' => $u->id,
+                    'name' => $u->name,
+                    'email' => $u->email,
+                    'role' => $u->role,
+                    'role_label' => $u->roleLabel(),
+                    'company_id' => $u->company_id,
+                    'company' => $u->company && ($actor->isServerScoped() || $actor->canAccessCompany($u->company_id))
+                        ? $u->company->only(['id', 'name', 'code'])
+                        : ($visibleMemberships->first()?->company?->only(['id', 'name', 'code']) ?? null),
+                    'branch_id' => $u->branch_id,
+                    'branch' => $u->branch && ($actor->isServerScoped() || $actor->canAccessBranch($u->branch_id, $u->company_id))
+                        ? $u->branch->only(['id', 'name', 'code'])
+                        : ($visibleMemberships->first()?->branch?->only(['id', 'name', 'code']) ?? null),
+                    'workspaces_count' => $visibleMemberships->count(),
+                    'is_shared_multi_company' => $isSharedCrossCompany,
+                    'job_title' => $u->job_title,
+                    'department' => $u->department,
+                    'phone' => $u->phone,
+                    'is_active' => $u->is_active,
+                    'two_factor_enabled' => $u->hasTwoFactorEnabled(),
+                    'two_factor_app_enabled' => $u->hasAppTwoFactorEnabled(),
+                    'two_factor_email_enabled' => $u->hasEmailTwoFactorEnabled(),
+                    'websites_count' => $u->websites_count,
+                    'projects_count' => $u->projects_count,
+                    'last_login_at' => $u->last_login_at?->toIso8601String(),
+                    'deactivated_at' => $u->deactivated_at?->toIso8601String(),
+                    'created_at' => $u->created_at?->toIso8601String(),
+                    'can_manage' => $actor->hasPermission('employees.manage')
+                        && ! $isSharedCrossCompany
+                        && $u->id !== $actor->id
+                        && (! $u->isSuperAdmin() || $actor->isSuperAdmin())
+                        && ($actor->isSuperAdmin() || $u->roleHierarchyLevel() <= $actor->roleHierarchyLevel()),
+                ];
+            });
+
+        $pendingInvitations = $actor->hasPermission('employees.manage')
+            ? $actor->scopeCompanyQuery(WorkspaceInvitation::query())
+                ->where('status', WorkspaceInvitation::STATUS_PENDING)
+                ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+                ->when($actor->isBranchScoped(), fn ($q) => $q->where('branch_id', $actor->effectiveBranchId()))
+                ->with(['company:id,name,code', 'branch:id,name,code', 'inviter:id,name'])
+                ->latest('created_at')
+                ->limit(25)
+                ->get()
+                ->map(fn (WorkspaceInvitation $inv) => [
+                    'id' => $inv->id,
+                    'email' => $inv->email,
+                    'company' => $inv->company?->only(['id', 'name', 'code']),
+                    'branch' => $inv->branch?->only(['id', 'name', 'code']),
+                    'role' => $inv->role,
+                    'role_label' => $inv->roleLabel(),
+                    'note' => $inv->note,
+                    'inviter_name' => $inv->inviter?->name ?? 'Administrator',
+                    'expires_at' => $inv->expires_at?->toIso8601String(),
+                    'created_at' => $inv->created_at?->toIso8601String(),
+                ])
+                ->values()
+            : collect();
 
         $assignableRoles = Role::assignableMapFor($actor);
         if ($isEmployeesOnly) {
@@ -202,6 +261,10 @@ class EmployeeController extends Controller
             'branches' => $branches,
             'allBranches' => $allBranches,
             'canManageEmployees' => $actor->hasPermission('employees.manage'),
+            'pendingInvitations' => $pendingInvitations,
+            'inviteRoles' => collect(Role::assignableMapFor($actor))
+                ->filter(fn ($label, $slug) => (Role::findBySlug($slug)?->scope ?? Role::SCOPE_BRANCH) !== Role::SCOPE_SERVER)
+                ->all(),
             'userManagementPolicy' => $this->userManagementPolicyFor($actor),
             'filters' => [
                 'search' => $search,
@@ -296,6 +359,8 @@ class EmployeeController extends Controller
             'is_active' => true,
         ]);
 
+        $employee->ensurePrimaryWorkspaceSynced($actor->id);
+
         $this->audit->log('employee', 'employee.created', "Created employee account {$employee->email} ({$employee->roleLabel()}).", [
             'actor_id' => $actor->id,
             'target_user_id' => $employee->id,
@@ -313,14 +378,20 @@ class EmployeeController extends Controller
         $actor = $request->user();
         abort_unless(
             ($actor->hasPermission('employees.view') || $actor->hasPermission('employees.manage'))
-            && $actor->canAccessCompany($employee->company_id)
-            && $actor->canAccessBranch($employee->branch_id, $employee->company_id),
+            && $employee->isAccessibleToActor($actor),
             403
         );
 
+        $employee->ensurePrimaryWorkspaceSynced();
         $employee->load(['company:id,name,code', 'branch:id,name,code']);
 
+        $isSharedMultiCompany = ! $actor->isServerScoped() && $employee->belongsToOtherCompanyThan($actor->effectiveCompanyId());
+        $scopedSiteIds = $actor->isServerScoped()
+            ? null
+            : $actor->scopeBranchQuery(Website::query())->pluck('id');
+
         $permissions = $employee->websitePermissions()
+            ->when($scopedSiteIds !== null, fn ($q) => $q->whereIn('website_id', $scopedSiteIds))
             ->with(['website:id,name,url,platform_type,connection_status,project_id', 'website.project:id,name', 'granter:id,name'])
             ->orderByDesc('is_active')
             ->orderByDesc('created_at')
@@ -347,9 +418,11 @@ class EmployeeController extends Controller
                 'notes' => $p->notes,
             ]);
 
-        $projects = $employee->projects()->get(['projects.id', 'projects.name', 'projects.code', 'projects.client_name', 'projects.status']);
+        $projects = $actor->scopeBranchQuery($employee->projects()->getQuery(), 'projects.branch_id', 'projects.company_id')
+            ->get(['projects.id', 'projects.name', 'projects.code', 'projects.client_name', 'projects.status']);
 
         $revocations = $employee->revocationTasks()
+            ->when($scopedSiteIds !== null, fn ($q) => $q->whereIn('website_id', $scopedSiteIds))
             ->with(['website:id,name,url', 'triggeredBy:id,name'])
             ->latest('created_at')
             ->paginate(10, ['*'], 'rev_page')
@@ -369,6 +442,7 @@ class EmployeeController extends Controller
             ->where(function ($q) use ($employee): void {
                 $q->where('actor_id', $employee->id)->orWhere('target_user_id', $employee->id);
             })
+            ->when(! $actor->isServerScoped(), fn ($q) => $actor->scopeBranchQuery($q, 'activity_logs.branch_id', 'activity_logs.company_id'))
             ->with(['actor:id,name,email', 'website:id,name,url'])
             ->latest('created_at')
             ->paginate(10, ['*'], 'logs_page')
@@ -392,13 +466,9 @@ class EmployeeController extends Controller
 
         $availableSitesQuery = $actor->scopeBranchQuery(Website::query())->where('is_active', true);
         $availableProjectsQuery = $actor->scopeBranchQuery(Project::query())->where('status', Project::STATUS_ACTIVE);
-        if (! $employee->isServerScoped() && $employee->company_id !== null) {
-            $availableSitesQuery->where('company_id', $employee->company_id);
-            $availableProjectsQuery->where('company_id', $employee->company_id);
-        }
-        if ($employee->isBranchScoped() && $employee->branch_id !== null) {
-            $availableSitesQuery->where('branch_id', $employee->branch_id);
-            $availableProjectsQuery->where('branch_id', $employee->branch_id);
+        if (! $employee->isServerScoped()) {
+            $employee->scopeBranchQuery($availableSitesQuery, 'websites.branch_id', 'websites.company_id');
+            $employee->scopeBranchQuery($availableProjectsQuery, 'projects.branch_id', 'projects.company_id');
         }
 
         $companies = $actor->hasGlobalCompanyScope()
@@ -410,7 +480,39 @@ class EmployeeController extends Controller
             : collect();
 
         $canMutate = $actor->hasPermission('employees.manage')
+            && ! $isSharedMultiCompany
             && ($actor->isSuperAdmin() || (! $employee->isSuperAdmin() && $employee->roleHierarchyLevel() <= $actor->roleHierarchyLevel()));
+
+        $canAssignWorkspaces = $actor->hasPermission('employees.manage')
+            && ! $employee->isServerScoped()
+            && ($actor->hasGlobalCompanyScope() || $actor->isCompanyScoped());
+
+        $employeeWorkspaces = $employee->activeWorkspaceMemberships()
+            ->with(['company:id,name,code,status', 'branch:id,name,code', 'granter:id,name'])
+            ->orderByDesc('is_primary')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (UserWorkspaceMembership $m) => $actor->isServerScoped() || ($actor->canAccessCompany($m->company_id) && $actor->canAccessBranch($m->branch_id, $m->company_id)))
+            ->values()
+            ->map(fn (UserWorkspaceMembership $m) => [
+                'id' => $m->id,
+                'company_id' => $m->company_id,
+                'company' => $m->company?->only(['id', 'name', 'code', 'status']),
+                'branch_id' => $m->branch_id,
+                'branch' => $m->branch?->only(['id', 'name', 'code']),
+                'role' => $m->role,
+                'role_label' => $m->roleLabel(),
+                'is_primary' => (bool) $m->is_primary,
+                'granted_by' => $m->granter?->name,
+                'created_at' => $m->created_at?->toIso8601String(),
+                'can_remove' => $actor->hasPermission('employees.manage')
+                    && $employee->activeWorkspaceMemberships()->count() > 1
+                    && ($actor->hasGlobalCompanyScope() || ($actor->canAccessCompany($m->company_id) && $actor->canAccessBranch($m->branch_id, $m->company_id))),
+            ]);
+
+        $nonServerRoles = collect(Role::assignableMapFor($actor))
+            ->filter(fn ($label, $slug) => (Role::findBySlug($slug)?->scope ?? Role::SCOPE_BRANCH) !== Role::SCOPE_SERVER)
+            ->all();
 
         return Inertia::render('Employees/Show', [
             'employee' => [
@@ -420,9 +522,9 @@ class EmployeeController extends Controller
                 'role' => $employee->role,
                 'role_label' => $employee->roleLabel(),
                 'company_id' => $employee->company_id,
-                'company' => $employee->company?->only(['id', 'name', 'code']),
+                'company' => ($actor->isServerScoped() || $actor->canAccessCompany($employee->company_id)) ? $employee->company?->only(['id', 'name', 'code']) : null,
                 'branch_id' => $employee->branch_id,
-                'branch' => $employee->branch?->only(['id', 'name', 'code']),
+                'branch' => ($actor->isServerScoped() || $actor->canAccessBranch($employee->branch_id, $employee->company_id)) ? $employee->branch?->only(['id', 'name', 'code']) : null,
                 'job_title' => $employee->job_title,
                 'department' => $employee->department,
                 'phone' => $employee->phone,
@@ -435,6 +537,10 @@ class EmployeeController extends Controller
                 'deactivated_at' => $employee->deactivated_at?->toIso8601String(),
                 'created_at' => $employee->created_at?->toIso8601String(),
             ],
+            'workspaces' => $employeeWorkspaces,
+            'isSharedMultiCompany' => $isSharedMultiCompany,
+            'canAssignWorkspaces' => $canAssignWorkspaces,
+            'workspaceRoles' => $nonServerRoles,
             'permissions' => $permissions,
             'projects' => $projects,
             'revocations' => $revocations,
@@ -547,6 +653,7 @@ class EmployeeController extends Controller
         }
 
         $employee->update($updateData);
+        $employee->ensurePrimaryWorkspaceSynced($actor->id);
 
         $this->audit->log('employee', 'employee.updated', "Updated employee {$employee->email} ({$employee->roleLabel()}).", [
             'actor_id' => $actor->id,

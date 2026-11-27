@@ -9,6 +9,7 @@ use App\Http\Controllers\CodeCheckController;
 use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\CsvImportController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\EmailSettingsController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\InstallController;
 use App\Http\Controllers\IntegrationSettingsController;
@@ -20,6 +21,7 @@ use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SecurityAuditController;
 use App\Http\Controllers\SystemSettingsController;
 use App\Http\Controllers\WebsiteController;
+use App\Http\Controllers\WorkspaceMembershipController;
 use Illuminate\Support\Facades\Route;
 
 // Built-in cPanel-friendly Web Installer (locked automatically once installed)
@@ -53,8 +55,11 @@ Route::middleware(['auth', 'active'])->group(function (): void {
 Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::redirect('/', '/dashboard');
 
-    // 1. Centralised Dashboard
+    // 1. Centralised Dashboard & Active Workspace Switcher / Invitations
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::post('/workspace/switch', [WorkspaceMembershipController::class, 'switchWorkspace'])->name('workspace.switch');
+    Route::post('/workspace-invitations/{invitation}/accept', [WorkspaceMembershipController::class, 'acceptInvitation'])->name('workspace-invitations.accept');
+    Route::post('/workspace-invitations/{invitation}/decline', [WorkspaceMembershipController::class, 'declineInvitation'])->name('workspace-invitations.decline');
 
     // 1-alt. Universal CSV Import & Demo Template Downloads + Live Unique Code Validation
     Route::get('/codes/check', [CodeCheckController::class, 'check'])
@@ -123,6 +128,10 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::middleware('permission:employees.manage')->group(function (): void {
         Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
         Route::put('/employees/{employee}', [EmployeeController::class, 'update'])->name('employees.update');
+        Route::post('/employees/{employee}/workspaces', [WorkspaceMembershipController::class, 'storeMembership'])->name('employees.workspaces.store');
+        Route::delete('/employees/{employee}/workspaces/{membership}', [WorkspaceMembershipController::class, 'destroyMembership'])->name('employees.workspaces.destroy');
+        Route::post('/workspace-invitations', [WorkspaceMembershipController::class, 'sendInvitation'])->name('workspace-invitations.store');
+        Route::delete('/workspace-invitations/{invitation}', [WorkspaceMembershipController::class, 'revokeInvitation'])->name('workspace-invitations.destroy');
         Route::post('/employees/{employee}/suspend', [EmployeeController::class, 'suspend'])->name('employees.suspend');
         Route::post('/employees/{employee}/deactivate', [EmployeeController::class, 'deactivate'])->name('employees.deactivate');
         Route::post('/employees/{employee}/activate', [EmployeeController::class, 'activate'])->name('employees.activate');
@@ -208,6 +217,15 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::put('/roles/{role}', [RoleController::class, 'update'])->name('roles.update');
         Route::post('/roles/{role}/reset', [RoleController::class, 'resetDefaults'])->name('roles.reset');
         Route::delete('/roles/{role}', [RoleController::class, 'destroy'])->name('roles.destroy');
+
+        Route::get('/email-settings', [EmailSettingsController::class, 'index'])->name('email-settings.index');
+        Route::put('/email-settings', [EmailSettingsController::class, 'updateSettings'])->name('email-settings.update');
+        Route::post('/email-settings/test', [EmailSettingsController::class, 'sendTest'])->name('email-settings.test');
+        Route::post('/email-settings/templates', [EmailSettingsController::class, 'storeTemplate'])->name('email-templates.store');
+        Route::put('/email-settings/templates/{emailTemplate}', [EmailSettingsController::class, 'updateTemplate'])->name('email-templates.update');
+        Route::post('/email-settings/templates/{emailTemplate}/reset', [EmailSettingsController::class, 'resetTemplate'])->name('email-templates.reset');
+        Route::post('/email-settings/templates/{emailTemplate}/test', [EmailSettingsController::class, 'sendTemplateTest'])->name('email-templates.test');
+        Route::delete('/email-settings/templates/{emailTemplate}', [EmailSettingsController::class, 'destroyTemplate'])->name('email-templates.destroy');
 
         Route::get('/settings', [SystemSettingsController::class, 'index'])->name('settings.index');
         Route::put('/settings', [SystemSettingsController::class, 'update'])->name('settings.update');

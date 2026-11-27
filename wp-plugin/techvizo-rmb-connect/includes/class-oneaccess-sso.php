@@ -51,9 +51,104 @@ class OneAccess_SSO {
         // Sync any background-rotated encrypted credentials to OneAccess cleanly at shutdown
         add_action( 'shutdown', array( __CLASS__, 'flush_rotated_credentials_to_platform' ), 98 );
 
+        // Block direct access to wp-login.php when enabled in OneAccess security policy
+        add_action( 'login_init', array( $this, 'guard_wp_login_page' ), 1 );
+
         // Block native WordPress password login & password reset for revoked/managed OneAccess accounts
         add_filter( 'authenticate', array( $this, 'guard_managed_account_login' ), 30, 3 );
         add_filter( 'allow_password_reset', array( $this, 'block_managed_password_reset' ), 10, 2 );
+    }
+
+    /**
+     * Block direct access to /wp-login.php with a branded OneAccess portal page when enabled.
+     * Allows logout, password-protected public posts, OneAccess SSO callback, and emergency wp-config bypass.
+     */
+    public function guard_wp_login_page() {
+        if ( self::$in_sso_login ) {
+            return;
+        }
+        if ( wp_doing_cron() || wp_doing_ajax() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+            return;
+        }
+        if ( defined( 'ONEACCESS_BYPASS_LOGIN_BLOCK' ) && ONEACCESS_BYPASS_LOGIN_BLOCK ) {
+            return;
+        }
+
+        $settings = OneAccess_Storage::get_settings();
+        if ( empty( $settings['connected'] ) ) {
+            return;
+        }
+
+        $policy = OneAccess_Storage::get_security_policy();
+        if ( empty( $policy['block_wp_login_page'] ) ) {
+            return;
+        }
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : 'login';
+        if ( in_array( $action, array( 'logout', 'postpass' ), true ) ) {
+            return;
+        }
+
+        $platform_name = ! empty( $settings['platform_name'] ) ? (string) $settings['platform_name'] : 'Techvizo/RMB OneAccess';
+        $platform_url  = ! empty( $policy['block_wp_login_platform_url'] )
+            ? (string) $policy['block_wp_login_platform_url']
+            : ( ! empty( $settings['platform_url'] ) ? (string) $settings['platform_url'] : '' );
+        $message       = ! empty( $policy['block_wp_login_message'] )
+            ? (string) $policy['block_wp_login_message']
+            : 'Direct WordPress login is disabled by OneAccess security policy. Please sign in through the OneAccess platform portal to access this website.';
+        $site_name     = get_bloginfo( 'name' );
+
+        OneAccess_Storage::log_event(
+            'login_page.blocked',
+            'blocked',
+            'Blocked direct access to wp-login.php (' . strtoupper( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) . ', action=' . $action . ').'
+        );
+
+        if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+            define( 'DONOTCACHEPAGE', true );
+        }
+        status_header( 403 );
+        nocache_headers();
+        if ( ! headers_sent() ) {
+            header( 'Content-Type: text/html; charset=utf-8' );
+            header( 'X-Robots-Tag: noindex, nofollow' );
+            header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
+        }
+
+        echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<meta name="robots" content="noindex,nofollow">'
+            . '<title>' . esc_html( $site_name . ' — Direct Login Disabled' ) . '</title>'
+            . '<style>'
+            . '*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;'
+            . 'background:#f4f5f7;color:#18181b;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}'
+            . '.card{width:100%;max-width:460px;background:#fff;border:1px solid #e4e4e7;border-radius:18px;padding:32px;'
+            . 'box-shadow:0 12px 32px rgba(24,24,27,.07);text-align:center;}'
+            . '.badge{width:52px;height:52px;margin:0 auto 18px;border-radius:14px;background:#09090b;color:#fff;'
+            . 'display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;}'
+            . 'h1{margin:0 0 8px;font-size:20px;line-height:1.3;color:#09090b;}'
+            . '.site{margin:0 0 18px;font-size:12px;font-weight:600;color:#71717a;text-transform:uppercase;letter-spacing:.06em;}'
+            . '.msg{margin:0 0 24px;font-size:14px;line-height:1.65;color:#3f3f46;background:#fafafa;border:1px solid #e4e4e7;'
+            . 'border-radius:12px;padding:14px 16px;text-align:left;}'
+            . '.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 22px;'
+            . 'border-radius:12px;background:#09090b;color:#fff;text-decoration:none;font-size:14px;font-weight:600;}'
+            . '.btn:hover{background:#27272a;}'
+            . '.url{margin-top:12px;font-size:11px;color:#71717a;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}'
+            . '.foot{margin-top:22px;padding-top:16px;border-top:1px solid #f4f4f5;font-size:11px;color:#a1a1aa;}'
+            . '</style></head><body><main class="card">'
+            . '<div class="badge" aria-hidden="true">&#128274;</div>'
+            . '<p class="site">' . esc_html( $site_name ) . '</p>'
+            . '<h1>Direct WordPress Login Disabled</h1>'
+            . '<div class="msg">' . nl2br( esc_html( $message ) ) . '</div>';
+
+        if ( $platform_url !== '' ) {
+            echo '<a class="btn" href="' . esc_url( $platform_url ) . '">Sign in via ' . esc_html( $platform_name ) . ' &rarr;</a>'
+                . '<div class="url">' . esc_html( $platform_url ) . '</div>';
+        }
+
+        echo '<div class="foot">Protected by ' . esc_html( $platform_name ) . '</div>'
+            . '</main></body></html>';
+        exit;
     }
 
     public function handle_sso_callback() {
@@ -304,9 +399,177 @@ class OneAccess_SSO {
             }
         }
 
+        // 5. Auto-provision a dedicated OneAccess-managed WordPress account when explicitly authorized
+        if ( ! empty( $payload['auto_create_wp_user'] ) ) {
+            $provisioned = self::provision_managed_user( $payload, $wp_role, $settings );
+            if ( is_wp_error( $provisioned ) ) {
+                return $provisioned;
+            }
+            return $provisioned['user'];
+        }
+
         return new WP_Error(
             'no_matching_wp_user',
-            "No existing WordPress user found for role '{$wp_role}' on this website. Assign a specific existing WordPress user in OneAccess or create one in WordPress Users."
+            "No existing WordPress user found for role '{$wp_role}' on this website. Assign a specific existing WordPress user, enable 'Create Role Account' in OneAccess, or create one in WordPress Users."
+        );
+    }
+
+    /**
+     * Create (or update/unlock) a secure OneAccess-managed WordPress user holding the requested role.
+     * Never modifies or downgrades existing non-managed WordPress accounts (such as client owner admins).
+     *
+     * @param  array<string, mixed> $payload
+     * @param  string               $wp_role
+     * @param  array<string, mixed> $settings
+     * @return array{user: WP_User, created: bool}|WP_Error
+     */
+    public static function provision_managed_user( array $payload, $wp_role, array $settings ) {
+        $role          = sanitize_key( (string) $wp_role );
+        $allowed_roles = is_array( $settings['allowed_roles'] )
+            ? $settings['allowed_roles']
+            : array( 'administrator', 'shop_manager', 'editor', 'author', 'contributor', 'subscriber' );
+
+        if ( ! in_array( $role, $allowed_roles, true ) || ! get_role( $role ) ) {
+            return new WP_Error(
+                'role_not_available',
+                "WordPress role '{$role}' is not installed or allowed on this website."
+            );
+        }
+
+        $employee_id    = isset( $payload['employee_id'] ) ? absint( $payload['employee_id'] ) : 0;
+        $employee_email = isset( $payload['employee_email'] ) ? sanitize_email( (string) $payload['employee_email'] ) : '';
+        $employee_name  = isset( $payload['employee_name'] ) ? sanitize_text_field( (string) $payload['employee_name'] ) : '';
+
+        // 1. Reuse existing OneAccess-managed user for this employee if already created
+        if ( $employee_id > 0 ) {
+            $existing = get_users(
+                array(
+                    'meta_key'   => '_oneaccess_employee_id',
+                    'meta_value' => (string) $employee_id,
+                    'number'     => 1,
+                )
+            );
+            if ( ! empty( $existing ) && $existing[0] instanceof WP_User && $existing[0]->exists() ) {
+                $wp_user = $existing[0];
+                if ( get_user_meta( $wp_user->ID, '_oneaccess_managed', true ) === '1' ) {
+                    delete_user_meta( $wp_user->ID, '_oneaccess_revoked' );
+                    $wp_user->set_role( $role );
+                    update_user_meta( $wp_user->ID, '_oneaccess_role', $role );
+                    if ( $employee_name !== '' && $wp_user->display_name !== $employee_name ) {
+                        wp_update_user(
+                            array(
+                                'ID'           => $wp_user->ID,
+                                'display_name' => $employee_name,
+                            )
+                        );
+                    }
+                    clean_user_cache( $wp_user->ID );
+                    $refreshed = get_user_by( 'id', $wp_user->ID );
+
+                    return array(
+                        'user'    => ( $refreshed instanceof WP_User ) ? $refreshed : $wp_user,
+                        'created' => false,
+                    );
+                }
+            }
+        }
+
+        if ( ! function_exists( 'wp_generate_password' ) ) {
+            require_once ABSPATH . WPINC . '/pluggable.php';
+        }
+
+        // Build clean, collision-free username
+        $base_raw = '';
+        if ( $employee_email !== '' && strpos( $employee_email, '@' ) !== false ) {
+            $base_raw = substr( $employee_email, 0, strpos( $employee_email, '@' ) );
+        } elseif ( $employee_name !== '' ) {
+            $base_raw = $employee_name;
+        } else {
+            $base_raw = 'user';
+        }
+        $base_login = sanitize_user( 'oa_' . preg_replace( '/[^a-z0-9._-]+/i', '_', strtolower( $base_raw ) ) . '_' . $role, true );
+        $base_login = trim( substr( $base_login, 0, 48 ), '._-' );
+        if ( $base_login === '' ) {
+            $base_login = 'oa_' . $role;
+        }
+
+        $login   = $base_login;
+        $attempt = 0;
+        while ( username_exists( $login ) && $attempt < 20 ) {
+            $attempt++;
+            $login = substr( $base_login, 0, 42 ) . '_' . $attempt;
+        }
+        if ( username_exists( $login ) ) {
+            $login = 'oa_' . $role . '_' . wp_rand( 10000, 99999 );
+        }
+
+        // Use employee email if available and unused; otherwise build a safe non-colliding alias
+        // so we never hijack or alter a client's real WordPress administrator account.
+        $target_email = is_email( $employee_email ) ? $employee_email : '';
+        if ( $target_email === '' || email_exists( $target_email ) ) {
+            $host = wp_parse_url( home_url(), PHP_URL_HOST );
+            $host = is_string( $host ) && $host !== '' ? preg_replace( '/[^a-z0-9.-]/i', '', strtolower( $host ) ) : 'oneaccess.local';
+            if ( strpos( $host, '.' ) === false ) {
+                $host .= '.local';
+            }
+
+            if ( $target_email !== '' && strpos( $target_email, '@' ) !== false ) {
+                list( $local_part, $domain_part ) = explode( '@', $target_email, 2 );
+                $alias = sanitize_email( $local_part . '+oa-' . $role . '-' . ( $employee_id ?: wp_rand( 100, 999 ) ) . '@' . $domain_part );
+                if ( is_email( $alias ) && ! email_exists( $alias ) ) {
+                    $target_email = $alias;
+                } else {
+                    $target_email = sanitize_email( $login . '@' . $host );
+                }
+            } else {
+                $target_email = sanitize_email( $login . '@' . $host );
+            }
+        }
+
+        $display = $employee_name !== '' ? $employee_name : ucfirst( $role ) . ' (OneAccess)';
+        $new_id  = wp_insert_user(
+            array(
+                'user_login'   => $login,
+                'user_pass'    => wp_generate_password( 32, true, true ),
+                'user_email'   => $target_email,
+                'display_name' => $display,
+                'nickname'     => $display,
+                'role'         => $role,
+            )
+        );
+
+        if ( is_wp_error( $new_id ) ) {
+            return $new_id;
+        }
+
+        $uid = absint( $new_id );
+        update_user_meta( $uid, '_oneaccess_managed', '1' );
+        if ( $employee_id > 0 ) {
+            update_user_meta( $uid, '_oneaccess_employee_id', (string) $employee_id );
+        }
+        update_user_meta( $uid, '_oneaccess_role', $role );
+        update_user_meta( $uid, '_oneaccess_created_at', gmdate( 'c' ) );
+
+        $created_user = get_user_by( 'id', $uid );
+        if ( ! ( $created_user instanceof WP_User ) || ! $created_user->exists() ) {
+            return new WP_Error( 'provision_lookup_failed', 'Managed WordPress user was created but could not be loaded.' );
+        }
+
+        OneAccess_Storage::log_event(
+            'wp.user_provisioned',
+            'success',
+            'Auto-created OneAccess-managed WordPress user @' . $created_user->user_login . ' with role ' . $role . '.',
+            array(
+                'employee_id'    => $employee_id,
+                'employee_email' => $employee_email,
+                'wp_user_id'     => $created_user->ID,
+                'wp_role'        => $role,
+            )
+        );
+
+        return array(
+            'user'    => $created_user,
+            'created' => true,
         );
     }
 

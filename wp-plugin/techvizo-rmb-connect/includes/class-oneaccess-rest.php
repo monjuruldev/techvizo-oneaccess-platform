@@ -62,6 +62,7 @@ class OneAccess_REST {
             'restore'            => array( 'method' => array( $this, 'handle_restore' ), 'allow_http' => false ),
             'rotate-secret'      => array( 'method' => array( $this, 'handle_rotate_secret' ), 'allow_http' => true ),
             'rotate-wp-password' => array( 'method' => array( $this, 'handle_rotate_wp_password' ), 'allow_http' => false ),
+            'provision-user'     => array( 'method' => array( $this, 'handle_provision_user' ), 'allow_http' => false ),
             'disconnect'         => array( 'method' => array( $this, 'handle_disconnect' ), 'allow_http' => true ),
         );
 
@@ -176,6 +177,18 @@ class OneAccess_REST {
                 'callback'            => array( $this, 'handle_rotate_wp_password' ),
                 'permission_callback' => function ( WP_REST_Request $req ) {
                     return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/rotate-wp-password' );
+                },
+            )
+        );
+
+        register_rest_route(
+            $namespace,
+            '/provision-user',
+            array(
+                'methods'             => WP_REST_Server::CREATABLE,
+                'callback'            => array( $this, 'handle_provision_user' ),
+                'permission_callback' => function ( WP_REST_Request $req ) {
+                    return OneAccess_Crypto::verify_rest_request( $req, '/wp-json/oneaccess/v1/provision-user' );
                 },
             )
         );
@@ -410,6 +423,50 @@ class OneAccess_REST {
                 'status'                 => 'rotated',
                 'wp_user_id'             => (int) $wp_user->ID,
                 'wp_rotated_credentials' => $exported,
+            ),
+            200
+        );
+    }
+
+    /**
+     * Provision (or update role for) a OneAccess-managed WordPress user directly from OneAccess
+     * when assigning website access or approving an access request for a role that does not yet exist on the site.
+     */
+    public function handle_provision_user( WP_REST_Request $request ) {
+        $params   = $request->get_json_params();
+        $wp_role  = is_array( $params ) && isset( $params['wp_role'] ) ? sanitize_key( (string) $params['wp_role'] ) : '';
+        $settings = OneAccess_Storage::get_settings();
+
+        if ( $wp_role === '' ) {
+            return new WP_REST_Response( array( 'message' => 'WordPress role is required.' ), 422 );
+        }
+
+        $result = OneAccess_SSO::provision_managed_user( is_array( $params ) ? $params : array(), $wp_role, $settings );
+        if ( is_wp_error( $result ) ) {
+            return new WP_REST_Response(
+                array(
+                    'code'    => $result->get_error_code(),
+                    'message' => $result->get_error_message(),
+                ),
+                422
+            );
+        }
+
+        /** @var WP_User $wp_user */
+        $wp_user = $result['user'];
+
+        return new WP_REST_Response(
+            array(
+                'status'   => $result['created'] ? 'created' : 'updated',
+                'created'  => (bool) $result['created'],
+                'wp_user'  => array(
+                    'id'           => (int) $wp_user->ID,
+                    'user_login'   => (string) $wp_user->user_login,
+                    'user_email'   => (string) $wp_user->user_email,
+                    'display_name' => (string) ( $wp_user->display_name ?: $wp_user->user_login ),
+                    'wp_role'      => $wp_role,
+                ),
+                'wp_users' => self::collect_wp_users(),
             ),
             200
         );

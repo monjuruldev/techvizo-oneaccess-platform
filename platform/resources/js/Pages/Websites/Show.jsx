@@ -94,6 +94,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
         wp_role: website.default_wp_role && wpRoles[website.default_wp_role] ? website.default_wp_role : 'administrator',
         wp_user_id: website.default_wp_user_id ? String(website.default_wp_user_id) : '',
         use_default_wp_user: true,
+        auto_create_wp_user: false,
         expires_at: '',
         notes: '',
     });
@@ -786,9 +787,29 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         selectedUserId={grantForm.data.wp_user_id}
                         selectedRole={grantForm.data.wp_role}
                         wpRoles={wpRoles}
+                        allowCreateRole
+                        autoCreateWpUser={grantForm.data.auto_create_wp_user}
+                        onToggleAutoCreate={(next) => {
+                            if (next) {
+                                grantForm.setData((prev) => ({
+                                    ...prev,
+                                    auto_create_wp_user: true,
+                                    wp_user_id: '',
+                                    use_default_wp_user: false,
+                                    wp_role: prev.wp_role || 'editor',
+                                }));
+                            } else {
+                                grantForm.setData((prev) => ({
+                                    ...prev,
+                                    auto_create_wp_user: false,
+                                    wp_user_id: website.default_wp_user_id ? String(website.default_wp_user_id) : '',
+                                    use_default_wp_user: Boolean(website.default_wp_user_id),
+                                }));
+                            }
+                        }}
                         onSelectUser={(wpUser) => {
                             if (!wpUser) {
-                                grantForm.setData((prev) => ({ ...prev, wp_user_id: '', use_default_wp_user: false }));
+                                grantForm.setData((prev) => ({ ...prev, wp_user_id: '', use_default_wp_user: false, auto_create_wp_user: false }));
                                 return;
                             }
                             grantForm.setData((prev) => ({
@@ -796,6 +817,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                 wp_user_id: String(wpUser.id),
                                 wp_role: wpRoles[wpUser.wp_role] ? wpUser.wp_role : prev.wp_role,
                                 use_default_wp_user: Number(wpUser.id) === Number(website.default_wp_user_id),
+                                auto_create_wp_user: false,
                             }));
                         }}
                         onSelectRoleFallback={(role) => grantForm.setData((prev) => ({ ...prev, wp_role: role, wp_user_id: '', use_default_wp_user: false }))}

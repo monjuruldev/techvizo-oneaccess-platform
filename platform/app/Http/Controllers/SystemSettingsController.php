@@ -77,6 +77,9 @@ class SystemSettingsController extends Controller
                 'wp_password_rotation_interval_minutes' => $wpGlobal['wp_password_rotation_interval_minutes'],
                 'wp_session_destroy_after_login' => $wpGlobal['wp_session_destroy_after_login'],
                 'wp_session_ttl_minutes' => $wpGlobal['wp_session_ttl_minutes'],
+                'wp_block_login_page' => $wpGlobal['wp_block_login_page'],
+                'wp_block_login_message' => $wpGlobal['wp_block_login_message'],
+                'wp_block_login_platform_url' => $wpGlobal['wp_block_login_platform_url'],
             ],
             'wpRoles' => $this->wpSecurity->availableRoles(),
             'github' => $this->githubUpdater->getConfig(),
@@ -132,6 +135,9 @@ class SystemSettingsController extends Controller
             'wp_password_rotation_interval_minutes' => ['sometimes', 'integer', 'min:15', 'max:10080'],
             'wp_session_destroy_after_login' => ['sometimes', 'boolean'],
             'wp_session_ttl_minutes' => ['sometimes', 'integer', 'min:5', 'max:1440'],
+            'wp_block_login_page' => ['sometimes', 'boolean'],
+            'wp_block_login_message' => ['nullable', 'string', 'max:500'],
+            'wp_block_login_platform_url' => ['nullable', 'url', 'max:255'],
         ]);
 
         $wpKeys = [
@@ -140,6 +146,9 @@ class SystemSettingsController extends Controller
             'wp_password_rotation_interval_minutes',
             'wp_session_destroy_after_login',
             'wp_session_ttl_minutes',
+            'wp_block_login_page',
+            'wp_block_login_message',
+            'wp_block_login_platform_url',
         ];
         $hasWpUpdate = collect($wpKeys)->contains(fn (string $k) => array_key_exists($k, $validated));
         if ($hasWpUpdate) {
@@ -165,6 +174,15 @@ class SystemSettingsController extends Controller
                     ? (bool) $validated['wp_session_destroy_after_login']
                     : $currentWp['wp_session_destroy_after_login'],
                 'wp_session_ttl_minutes' => $validated['wp_session_ttl_minutes'] ?? $currentWp['wp_session_ttl_minutes'],
+                'wp_block_login_page' => array_key_exists('wp_block_login_page', $validated)
+                    ? (bool) $validated['wp_block_login_page']
+                    : $currentWp['wp_block_login_page'],
+                'wp_block_login_message' => array_key_exists('wp_block_login_message', $validated)
+                    ? $validated['wp_block_login_message']
+                    : $currentWp['wp_block_login_message'],
+                'wp_block_login_platform_url' => array_key_exists('wp_block_login_platform_url', $validated)
+                    ? $validated['wp_block_login_platform_url']
+                    : $currentWp['wp_block_login_platform_url'],
             ], $actor->id);
         }
 
@@ -200,7 +218,8 @@ class SystemSettingsController extends Controller
             SystemSetting::setValue('block_user_mgmt_super_admin', (bool) $validated['block_user_mgmt_super_admin'] ? '1' : '0', 'security', false, $actor->id);
         }
 
-        foreach (['mail_mailer', 'mail_host', 'mail_port', 'mail_encryption', 'mail_username', 'mail_from_address', 'mail_from_name'] as $mailKey) {
+        $mailKeys = ['mail_mailer', 'mail_host', 'mail_port', 'mail_encryption', 'mail_username', 'mail_from_address', 'mail_from_name'];
+        foreach ($mailKeys as $mailKey) {
             if (array_key_exists($mailKey, $validated)) {
                 SystemSetting::setValue($mailKey, $validated[$mailKey] ?? '', 'mail', false, $actor->id);
             }
@@ -211,8 +230,9 @@ class SystemSettingsController extends Controller
             SystemSetting::setValue('mail_password', (string) $validated['mail_password'], 'mail', true, $actor->id);
         }
 
+        $skipGenericKeys = array_merge($wpKeys, $mailKeys, ['mail_password', 'clear_mail_password']);
         foreach ($validated as $key => $value) {
-            if (in_array($key, $wpKeys, true) || is_array($value)) {
+            if (in_array($key, $skipGenericKeys, true) || is_array($value)) {
                 continue;
             }
             SystemSetting::setValue($key, $value, 'system', false, $actor->id);

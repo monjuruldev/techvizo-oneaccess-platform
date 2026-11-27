@@ -67,6 +67,7 @@ class WordPressConnectorService
         $wpRole = $target['wp_role'];
         $wpUserId = $target['wp_user_id'];
         $wpUserLogin = $target['wp_user_login'];
+        $autoCreateWpUser = (bool) ($target['auto_create_wp_user'] ?? false);
 
         $ttl = max(15, min(300, SystemSetting::getInt('token_ttl_seconds', (int) config('oneaccess.security.token_ttl_seconds', 60))));
         $now = time();
@@ -88,6 +89,7 @@ class WordPressConnectorService
             'wp_role' => $wpRole,
             'wp_user_id' => $wpUserId,
             'wp_user_login' => $wpUserLogin,
+            'auto_create_wp_user' => $autoCreateWpUser,
             'redirect_to' => $website->admin_path ?: '/wp-admin/',
             'wp_security_policy' => $wpSecurityPolicy,
         ];
@@ -543,6 +545,78 @@ class WordPressConnectorService
         return [
             'ok' => $result['ok'],
             'message' => $result['ok'] ? 'Restored on WordPress.' : $result['error'],
+        ];
+    }
+
+    /**
+     * Remotely provision (or update role for) a OneAccess-managed WordPress user account on a connected website
+     * when the desired WordPress role (e.g. editor, author, contributor) does not yet exist on the site.
+     *
+     * @return array{ok: bool, created?: bool, wp_user_id?: int|null, wp_user_login?: string|null, wp_user_email?: string|null, message: string}
+     */
+    public function provisionWpUserOnWebsite(User $employee, Website $website, string $wpRole, ?User $actor = null): array
+    {
+        if ($website->connection_status !== Website::STATUS_CONNECTED) {
+            return ['ok' => false, 'message' => 'Website not connected — account will be created automatically on first SSO login.'];
+        }
+
+        try {
+            $result = $this->sendSignedPost($website, '/wp-json/oneaccess/v1/provision-user', [
+                'site_key' => $website->site_key,
+                'employee_id' => $employee->id,
+                'employee_email' => $employee->email,
+                'employee_name' => $employee->name,
+                'wp_role' => $wpRole,
+                'actor_email' => $actor?->email,
+            ]);
+        } catch (\Throwable $e) {
+            return [
+                'ok' => false,
+                'message' => 'Remote provisioning unavailable: '.$e->getMessage(),
+            ];
+        }
+
+        if (! $result['ok']) {
+            return [
+                'ok' => false,
+                'message' => $result['error'] ?: 'WordPress did not provision the user remotely.',
+            ];
+        }
+
+        $data = $result['data'];
+        if (! empty($data['wp_users']) && is_array($data['wp_users'])) {
+            $website->applyWpUsersPayload($data);
+            $website->save();
+        }
+
+        $wpUser = is_array($data['wp_user'] ?? null) ? $data['wp_user'] : [];
+        $wpUserId = isset($wpUser['id']) && is_numeric($wpUser['id']) ? (int) $wpUser['id'] : null;
+        $wpUserLogin = ! empty($wpUser['user_login']) ? (string) $wpUser['user_login'] : null;
+        $wpUserEmail = ! empty($wpUser['user_email']) ? (string) $wpUser['user_email'] : null;
+        $created = (bool) ($data['created'] ?? false);
+
+        $this->audit->log('permission', 'website.wp_user_provisioned', ($created ? 'Created' : 'Synced')." managed WordPress '{$wpRole}' account".($wpUserLogin ? " (@{$wpUserLogin})" : '')." for {$employee->email} on {$website->name}.", [
+            'actor_id' => $actor?->id,
+            'target_user_id' => $employee->id,
+            'website_id' => $website->id,
+            'project_id' => $website->project_id,
+            'metadata' => [
+                'wp_role' => $wpRole,
+                'wp_user_id' => $wpUserId,
+                'wp_user_login' => $wpUserLogin,
+                'created' => $created,
+            ],
+        ]);
+
+        return [
+            'ok' => true,
+            'created' => $created,
+            'wp_user_id' => $wpUserId,
+            'wp_user_login' => $wpUserLogin,
+            'wp_user_email' => $wpUserEmail,
+            'message' => $created
+                ? "Created WordPress {$wpRole} user @{$wpUserLogin} on {$website->name}."
+                : "Updated WordPress {$wpRole} user @{$wpUserLogin} on {$website->name}.",
         ];
     }
 

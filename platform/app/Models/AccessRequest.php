@@ -26,6 +26,7 @@ class AccessRequest extends Model
         'approved_wp_user_id',
         'approved_wp_user_login',
         'approved_wp_user_email',
+        'auto_create_wp_user',
         'requested_expires_at',
         'reason',
         'status',
@@ -39,6 +40,7 @@ class AccessRequest extends Model
         return [
             'requested_wp_user_id' => 'integer',
             'approved_wp_user_id' => 'integer',
+            'auto_create_wp_user' => 'boolean',
             'requested_expires_at' => 'datetime',
             'reviewed_at' => 'datetime',
         ];

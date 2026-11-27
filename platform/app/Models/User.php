@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
 
 class User extends Authenticatable
 {
@@ -112,17 +113,17 @@ class User extends Authenticatable
 
     public function isMasterAdmin(): bool
     {
-        return $this->role === self::ROLE_MASTER_ADMIN;
+        return $this->effectiveRole() === self::ROLE_MASTER_ADMIN;
     }
 
     public function isBranchAdmin(): bool
     {
-        return $this->role === self::ROLE_BRANCH_ADMIN;
+        return $this->effectiveRole() === self::ROLE_BRANCH_ADMIN;
     }
 
     public function isTeamLead(): bool
     {
-        return in_array($this->role, [self::ROLE_TEAM_LEAD, self::ROLE_PROJECT_MANAGER], true);
+        return in_array($this->effectiveRole(), [self::ROLE_TEAM_LEAD, self::ROLE_PROJECT_MANAGER], true);
     }
 
     public function isProjectManager(): bool
@@ -132,7 +133,7 @@ class User extends Authenticatable
 
     public function isEmployee(): bool
     {
-        return in_array($this->role, [self::ROLE_EMPLOYEE, self::ROLE_DEVELOPER], true);
+        return in_array($this->effectiveRole(), [self::ROLE_EMPLOYEE, self::ROLE_DEVELOPER], true);
     }
 
     public function isDeveloper(): bool
@@ -140,9 +141,88 @@ class User extends Authenticatable
         return $this->isEmployee();
     }
 
+    public function activeSessionWorkspaceMembership(): ?UserWorkspaceMembership
+    {
+        if ($this->isServerAdmin()) {
+            return null;
+        }
+
+        if (! app()->bound('request') || ! request()->hasSession()) {
+            return null;
+        }
+
+        if (! auth()->check() || (int) auth()->id() !== (int) $this->id) {
+            return null;
+        }
+
+        $selected = request()->session()->get('oneaccess_active_workspace_id');
+        if (! is_numeric($selected)) {
+            return null;
+        }
+
+        try {
+            $membership = $this->activeWorkspaceMemberships()
+                ->with(['company:id,name,code,status', 'branch:id,company_id,name,code,status'])
+                ->whereKey((int) $selected)
+                ->first();
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (! $membership || ($membership->company && ! $membership->company->isActive())) {
+            request()->session()->forget('oneaccess_active_workspace_id');
+
+            return null;
+        }
+
+        return $membership;
+    }
+
+    public function effectiveRole(): string
+    {
+        if ($this->isServerAdmin()) {
+            return (string) $this->role;
+        }
+
+        $active = $this->activeSessionWorkspaceMembership();
+        if ($active && $active->role !== '' && ! in_array($active->role, [self::ROLE_SUPER_ADMIN, self::ROLE_ADMIN], true)) {
+            return (string) $active->role;
+        }
+
+        return (string) $this->role;
+    }
+
+    public function effectiveCompanyId(): ?int
+    {
+        if ($this->isServerAdmin()) {
+            return null;
+        }
+
+        $active = $this->activeSessionWorkspaceMembership();
+        if ($active) {
+            return $active->company_id;
+        }
+
+        return $this->company_id;
+    }
+
+    public function effectiveBranchId(): ?int
+    {
+        if ($this->isServerAdmin()) {
+            return null;
+        }
+
+        $active = $this->activeSessionWorkspaceMembership();
+        if ($active) {
+            return $active->branch_id;
+        }
+
+        return $this->branch_id;
+    }
+
     public function roleModel(): ?Role
     {
-        return Role::findBySlug((string) $this->role);
+        return Role::findBySlug($this->effectiveRole());
     }
 
     public function roleScope(): string
@@ -152,7 +232,7 @@ class User extends Authenticatable
             return $roleModel->scope;
         }
 
-        return match ($this->role) {
+        return match ($this->effectiveRole()) {
             self::ROLE_SUPER_ADMIN, self::ROLE_ADMIN => Role::SCOPE_SERVER,
             self::ROLE_MASTER_ADMIN => Role::SCOPE_ALL_BRANCHES,
             default => Role::SCOPE_BRANCH,
@@ -166,7 +246,7 @@ class User extends Authenticatable
             return (int) $roleModel->hierarchy_level;
         }
 
-        return match (Role::canonicalSlug((string) $this->role)) {
+        return match (Role::canonicalSlug($this->effectiveRole())) {
             self::ROLE_SUPER_ADMIN => 100,
             self::ROLE_ADMIN => 90,
             self::ROLE_MASTER_ADMIN => 80,
@@ -178,7 +258,18 @@ class User extends Authenticatable
 
     public function isServerScoped(): bool
     {
-        return $this->isSuperAdmin() || $this->roleScope() === Role::SCOPE_SERVER;
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        $primaryModel = Role::findBySlug((string) $this->role);
+        $primaryScope = $primaryModel?->scope ?? match ($this->role) {
+            self::ROLE_SUPER_ADMIN, self::ROLE_ADMIN => Role::SCOPE_SERVER,
+            self::ROLE_MASTER_ADMIN => Role::SCOPE_ALL_BRANCHES,
+            default => Role::SCOPE_BRANCH,
+        };
+
+        return $primaryScope === Role::SCOPE_SERVER;
     }
 
     public function hasGlobalCompanyScope(): bool
@@ -202,6 +293,265 @@ class User extends Authenticatable
     }
 
     /**
+     * All active workspace tuples assigned to this user (secondary memberships + primary assignment).
+     *
+     * @return Collection<int, array{id: ?int, company_id: ?int, branch_id: ?int, role: string, scope: string, is_primary: bool}>
+     */
+    public function allActiveWorkspaces(): Collection
+    {
+        if ($this->isServerScoped()) {
+            return collect();
+        }
+
+        $items = collect();
+
+        try {
+            $memberships = $this->activeWorkspaceMemberships()
+                ->with(['company:id,name,code,status', 'branch:id,company_id,name,code,status'])
+                ->orderByDesc('is_primary')
+                ->orderBy('id')
+                ->get();
+
+            foreach ($memberships as $m) {
+                if ($m->company && ! $m->company->isActive()) {
+                    continue;
+                }
+                $roleSlug = ! in_array($m->role, [self::ROLE_SUPER_ADMIN, self::ROLE_ADMIN], true)
+                    ? (string) $m->role
+                    : self::ROLE_EMPLOYEE;
+                $items->push([
+                    'id' => $m->id,
+                    'company_id' => $m->company_id,
+                    'branch_id' => $m->branch_id,
+                    'role' => $roleSlug,
+                    'scope' => $m->resolvedScope(),
+                    'is_primary' => (bool) $m->is_primary,
+                ]);
+            }
+        } catch (\Throwable) {
+            // Table may not exist yet during fresh installation
+        }
+
+        $primaryCo = $this->company_id;
+        $primaryBr = $this->branch_id;
+        $alreadyPresent = $items->contains(fn (array $w) => $w['company_id'] === $primaryCo && $w['branch_id'] === $primaryBr);
+
+        if (! $alreadyPresent) {
+            $primaryModel = Role::findBySlug((string) $this->role);
+            $primaryScope = $primaryModel?->scope ?? match ($this->role) {
+                self::ROLE_MASTER_ADMIN => Role::SCOPE_ALL_BRANCHES,
+                default => Role::SCOPE_BRANCH,
+            };
+
+            $items->prepend([
+                'id' => null,
+                'company_id' => $primaryCo,
+                'branch_id' => $primaryScope === Role::SCOPE_ALL_BRANCHES ? null : $primaryBr,
+                'role' => (string) $this->role,
+                'scope' => $primaryScope,
+                'is_primary' => true,
+            ]);
+        }
+
+        return $items->values();
+    }
+
+    /**
+     * Workspace scopes currently active for queries (single switched workspace, or all active workspaces).
+     *
+     * @return Collection<int, array{id: ?int, company_id: ?int, branch_id: ?int, role: string, scope: string, is_primary: bool}>
+     */
+    public function accessibleWorkspaceScopes(): Collection
+    {
+        if ($this->isServerScoped()) {
+            return collect();
+        }
+
+        $active = $this->activeSessionWorkspaceMembership();
+        if ($active !== null) {
+            $roleSlug = ! in_array($active->role, [self::ROLE_SUPER_ADMIN, self::ROLE_ADMIN], true)
+                ? (string) $active->role
+                : self::ROLE_EMPLOYEE;
+
+            return collect([[
+                'id' => $active->id,
+                'company_id' => $active->company_id,
+                'branch_id' => $active->branch_id,
+                'role' => $roleSlug,
+                'scope' => $active->resolvedScope(),
+                'is_primary' => (bool) $active->is_primary,
+            ]]);
+        }
+
+        return $this->allActiveWorkspaces();
+    }
+
+    public function hasMultipleWorkspaces(): bool
+    {
+        return ! $this->isServerScoped() && $this->allActiveWorkspaces()->count() > 1;
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    public function distinctCompanyIds(): array
+    {
+        return $this->allActiveWorkspaces()
+            ->pluck('company_id')
+            ->filter(fn ($id) => $id !== null)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    public function isSharedAcrossCompanies(): bool
+    {
+        return count($this->distinctCompanyIds()) > 1;
+    }
+
+    public function belongsToOtherCompanyThan(?int $companyId): bool
+    {
+        return $this->allActiveWorkspaces()->contains(function (array $w) use ($companyId): bool {
+            if ($companyId === null) {
+                return $w['company_id'] !== null;
+            }
+
+            return $w['company_id'] !== null && (int) $w['company_id'] !== (int) $companyId;
+        });
+    }
+
+    public function isAccessibleToActor(self $actor): bool
+    {
+        if ($actor->isServerScoped()) {
+            return true;
+        }
+
+        foreach ($this->allActiveWorkspaces() as $w) {
+            if ($actor->canAccessCompany($w['company_id']) && $actor->canAccessBranch($w['branch_id'], $w['company_id'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Scope a User query to all users whose primary assignment OR any active workspace membership
+     * falls within the actor's currently active company/branch scope.
+     */
+    public function scopeUsersInActorScope(Builder $query): Builder
+    {
+        if ($this->isServerScoped()) {
+            return $query;
+        }
+
+        $scopes = $this->accessibleWorkspaceScopes();
+        if ($scopes->isEmpty()) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(function (Builder $outer) use ($scopes): void {
+            $outer->where(function (Builder $primary) use ($scopes): void {
+                foreach ($scopes as $scope) {
+                    $primary->orWhere(function (Builder $sub) use ($scope): void {
+                        if ($scope['company_id'] === null) {
+                            $sub->whereNull('users.company_id');
+                        } else {
+                            $sub->where('users.company_id', (int) $scope['company_id']);
+                        }
+
+                        if ($scope['scope'] !== Role::SCOPE_ALL_BRANCHES) {
+                            if ($scope['branch_id'] === null) {
+                                $sub->whereNull('users.branch_id');
+                            } else {
+                                $sub->where('users.branch_id', (int) $scope['branch_id']);
+                            }
+                        }
+                    });
+                }
+            })->orWhereHas('activeWorkspaceMemberships', function (Builder $mq) use ($scopes): void {
+                $mq->where(function (Builder $inner) use ($scopes): void {
+                    foreach ($scopes as $scope) {
+                        $inner->orWhere(function (Builder $sub) use ($scope): void {
+                            if ($scope['company_id'] === null) {
+                                $sub->whereNull('company_id');
+                            } else {
+                                $sub->where('company_id', (int) $scope['company_id']);
+                            }
+
+                            if ($scope['scope'] !== Role::SCOPE_ALL_BRANCHES) {
+                                if ($scope['branch_id'] === null) {
+                                    $sub->whereNull('branch_id');
+                                } else {
+                                    $sub->where('branch_id', (int) $scope['branch_id']);
+                                }
+                            }
+                        });
+                    }
+                });
+            });
+        });
+    }
+
+    /**
+     * Synchronize the user's primary (company_id, branch_id, role) row inside user_workspace_memberships.
+     */
+    public function ensurePrimaryWorkspaceSynced(?int $actorId = null): void
+    {
+        if ($this->isServerScoped()) {
+            return;
+        }
+
+        if ($this->company_id === null && $this->branch_id === null) {
+            return;
+        }
+
+        $roleModel = Role::findBySlug((string) $this->role);
+        $scope = $roleModel?->scope ?? Role::SCOPE_BRANCH;
+        $targetBranchId = $scope === Role::SCOPE_ALL_BRANCHES ? null : $this->branch_id;
+
+        $this->workspaceMemberships()
+            ->where('is_primary', true)
+            ->where(function (Builder $q) use ($targetBranchId): void {
+                if ($this->company_id === null) {
+                    $q->whereNotNull('company_id');
+                } else {
+                    $q->where('company_id', '!=', $this->company_id)->orWhereNull('company_id');
+                }
+
+                if ($targetBranchId === null) {
+                    $q->orWhereNotNull('branch_id');
+                } else {
+                    $q->orWhere('branch_id', '!=', $targetBranchId)->orWhereNull('branch_id');
+                }
+            })
+            ->update(['is_primary' => false]);
+
+        $existing = $this->workspaceMemberships()
+            ->where(fn (Builder $q) => $this->company_id === null ? $q->whereNull('company_id') : $q->where('company_id', $this->company_id))
+            ->where(fn (Builder $q) => $targetBranchId === null ? $q->whereNull('branch_id') : $q->where('branch_id', $targetBranchId))
+            ->first();
+
+        if ($existing) {
+            $existing->forceFill([
+                'role' => (string) $this->role,
+                'is_primary' => true,
+                'is_active' => true,
+            ])->save();
+        } else {
+            $this->workspaceMemberships()->create([
+                'company_id' => $this->company_id,
+                'branch_id' => $targetBranchId,
+                'role' => (string) $this->role,
+                'is_primary' => true,
+                'is_active' => true,
+                'granted_by' => $actorId,
+            ]);
+        }
+    }
+
+    /**
      * @return array<int, string>
      */
     public function resolvedPermissions(): array
@@ -221,7 +571,7 @@ class User extends Authenticatable
 
         $defaults = Role::defaultSystemPermissions();
 
-        return $defaults[Role::canonicalSlug((string) $this->role)] ?? [];
+        return $defaults[Role::canonicalSlug($this->effectiveRole())] ?? [];
     }
 
     public function hasPermission(string $permission): bool
@@ -239,11 +589,16 @@ class User extends Authenticatable
             return true;
         }
 
-        if ($this->company_id === null) {
-            return $companyId === null;
+        foreach ($this->accessibleWorkspaceScopes() as $scope) {
+            if ($scope['company_id'] === null && $companyId === null) {
+                return true;
+            }
+            if ($scope['company_id'] !== null && $companyId !== null && (int) $scope['company_id'] === (int) $companyId) {
+                return true;
+            }
         }
 
-        return $companyId !== null && (int) $this->company_id === (int) $companyId;
+        return false;
     }
 
     public function canAccessBranch(?int $branchId, ?int $companyId = null): bool
@@ -252,29 +607,34 @@ class User extends Authenticatable
             return true;
         }
 
-        if ($companyId !== null && ! $this->canAccessCompany($companyId)) {
-            return false;
+        $resolvedCompanyId = $companyId;
+        if ($resolvedCompanyId === null && $branchId !== null) {
+            $resolvedCompanyId = Branch::query()->whereKey($branchId)->value('company_id');
+            $resolvedCompanyId = $resolvedCompanyId !== null ? (int) $resolvedCompanyId : null;
         }
 
-        if ($companyId === null && $branchId !== null && $this->company_id !== null) {
-            $branchCompanyId = Branch::query()->whereKey($branchId)->value('company_id');
-            if ($branchCompanyId !== null && (int) $branchCompanyId !== (int) $this->company_id) {
-                return false;
+        foreach ($this->accessibleWorkspaceScopes() as $scope) {
+            $coMatch = ($scope['company_id'] === null && $resolvedCompanyId === null)
+                || ($scope['company_id'] !== null && $resolvedCompanyId !== null && (int) $scope['company_id'] === (int) $resolvedCompanyId);
+
+            if (! $coMatch) {
+                continue;
             }
-            if ($branchCompanyId === null) {
-                return false;
+
+            if ($scope['scope'] === Role::SCOPE_ALL_BRANCHES) {
+                return true;
+            }
+
+            if ($scope['branch_id'] === null && $branchId === null) {
+                return true;
+            }
+
+            if ($scope['branch_id'] !== null && $branchId !== null && (int) $scope['branch_id'] === (int) $branchId) {
+                return true;
             }
         }
 
-        if ($this->isCompanyScoped()) {
-            return true;
-        }
-
-        if ($this->branch_id === null) {
-            return $branchId === null;
-        }
-
-        return $branchId !== null && (int) $this->branch_id === (int) $branchId;
+        return false;
     }
 
     public function scopeCompanyQuery(Builder $query, string $companyColumn = 'company_id'): Builder
@@ -283,11 +643,30 @@ class User extends Authenticatable
             return $query;
         }
 
-        if ($this->company_id === null) {
+        $scopes = $this->accessibleWorkspaceScopes();
+        if ($scopes->isEmpty()) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        $ids = $scopes->pluck('company_id')->filter(fn ($v) => $v !== null)->map(fn ($v) => (int) $v)->unique()->values()->all();
+        $hasNull = $scopes->contains(fn (array $s) => $s['company_id'] === null);
+
+        if (count($ids) === 1 && ! $hasNull) {
+            return $query->where($companyColumn, $ids[0]);
+        }
+
+        if ($ids === [] && $hasNull) {
             return $query->whereNull($companyColumn);
         }
 
-        return $query->where($companyColumn, (int) $this->company_id);
+        return $query->where(function (Builder $q) use ($companyColumn, $ids, $hasNull): void {
+            if ($ids !== []) {
+                $q->whereIn($companyColumn, $ids);
+            }
+            if ($hasNull) {
+                $ids !== [] ? $q->orWhereNull($companyColumn) : $q->whereNull($companyColumn);
+            }
+        });
     }
 
     public function scopeBranchQuery(Builder $query, string $column = 'branch_id', ?string $companyColumn = null): Builder
@@ -302,17 +681,45 @@ class User extends Authenticatable
                 : 'company_id';
         }
 
-        $this->scopeCompanyQuery($query, $companyColumn);
-
-        if ($this->isCompanyScoped()) {
-            return $query;
+        $scopes = $this->accessibleWorkspaceScopes();
+        if ($scopes->isEmpty()) {
+            return $query->whereRaw('1 = 0');
         }
 
-        if ($this->branch_id === null) {
-            return $query->whereNull($column);
-        }
+        return $query->where(function (Builder $outer) use ($scopes, $column, $companyColumn): void {
+            foreach ($scopes as $scope) {
+                $outer->orWhere(function (Builder $sub) use ($scope, $column, $companyColumn): void {
+                    if ($scope['company_id'] === null) {
+                        $sub->whereNull($companyColumn);
+                    } else {
+                        $sub->where($companyColumn, (int) $scope['company_id']);
+                    }
 
-        return $query->where($column, (int) $this->branch_id);
+                    if ($scope['scope'] !== Role::SCOPE_ALL_BRANCHES) {
+                        if ($scope['branch_id'] === null) {
+                            $sub->whereNull($column);
+                        } else {
+                            $sub->where($column, (int) $scope['branch_id']);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    public function workspaceMemberships(): HasMany
+    {
+        return $this->hasMany(UserWorkspaceMembership::class);
+    }
+
+    public function activeWorkspaceMemberships(): HasMany
+    {
+        return $this->hasMany(UserWorkspaceMembership::class)->where('is_active', true);
+    }
+
+    public function workspaceInvitations(): HasMany
+    {
+        return $this->hasMany(WorkspaceInvitation::class, 'invited_user_id');
     }
 
     public function company(): BelongsTo
@@ -367,12 +774,13 @@ class User extends Authenticatable
 
     public function roleLabel(): string
     {
-        $model = $this->roleModel();
+        $role = $this->effectiveRole();
+        $model = Role::findBySlug($role);
         if ($model !== null && $model->name !== '') {
             return $model->name;
         }
 
-        return config("oneaccess.roles.{$this->role}", ucfirst(str_replace('_', ' ', (string) $this->role)));
+        return config("oneaccess.roles.{$role}", ucfirst(str_replace('_', ' ', $role)));
     }
 
     public function deactivatedByUser(): BelongsTo
@@ -488,8 +896,14 @@ class User extends Authenticatable
             return true;
         }
 
-        if ($this->isMasterAdmin() && $this->company_id !== null && $website->company_id === $this->company_id) {
-            return true;
+        if ($website->company_id === null) {
+            return false;
+        }
+
+        foreach ($this->accessibleWorkspaceScopes() as $scope) {
+            if ($scope['role'] === self::ROLE_MASTER_ADMIN && $scope['company_id'] !== null && (int) $scope['company_id'] === (int) $website->company_id) {
+                return true;
+            }
         }
 
         return false;
@@ -498,7 +912,7 @@ class User extends Authenticatable
     /**
      * Determine the WordPress login target (role + optional synced existing WP user) for the given website.
      *
-     * @return array{wp_role: string, wp_user_id: int|null, wp_user_login: string|null, wp_user_email: string|null}|null
+     * @return array{wp_role: string, wp_user_id: int|null, wp_user_login: string|null, wp_user_email: string|null, auto_create_wp_user: bool}|null
      */
     public function permittedWpLoginTargetFor(Website $website): ?array
     {
@@ -520,6 +934,7 @@ class User extends Authenticatable
                 'wp_user_id' => $permission->wp_user_id ? (int) $permission->wp_user_id : null,
                 'wp_user_login' => $permission->wp_user_login,
                 'wp_user_email' => $permission->wp_user_email,
+                'auto_create_wp_user' => (bool) $permission->auto_create_wp_user,
             ];
         }
 
@@ -530,6 +945,7 @@ class User extends Authenticatable
                 'wp_user_id' => $website->default_wp_user_id ? (int) $website->default_wp_user_id : null,
                 'wp_user_login' => $website->default_wp_user_login,
                 'wp_user_email' => $website->default_wp_user_email,
+                'auto_create_wp_user' => false,
             ];
         }
 

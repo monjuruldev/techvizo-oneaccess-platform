@@ -5,6 +5,7 @@ import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ActivityLogModal from '@/Components/ActivityLogModal';
 import { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
+import FilterDrawer, { FilterToggleButton } from '@/Components/FilterDrawer';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import SearchableSelect from '@/Components/SearchableSelect';
@@ -17,6 +18,7 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
     const [selectedIds, setSelectedIds] = useState([]);
     const [showConfirmBulk, setShowConfirmBulk] = useState(false);
     const [selectedLog, setSelectedLog] = useState(null);
+    const [showFilters, setShowFilters] = useState(false);
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter(
         '/activity-logs',
@@ -38,6 +40,20 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
         },
         { onBeforeFilter: () => setSelectedIds([]) }
     );
+
+    const activeFilterCount = [
+        f.source,
+        f.company_id,
+        f.branch_id,
+        f.employee_id,
+        f.website_id,
+        f.category,
+        f.status,
+        f.severity,
+        f.date_from,
+        f.date_to,
+        f.per_page !== '25' ? f.per_page : '',
+    ].filter(Boolean).length;
 
     const visibleIds = logs.data.map((l) => l.id);
     const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
@@ -132,10 +148,10 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
                     }}
                     method="GET"
                     action="/activity-logs"
-                    className="grid gap-3 rounded-2xl border border-zinc-200/80 bg-white p-4 sm:grid-cols-2 lg:grid-cols-5"
+                    className="flex flex-wrap items-center gap-3 rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs"
                 >
-                    <div className="space-y-1 lg:col-span-2">
-                        <label htmlFor="al-search" className="block text-xs font-medium text-zinc-600">Search Event, Message, or IP</label>
+                    <div className="min-w-[220px] flex-1">
+                        <label htmlFor="al-search" className="sr-only">Search Event, Message, or IP</label>
                         <div className="relative">
                             {isFiltering ? (
                                 <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
@@ -147,154 +163,19 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
                                 type="search"
                                 value={f.search}
                                 onChange={(e) => updateDebounced({ search: e.target.value })}
-                                placeholder="Live search logs…"
-                                className="min-h-[40px] w-full border pr-3 pl-9 text-sm"
+                                placeholder="Live search event, message, or IP address…"
+                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-zinc-50/40 pr-3 pl-9 text-sm focus:border-zinc-900 focus:bg-white focus:outline-none"
                             />
                         </div>
                     </div>
 
-                    <div className="space-y-1">
-                        <label htmlFor="al-source" className="block text-xs font-medium text-zinc-600">Log Source</label>
-                        <SearchableSelect
-                            id="al-source"
-                            name="source"
-                            value={f.source}
-                            onChange={(val) => updateInstant({ source: val })}
-                            options={[
-                                { value: '', label: 'All Sources' },
-                                { value: 'wordpress', label: 'WordPress Sites' },
-                                { value: 'platform', label: 'Central Platform' },
-                            ]}
-                            searchPlaceholder="Search source…"
-                        />
-                    </div>
+                    <FilterToggleButton
+                        activeCount={activeFilterCount}
+                        onClick={() => setShowFilters(true)}
+                        isFiltering={isFiltering}
+                    />
 
-                    {user?.has_global_company_scope && (
-                        <div className="space-y-1">
-                            <label htmlFor="al-company" className="block text-xs font-medium text-zinc-600">Company</label>
-                            <SearchableSelect
-                                id="al-company"
-                                name="company_id"
-                                value={f.company_id}
-                                onChange={(val) => updateInstant({ company_id: val, branch_id: '', employee_id: '', website_id: '' })}
-                                options={buildCompanyFilterOptions(companies)}
-                                searchPlaceholder="Search company…"
-                            />
-                        </div>
-                    )}
-
-                    {user?.has_global_branch_scope && (
-                        <div className="space-y-1">
-                            <label htmlFor="al-branch" className="block text-xs font-medium text-zinc-600">Branch</label>
-                            <SearchableSelect
-                                id="al-branch"
-                                name="branch_id"
-                                value={f.branch_id}
-                                onChange={(val) => updateInstant({ branch_id: val, employee_id: '', website_id: '' })}
-                                options={buildBranchFilterOptions(branches)}
-                                searchPlaceholder="Search branch…"
-                            />
-                        </div>
-                    )}
-
-                    <div className="space-y-1">
-                        <label htmlFor="al-site" className="block text-xs font-medium text-zinc-600">Client Website</label>
-                        <SearchableSelect
-                            id="al-site"
-                            name="website_id"
-                            value={f.website_id}
-                            onChange={(val) => updateInstant({ website_id: val })}
-                            options={[
-                                { value: '', label: 'All Websites' },
-                                ...websites.map((w) => ({ value: String(w.id), label: w.name, sublabel: w.url })),
-                            ]}
-                            searchPlaceholder="Search website…"
-                        />
-                    </div>
-
-                    <div className="space-y-1">
-                        <label htmlFor="al-emp" className="block text-xs font-medium text-zinc-600">Employee / User</label>
-                        <SearchableSelect
-                            id="al-emp"
-                            name="employee_id"
-                            value={f.employee_id}
-                            onChange={(val) => updateInstant({ employee_id: val })}
-                            options={[
-                                { value: '', label: 'All Employees & Users' },
-                                ...employees.map((emp) => ({ value: String(emp.id), label: emp.name, sublabel: emp.email })),
-                            ]}
-                            searchPlaceholder="Search employee…"
-                        />
-                    </div>
-
-                    <div className="space-y-1">
-                        <label htmlFor="al-cat" className="block text-xs font-medium text-zinc-600">Category</label>
-                        <SearchableSelect
-                            id="al-cat"
-                            name="category"
-                            value={f.category}
-                            onChange={(val) => updateInstant({ category: val })}
-                            options={[
-                                { value: '', label: 'All Categories' },
-                                { value: 'wp_activity', label: 'WordPress Activity' },
-                                { value: 'sso', label: 'One-Click WP Login (SSO)' },
-                                { value: 'auth', label: 'Central Auth' },
-                                { value: 'company', label: 'Companies' },
-                                { value: 'branch', label: 'Branches' },
-                                { value: 'website', label: 'Websites' },
-                                { value: 'employee', label: 'Employees & Users' },
-                                { value: 'permission', label: 'Permissions' },
-                                { value: 'revocation', label: 'Revocations' },
-                                { value: 'security', label: 'Security' },
-                                { value: 'system', label: 'System' },
-                            ]}
-                            searchPlaceholder="Search category…"
-                        />
-                    </div>
-
-                    <div className="space-y-1">
-                        <label htmlFor="al-status" className="block text-xs font-medium text-zinc-600">Outcome</label>
-                        <SearchableSelect
-                            id="al-status"
-                            name="status"
-                            value={f.status}
-                            onChange={(val) => updateInstant({ status: val })}
-                            options={[
-                                { value: '', label: 'All Outcomes' },
-                                { value: 'success', label: 'Success' },
-                                { value: 'failure', label: 'Failure' },
-                            ]}
-                            searchPlaceholder="Search outcome…"
-                        />
-                    </div>
-
-                    <div className="space-y-1">
-                        <label htmlFor="al-from" className="block text-xs font-medium text-zinc-600">Date From</label>
-                        <input id="al-from" type="date" value={f.date_from} onChange={(e) => updateInstant({ date_from: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm" />
-                    </div>
-
-                    <div className="space-y-1">
-                        <label htmlFor="al-to" className="block text-xs font-medium text-zinc-600">Date To</label>
-                        <input id="al-to" type="date" value={f.date_to} onChange={(e) => updateInstant({ date_to: e.target.value })} className="min-h-[40px] w-full border px-3 text-sm" />
-                    </div>
-
-                    <div className="flex items-end gap-2">
-                        <div className="flex-1 space-y-1">
-                            <label htmlFor="al-pp" className="block text-xs font-medium text-zinc-600">Rows</label>
-                            <SearchableSelect
-                                id="al-pp"
-                                name="per_page"
-                                value={f.per_page}
-                                onChange={(val) => updateInstant({ per_page: val })}
-                                options={[
-                                    { value: '15', label: '15 / page' },
-                                    { value: '25', label: '25 / page' },
-                                    { value: '50', label: '50 / page' },
-                                    { value: '100', label: '100 / page' },
-                                ]}
-                                searchPlaceholder="Rows per page…"
-                            />
-                        </div>
+                    {(f.search || activeFilterCount > 0) && (
                         <button
                             type="button"
                             onClick={() =>
@@ -315,13 +196,182 @@ export default function ActivityLogsIndex({ logs, employees, websites, companies
                                     per_page: '25',
                                 })
                             }
-                            className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                            className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
                         </button>
-                    </div>
+                    )}
                 </form>
             </search>
+
+            <FilterDrawer
+                open={showFilters}
+                onClose={() => setShowFilters(false)}
+                title="Filter Activity Logs"
+                activeCount={activeFilterCount}
+                isFiltering={isFiltering}
+                onReset={() =>
+                    reset({
+                        search: f.search,
+                        source: '',
+                        company_id: '',
+                        branch_id: '',
+                        employee_id: '',
+                        website_id: '',
+                        category: '',
+                        status: '',
+                        severity: '',
+                        date_from: '',
+                        date_to: '',
+                        sort: 'created_at',
+                        direction: 'desc',
+                        per_page: '25',
+                    })
+                }
+            >
+                <div className="space-y-1.5">
+                    <label htmlFor="al-source" className="block text-xs font-semibold text-zinc-700">Log Source</label>
+                    <SearchableSelect
+                        id="al-source"
+                        name="source"
+                        value={f.source}
+                        onChange={(val) => updateInstant({ source: val })}
+                        options={[
+                            { value: '', label: 'All Sources' },
+                            { value: 'wordpress', label: 'WordPress Sites' },
+                            { value: 'platform', label: 'Central Platform' },
+                        ]}
+                        searchPlaceholder="Search source…"
+                    />
+                </div>
+
+                {user?.has_global_company_scope && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="al-company" className="block text-xs font-semibold text-zinc-700">Company</label>
+                        <SearchableSelect
+                            id="al-company"
+                            name="company_id"
+                            value={f.company_id}
+                            onChange={(val) => updateInstant({ company_id: val, branch_id: '', employee_id: '', website_id: '' })}
+                            options={buildCompanyFilterOptions(companies)}
+                            searchPlaceholder="Search company…"
+                        />
+                    </div>
+                )}
+
+                {user?.has_global_branch_scope && (
+                    <div className="space-y-1.5">
+                        <label htmlFor="al-branch" className="block text-xs font-semibold text-zinc-700">Branch</label>
+                        <SearchableSelect
+                            id="al-branch"
+                            name="branch_id"
+                            value={f.branch_id}
+                            onChange={(val) => updateInstant({ branch_id: val, employee_id: '', website_id: '' })}
+                            options={buildBranchFilterOptions(branches)}
+                            searchPlaceholder="Search branch…"
+                        />
+                    </div>
+                )}
+
+                <div className="space-y-1.5">
+                    <label htmlFor="al-site" className="block text-xs font-semibold text-zinc-700">Client Website</label>
+                    <SearchableSelect
+                        id="al-site"
+                        name="website_id"
+                        value={f.website_id}
+                        onChange={(val) => updateInstant({ website_id: val })}
+                        options={[
+                            { value: '', label: 'All Websites' },
+                            ...websites.map((w) => ({ value: String(w.id), label: w.name, sublabel: w.url })),
+                        ]}
+                        searchPlaceholder="Search website…"
+                    />
+                </div>
+
+                <div className="space-y-1.5">
+                    <label htmlFor="al-emp" className="block text-xs font-semibold text-zinc-700">Employee / User</label>
+                    <SearchableSelect
+                        id="al-emp"
+                        name="employee_id"
+                        value={f.employee_id}
+                        onChange={(val) => updateInstant({ employee_id: val })}
+                        options={[
+                            { value: '', label: 'All Employees & Users' },
+                            ...employees.map((emp) => ({ value: String(emp.id), label: emp.name, sublabel: emp.email })),
+                        ]}
+                        searchPlaceholder="Search employee…"
+                    />
+                </div>
+
+                <div className="space-y-1.5">
+                    <label htmlFor="al-cat" className="block text-xs font-semibold text-zinc-700">Category</label>
+                    <SearchableSelect
+                        id="al-cat"
+                        name="category"
+                        value={f.category}
+                        onChange={(val) => updateInstant({ category: val })}
+                        options={[
+                            { value: '', label: 'All Categories' },
+                            { value: 'wp_activity', label: 'WordPress Activity' },
+                            { value: 'sso', label: 'One-Click WP Login (SSO)' },
+                            { value: 'auth', label: 'Central Auth' },
+                            { value: 'company', label: 'Companies' },
+                            { value: 'branch', label: 'Branches' },
+                            { value: 'website', label: 'Websites' },
+                            { value: 'employee', label: 'Employees & Users' },
+                            { value: 'permission', label: 'Permissions' },
+                            { value: 'revocation', label: 'Revocations' },
+                            { value: 'security', label: 'Security' },
+                            { value: 'system', label: 'System' },
+                        ]}
+                        searchPlaceholder="Search category…"
+                    />
+                </div>
+
+                <div className="space-y-1.5">
+                    <label htmlFor="al-status" className="block text-xs font-semibold text-zinc-700">Outcome</label>
+                    <SearchableSelect
+                        id="al-status"
+                        name="status"
+                        value={f.status}
+                        onChange={(val) => updateInstant({ status: val })}
+                        options={[
+                            { value: '', label: 'All Outcomes' },
+                            { value: 'success', label: 'Success' },
+                            { value: 'failure', label: 'Failure' },
+                        ]}
+                        searchPlaceholder="Search outcome…"
+                    />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                        <label htmlFor="al-from" className="block text-xs font-semibold text-zinc-700">Date From</label>
+                        <input id="al-from" type="date" value={f.date_from} onChange={(e) => updateInstant({ date_from: e.target.value })} className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm" />
+                    </div>
+                    <div className="space-y-1.5">
+                        <label htmlFor="al-to" className="block text-xs font-semibold text-zinc-700">Date To</label>
+                        <input id="al-to" type="date" value={f.date_to} onChange={(e) => updateInstant({ date_to: e.target.value })} className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm" />
+                    </div>
+                </div>
+
+                <div className="space-y-1.5">
+                    <label htmlFor="al-pp" className="block text-xs font-semibold text-zinc-700">Rows per Page</label>
+                    <SearchableSelect
+                        id="al-pp"
+                        name="per_page"
+                        value={f.per_page}
+                        onChange={(val) => updateInstant({ per_page: val })}
+                        options={[
+                            { value: '15', label: '15 / page' },
+                            { value: '25', label: '25 / page' },
+                            { value: '50', label: '50 / page' },
+                            { value: '100', label: '100 / page' },
+                        ]}
+                        searchPlaceholder="Rows per page…"
+                    />
+                </div>
+            </FilterDrawer>
 
             {/* Sortable, Selectable Activity Logs Table */}
             <div

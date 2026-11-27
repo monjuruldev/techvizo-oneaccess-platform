@@ -17,6 +17,7 @@ class WebsitePermission extends Model
         'wp_user_id',
         'wp_user_login',
         'wp_user_email',
+        'auto_create_wp_user',
         'is_active',
         'expires_at',
         'granted_by',
@@ -29,6 +30,7 @@ class WebsitePermission extends Model
     {
         return [
             'wp_user_id' => 'integer',
+            'auto_create_wp_user' => 'boolean',
             'is_active' => 'boolean',
             'expires_at' => 'datetime',
             'revoked_at' => 'datetime',

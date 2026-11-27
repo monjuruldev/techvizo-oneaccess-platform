@@ -3,6 +3,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import {
     Activity,
     AlertTriangle,
+    ArrowLeftRight,
     Briefcase,
     Building2,
     Check,
@@ -14,6 +15,7 @@ import {
     KeyRound,
     LayoutDashboard,
     LogOut,
+    Mail,
     Menu,
     Plug,
     Settings,
@@ -96,6 +98,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                 { label: 'Company Settings', href: '/company-settings', icon: Settings, show: user?.can_manage_company_settings },
                 { label: 'My Profile', href: '/profile', icon: UserIcon, show: true },
                 { label: 'Role Manager', href: '/roles', icon: SlidersHorizontal, show: user?.can_manage_roles },
+                { label: 'Email & Templates', href: '/email-settings', icon: Mail, show: user?.can_manage_emails },
                 { label: 'System Settings', href: '/settings', icon: Settings, show: user?.can_manage_settings },
             ],
         },
@@ -115,6 +118,45 @@ export default function AppLayout({ title, subtitle, actions, children }) {
 
     const handleLogout = () => {
         router.post('/logout');
+    };
+
+    const userWorkspaces = Array.isArray(user?.workspaces) ? user.workspaces : [];
+    const pendingWorkspaceInvitations = Array.isArray(user?.pending_workspace_invitations)
+        ? user.pending_workspace_invitations
+        : [];
+    const activeWorkspaceId = user?.active_workspace_id ?? 'all';
+
+    const handleWorkspaceSwitch = (nextId) => {
+        router.post('/workspace/switch', { workspace_id: nextId }, { preserveScroll: true });
+    };
+
+    const renderWorkspaceSwitcher = (idPrefix = 'desktop') => {
+        if (userWorkspaces.length <= 1) return null;
+        return (
+            <div className="border-b border-zinc-100 bg-zinc-50/70 px-3.5 py-2.5">
+                <label
+                    htmlFor={`${idPrefix}-workspace-switcher`}
+                    className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase"
+                >
+                    <ArrowLeftRight className="h-3 w-3 text-sky-600" aria-hidden="true" />
+                    <span>Switch Workspace ({userWorkspaces.length})</span>
+                </label>
+                <select
+                    id={`${idPrefix}-workspace-switcher`}
+                    value={String(activeWorkspaceId)}
+                    onChange={(e) => handleWorkspaceSwitch(e.target.value)}
+                    className="min-h-[34px] w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-semibold text-zinc-900 focus:border-zinc-950 focus:outline-none"
+                >
+                    <option value="all">All Assigned Workspaces ({userWorkspaces.length})</option>
+                    {userWorkspaces.map((ws) => (
+                        <option key={ws.id} value={String(ws.id)}>
+                            {ws.company_name || 'HQ'}
+                            {ws.branch_name ? ` — ${ws.branch_name}` : ' — All Branches'} ({ws.role_label})
+                        </option>
+                    ))}
+                </select>
+            </div>
+        );
     };
 
     const renderNavLinks = (onNavigate) => (
@@ -192,6 +234,8 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                     </div>
                 </div>
 
+                {renderWorkspaceSwitcher('desktop')}
+
                 {renderNavLinks()}
 
                 <div className="border-t border-zinc-100 p-3.5">
@@ -268,6 +312,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                                 <X className="h-5 w-5" />
                             </button>
                         </div>
+                        {renderWorkspaceSwitcher('mobile')}
                         {renderNavLinks(() => setMobileNavOpen(false))}
                         <div className="border-t border-zinc-100 p-4">
                             <button
@@ -331,6 +376,60 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                             <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-rose-600" aria-hidden="true" />
                             <span>{flash.error}</span>
                         </div>
+                    )}
+
+                    {/* Pending Multi-Company / Multi-Branch Workspace Invitations (Way B) */}
+                    {pendingWorkspaceInvitations.length > 0 && (
+                        <section
+                            aria-label="Pending workspace invitations"
+                            className="space-y-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/80 p-4"
+                        >
+                            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-950">
+                                <Mail className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                                <span>
+                                    You have {pendingWorkspaceInvitations.length} pending workspace invitation(s)
+                                </span>
+                            </div>
+                            <div className="space-y-2">
+                                {pendingWorkspaceInvitations.map((inv) => (
+                                    <div
+                                        key={inv.id}
+                                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200/80 bg-white px-4 py-3 text-xs"
+                                    >
+                                        <div className="min-w-0 flex-1 space-y-0.5">
+                                            <p className="font-semibold text-zinc-950">
+                                                {inv.company_name}
+                                                {inv.branch_name ? ` — ${inv.branch_name}` : ' (All Branches)'}
+                                                <span className="ml-2 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
+                                                    {inv.role_label}
+                                                </span>
+                                            </p>
+                                            <p className="text-zinc-500">
+                                                Invited by <strong className="font-medium text-zinc-700">{inv.inviter_name}</strong>
+                                                {inv.note ? ` • "${inv.note}"` : ''}
+                                            </p>
+                                        </div>
+                                        <div className="flex shrink-0 items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => router.post(`/workspace-invitations/${inv.id}/decline`, {}, { preserveScroll: true })}
+                                                className="min-h-[34px] rounded-lg border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                                            >
+                                                Decline
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => router.post(`/workspace-invitations/${inv.id}/accept`, {}, { preserveScroll: true })}
+                                                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-indigo-600 px-3.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                                            >
+                                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                                <span>Accept &amp; Link Account</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
                     )}
 
                     {/* One-Time Generated WordPress Integration Credentials Banner */}

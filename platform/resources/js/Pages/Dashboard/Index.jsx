@@ -25,6 +25,7 @@ import ActivityLogModal from '@/Components/ActivityLogModal';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
+import FilterDrawer, { FilterToggleButton } from '@/Components/FilterDrawer';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -39,6 +40,7 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
     const [selectedLog, setSelectedLog] = useState(null);
     const [copiedBranchKey, setCopiedBranchKey] = useState(false);
     const [copiedCompanyKey, setCopiedCompanyKey] = useState(false);
+    const [showFilters, setShowFilters] = useState(false);
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/dashboard', {
         search: filters.search || '',
@@ -48,6 +50,14 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
         company_id: filters.company_id || '',
         branch_id: filters.branch_id || '',
     });
+
+    const activeFilterCount = [
+        f.company_id,
+        f.branch_id,
+        f.platform,
+        f.status,
+        f.tier_priority,
+    ].filter(Boolean).length;
 
     const copyBranchKey = async () => {
         if (!user?.branch?.api_key) return;
@@ -289,7 +299,7 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                         </div>
                     </div>
 
-                    {/* Inline Live AJAX Filter Bar */}
+                    {/* Compact Search Bar + Right-Slide Filter Toggle */}
                     <search className="border-b border-zinc-100 bg-zinc-50/50 px-5 py-3">
                         <form
                             onSubmit={(e) => {
@@ -315,43 +325,72 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                                     onChange={(e) => updateDebounced({ search: e.target.value })}
                                     aria-label="Search websites"
                                     placeholder="Live search website, domain, or project…"
-                                    className="min-h-[38px] w-full border pr-3 pl-8.5 text-xs text-zinc-900 placeholder:text-zinc-400"
+                                    className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white pr-3 pl-8.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none"
                                 />
                             </div>
 
-                            {user?.has_global_company_scope && (
+                            <FilterToggleButton
+                                activeCount={activeFilterCount}
+                                onClick={() => setShowFilters(true)}
+                                isFiltering={isFiltering}
+                                className="!min-h-[38px]"
+                            />
+
+                            {(f.search || activeFilterCount > 0) && (
+                                <button
+                                    type="button"
+                                    onClick={() => reset({ search: '', platform: '', status: '', tier_priority: '', company_id: '', branch_id: '' })}
+                                    className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
+                                >
+                                    Reset
+                                </button>
+                            )}
+                        </form>
+                    </search>
+
+                    <FilterDrawer
+                        open={showFilters}
+                        onClose={() => setShowFilters(false)}
+                        title="Filter Dashboard Websites"
+                        activeCount={activeFilterCount}
+                        isFiltering={isFiltering}
+                        onReset={() => reset({ search: f.search, platform: '', status: '', tier_priority: '', company_id: '', branch_id: '' })}
+                    >
+                        {user?.has_global_company_scope && (
+                            <div className="space-y-1.5">
+                                <label htmlFor="dash-company" className="block text-xs font-semibold text-zinc-700">Company</label>
                                 <SearchableSelect
                                     id="dash-company"
                                     name="company_id"
-                                    compact
-                                    className="w-44"
                                     ariaLabel="Filter by company"
                                     value={f.company_id}
                                     onChange={(val) => updateInstant({ company_id: val, branch_id: '' })}
                                     options={buildCompanyFilterOptions(companies)}
                                     searchPlaceholder="Search company…"
                                 />
-                            )}
+                            </div>
+                        )}
 
-                            {user?.has_global_branch_scope && (
+                        {user?.has_global_branch_scope && (
+                            <div className="space-y-1.5">
+                                <label htmlFor="dash-branch" className="block text-xs font-semibold text-zinc-700">Branch</label>
                                 <SearchableSelect
                                     id="dash-branch"
                                     name="branch_id"
-                                    compact
-                                    className="w-44"
                                     ariaLabel="Filter by branch"
                                     value={f.branch_id}
                                     onChange={(val) => updateInstant({ branch_id: val })}
                                     options={buildBranchFilterOptions(branches)}
                                     searchPlaceholder="Search branch…"
                                 />
-                            )}
+                            </div>
+                        )}
 
+                        <div className="space-y-1.5">
+                            <label htmlFor="dash-platform" className="block text-xs font-semibold text-zinc-700">Platform</label>
                             <SearchableSelect
                                 id="dash-platform"
                                 name="platform"
-                                compact
-                                className="w-40"
                                 ariaLabel="Filter by platform"
                                 value={f.platform}
                                 onChange={(val) => updateInstant({ platform: val })}
@@ -362,12 +401,13 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                                 ]}
                                 searchPlaceholder="Search platform…"
                             />
+                        </div>
 
+                        <div className="space-y-1.5">
+                            <label htmlFor="dash-status" className="block text-xs font-semibold text-zinc-700">Connection Status</label>
                             <SearchableSelect
                                 id="dash-status"
                                 name="status"
-                                compact
-                                className="w-40"
                                 ariaLabel="Filter by connection status"
                                 value={f.status}
                                 onChange={(val) => updateInstant({ status: val })}
@@ -380,12 +420,13 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                                 ]}
                                 searchPlaceholder="Search status…"
                             />
+                        </div>
 
+                        <div className="space-y-1.5">
+                            <label htmlFor="dash-tier" className="block text-xs font-semibold text-zinc-700">Tier Priority</label>
                             <SearchableSelect
                                 id="dash-tier"
                                 name="tier_priority"
-                                compact
-                                className="w-44"
                                 ariaLabel="Filter by tier priority"
                                 value={f.tier_priority}
                                 onChange={(val) => updateInstant({ tier_priority: val })}
@@ -395,18 +436,8 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                                 ]}
                                 searchPlaceholder="Search tier…"
                             />
-
-                            {(f.search || f.platform || f.status || f.tier_priority || f.company_id || f.branch_id) && (
-                                <button
-                                    type="button"
-                                    onClick={() => reset({ search: '', platform: '', status: '', tier_priority: '', company_id: '', branch_id: '' })}
-                                    className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
-                                >
-                                    Reset
-                                </button>
-                            )}
-                        </form>
-                    </search>
+                        </div>
+                    </FilterDrawer>
 
                     <div className={`transition-opacity ${isFiltering ? 'opacity-60' : 'opacity-100'}`}>
                         {websiteRows.length === 0 ? (

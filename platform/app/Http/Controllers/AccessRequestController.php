@@ -193,6 +193,7 @@ class AccessRequestController extends Controller
             'website_id' => ['required', 'integer', 'exists:websites,id'],
             'requested_wp_role' => ['required', Rule::in(array_keys(config('oneaccess.wp_roles')))],
             'requested_wp_user_id' => ['nullable', 'integer', 'min:1'],
+            'auto_create_wp_user' => ['sometimes', 'boolean'],
             'requested_expires_at' => ['nullable', 'date', 'after:now'],
             'reason' => ['required', 'string', 'min:5', 'max:500'],
         ]);
@@ -227,8 +228,9 @@ class AccessRequestController extends Controller
         $reqWpUserLogin = null;
         $reqWpUserEmail = null;
         $reqRole = $validated['requested_wp_role'];
+        $reqAutoCreate = (bool) ($validated['auto_create_wp_user'] ?? false);
 
-        if (! empty($validated['requested_wp_user_id'])) {
+        if (! $reqAutoCreate && ! empty($validated['requested_wp_user_id'])) {
             $synced = $website->findSyncedWpUser((int) $validated['requested_wp_user_id']);
             if ($synced !== null) {
                 $reqWpUserId = (int) $synced['id'];
@@ -247,12 +249,13 @@ class AccessRequestController extends Controller
             'requested_wp_user_id' => $reqWpUserId,
             'requested_wp_user_login' => $reqWpUserLogin,
             'requested_wp_user_email' => $reqWpUserEmail,
+            'auto_create_wp_user' => $reqAutoCreate,
             'requested_expires_at' => $validated['requested_expires_at'] ?? null,
             'reason' => trim($validated['reason']),
             'status' => AccessRequest::STATUS_PENDING,
         ]);
 
-        $this->audit->log('permission', 'access_request.created', "{$actor->email} requested {$reqRole}".($reqWpUserLogin ? " ({$reqWpUserLogin})" : '')." access to {$website->name}.", [
+        $this->audit->log('permission', 'access_request.created', "{$actor->email} requested {$reqRole}".($reqWpUserLogin ? " ({$reqWpUserLogin})" : ($reqAutoCreate ? ' [create WP role]' : ''))." access to {$website->name}.", [
             'actor_id' => $actor->id,
             'target_user_id' => $actor->id,
             'website_id' => $website->id,
@@ -262,6 +265,7 @@ class AccessRequestController extends Controller
                 'requested_wp_role' => $reqRole,
                 'requested_wp_user_id' => $reqWpUserId,
                 'requested_wp_user_login' => $reqWpUserLogin,
+                'auto_create_wp_user' => $reqAutoCreate,
                 'requested_expires_at' => $validated['requested_expires_at'] ?? null,
             ],
         ], 'info', 'success', $request);
@@ -289,6 +293,7 @@ class AccessRequestController extends Controller
             'approved_wp_role' => ['required', Rule::in(array_keys(config('oneaccess.wp_roles')))],
             'approved_wp_user_id' => ['nullable', 'integer', 'min:1'],
             'use_default_wp_user' => ['sometimes', 'boolean'],
+            'auto_create_wp_user' => ['sometimes', 'boolean'],
             'expires_at' => ['nullable', 'date', 'after:now'],
             'review_notes' => ['nullable', 'string', 'max:500'],
         ]);
@@ -296,11 +301,23 @@ class AccessRequestController extends Controller
         $website = $accessRequest->website;
         $employee = $accessRequest->user;
         $wpRole = $validated['approved_wp_role'];
+        $autoCreateWpUser = (bool) ($validated['auto_create_wp_user'] ?? false);
         $appWpUserId = null;
         $appWpUserLogin = null;
         $appWpUserEmail = null;
+        $provisionedRemotely = false;
 
-        if (! empty($validated['approved_wp_user_id'])) {
+        if ($autoCreateWpUser) {
+            if ($website->connection_status === Website::STATUS_CONNECTED) {
+                $prov = $this->connector->provisionWpUserOnWebsite($employee, $website, $wpRole, $actor);
+                if ($prov['ok']) {
+                    $appWpUserId = $prov['wp_user_id'] ?? null;
+                    $appWpUserLogin = $prov['wp_user_login'] ?? null;
+                    $appWpUserEmail = $prov['wp_user_email'] ?? null;
+                    $provisionedRemotely = true;
+                }
+            }
+        } elseif (! empty($validated['approved_wp_user_id'])) {
             $synced = $website->findSyncedWpUser((int) $validated['approved_wp_user_id']);
             if ($synced !== null) {
                 $appWpUserId = (int) $synced['id'];
@@ -340,6 +357,7 @@ class AccessRequestController extends Controller
                 'wp_user_id' => $appWpUserId,
                 'wp_user_login' => $appWpUserLogin,
                 'wp_user_email' => $appWpUserEmail,
+                'auto_create_wp_user' => $autoCreateWpUser,
                 'is_active' => true,
                 'expires_at' => $expiresAt,
                 'granted_by' => $actor->id,
@@ -349,7 +367,7 @@ class AccessRequestController extends Controller
             ]
         );
 
-        if ($wasRevoked && $website->connection_status === Website::STATUS_CONNECTED) {
+        if ($wasRevoked && ! $autoCreateWpUser && $website->connection_status === Website::STATUS_CONNECTED) {
             $this->connector->restoreEmployeeOnWebsite($employee, $website, $wpRole, $actor);
         }
 
@@ -359,12 +377,13 @@ class AccessRequestController extends Controller
             'approved_wp_user_id' => $appWpUserId,
             'approved_wp_user_login' => $appWpUserLogin,
             'approved_wp_user_email' => $appWpUserEmail,
+            'auto_create_wp_user' => $autoCreateWpUser,
             'reviewed_by' => $actor->id,
             'reviewed_at' => now(),
             'review_notes' => $validated['review_notes'] ?? null,
         ])->save();
 
-        $this->audit->log('permission', 'access_request.approved', "Approved {$employee->email}'s access request for {$website->name} ({$wpRole}".($appWpUserLogin ? " -> {$appWpUserLogin}" : '').').', [
+        $this->audit->log('permission', 'access_request.approved', "Approved {$employee->email}'s access request for {$website->name} ({$wpRole}".($appWpUserLogin ? " -> {$appWpUserLogin}" : ($autoCreateWpUser ? ' [auto-create]' : '')).').', [
             'actor_id' => $actor->id,
             'target_user_id' => $employee->id,
             'website_id' => $website->id,
@@ -374,11 +393,19 @@ class AccessRequestController extends Controller
                 'approved_wp_role' => $wpRole,
                 'approved_wp_user_id' => $appWpUserId,
                 'approved_wp_user_login' => $appWpUserLogin,
+                'auto_create_wp_user' => $autoCreateWpUser,
                 'expires_at' => $expiresAt,
             ],
         ], 'info', 'success', $request);
 
-        return back()->with('success', "Approved! {$employee->name} now has {$wpRole} access to {$website->name}.");
+        $msg = "Approved! {$employee->name} now has {$wpRole} access to {$website->name}.";
+        if ($autoCreateWpUser) {
+            $msg .= $provisionedRemotely && $appWpUserLogin
+                ? " WordPress {$wpRole} user @{$appWpUserLogin} was created/synced on the site."
+                : " A managed WordPress {$wpRole} user will be created automatically on first login.";
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function reject(Request $request, AccessRequest $accessRequest): RedirectResponse
@@ -460,6 +487,7 @@ class AccessRequestController extends Controller
             'approved_wp_user_id' => $r->approved_wp_user_id,
             'approved_wp_user_login' => $r->approved_wp_user_login,
             'approved_wp_user_email' => $r->approved_wp_user_email,
+            'auto_create_wp_user' => (bool) $r->auto_create_wp_user,
             'requested_expires_at' => $r->requested_expires_at?->toIso8601String(),
             'reason' => $r->reason,
             'review_notes' => $r->review_notes,
