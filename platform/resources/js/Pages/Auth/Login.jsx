@@ -1,5 +1,6 @@
 import { Head, useForm, usePage } from '@inertiajs/react';
 import { ArrowRight, KeyRound, Lock, ShieldCheck, Zap } from 'lucide-react';
+import { BrandMark } from '@/Components/BrandLogo';
 import PasswordInput from '@/Components/PasswordInput';
 
 export default function Login({ platformName }) {
@@ -40,12 +41,10 @@ export default function Login({ platformName }) {
                 {/* Primary Sign-In Sheet (top-positioned for mobile keyboard visibility) */}
                 <div className="flex flex-col justify-between px-6 py-8 sm:px-12 lg:col-span-5 lg:px-14 lg:py-10">
                     <header className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-950 text-white shadow-xs">
-                            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                        </div>
+                        <BrandMark className="h-10 w-10 shadow-xs" />
                         <div className="leading-tight">
-                            <p className="text-[11px] font-semibold tracking-[0.14em] text-zinc-500 uppercase">Techvizo / RMB</p>
-                            <p className="text-sm font-semibold tracking-tight text-zinc-950">{platformName}</p>
+                            <p className="text-[11px] font-semibold tracking-[0.14em] text-emerald-700 uppercase">Zero-Password SSO</p>
+                            <p className="text-base font-bold tracking-tight text-zinc-950">{platformName || 'ShieldPass'}</p>
                         </div>
                     </header>
 
@@ -139,7 +138,7 @@ export default function Login({ platformName }) {
                     </main>
 
                     <footer className="border-t border-zinc-100 pt-4 text-xs text-zinc-400">
-                        Protected by Techvizo/RMB OneAccess. All sign-ins are audited.
+                        Protected by {platformName || 'ShieldPass'}. All sign-ins are audited.
                     </footer>
                 </div>
 
@@ -200,7 +199,7 @@ export default function Login({ platformName }) {
 
                     <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-6 text-xs text-zinc-500">
                         <span>HMAC-SHA256 Signed Handoff • AES-256 Encrypted Secrets</span>
-                        <span>Techvizo/RMB</span>
+                        <span className="font-semibold text-zinc-300">{platformName || 'ShieldPass'}</span>
                     </div>
                 </aside>
             </div>

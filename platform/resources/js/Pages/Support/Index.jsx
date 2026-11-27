@@ -179,7 +179,7 @@ export default function SupportIndex({
     const faqs = [
         {
             q: 'A WordPress website is not connecting or shows an API error',
-            a: 'Download the latest Techvizo/RMB Connect ZIP from the WP Plugin page, upgrade the plugin on WordPress, verify HTTPS is active, and click Sync Now on the website details page. If a WAF blocks /wp-json/, the plugin automatically falls back to /?oneaccess_api= and admin-ajax.php.',
+            a: 'Download the latest ShieldPass Connect ZIP from the WP Plugin page, upgrade the plugin on WordPress, verify HTTPS is active, and click Sync Now on the website details page. If a WAF blocks /wp-json/, the plugin automatically falls back to /?oneaccess_api= and admin-ajax.php.',
         },
         {
             q: 'How do I grant Editor/Author access when a site only has an Administrator user?',

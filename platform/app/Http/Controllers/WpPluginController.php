@@ -45,7 +45,7 @@ class WpPluginController extends Controller
             ? $activeRelease->absoluteFilePath()
             : $fallbackPath;
         $pluginAvailable = is_file($activePath);
-        $activeVersion = $activeRelease?->version ?? (string) config('oneaccess.plugin_version', '1.2.5');
+        $activeVersion = $activeRelease?->version ?? (string) config('oneaccess.plugin_version', '1.2.6');
 
         $releases = PluginRelease::query()
             ->with('uploader:id,name')
@@ -72,7 +72,7 @@ class WpPluginController extends Controller
 
         return Inertia::render('WpPlugin/Index', [
             'plugin' => [
-                'name' => 'Techvizo/RMB Connect',
+                'name' => 'ShieldPass Connect',
                 'slug' => 'techvizo-rmb-connect',
                 'version' => $activeVersion,
                 'available' => $pluginAvailable,

@@ -6,9 +6,16 @@
 </head>
 <body style="margin:0;padding:24px;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;">
     <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:16px;padding:28px;">
-        <p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#71717a;">
-            {{ $platformName }}
-        </p>
+        <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 14px;">
+            <tr>
+                <td style="padding-right:10px;vertical-align:middle;">
+                    <img src="{{ url('/brand/shieldpass-icon-64.png') }}" alt="{{ $platformName }}" width="28" height="28" style="display:block;border-radius:7px;border:0;">
+                </td>
+                <td style="vertical-align:middle;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#0F172A;">
+                    {{ $platformName }}
+                </td>
+            </tr>
+        </table>
         <h1 style="margin:0 0 12px;font-size:20px;font-weight:700;color:#09090b;">
             {{ $heading }}
         </h1>
@@ -29,7 +36,7 @@
         @endif
 
         <p style="margin:0;font-size:12px;line-height:1.5;color:#71717a;">
-            If you did not initiate this request, change your OneAccess password immediately and contact an Administrator.
+            If you did not initiate this request, change your {{ $platformName }} password immediately and contact an Administrator.
         </p>
     </div>
 </body>

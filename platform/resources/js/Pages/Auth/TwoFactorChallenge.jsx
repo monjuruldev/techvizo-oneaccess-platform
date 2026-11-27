@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { KeyRound, Mail, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
+import { KeyRound, Mail, RefreshCw, Smartphone } from 'lucide-react';
+import { BrandMark } from '@/Components/BrandLogo';
 
 export default function TwoFactorChallenge({ email, maskedEmail, methods = { app: true, email: false }, cooldown = 0, emailStatus = null }) {
     const { flash } = usePage().props;
@@ -54,9 +55,7 @@ export default function TwoFactorChallenge({ email, maskedEmail, methods = { app
 
             <main className="mx-auto w-full max-w-md space-y-6">
                 <div className="text-center space-y-2">
-                    <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-950 text-white shadow-sm">
-                        <ShieldCheck className="h-6 w-6" aria-hidden="true" />
-                    </span>
+                    <BrandMark className="mx-auto h-12 w-12 shadow-sm" />
                     <h1 className="text-xl font-semibold tracking-tight text-zinc-950">Two-Factor Verification</h1>
                     <p className="text-xs text-zinc-500">
                         Signing in as <strong className="text-zinc-900">{email}</strong>

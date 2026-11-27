@@ -1114,7 +1114,7 @@ export default function CompaniesShow({
                             <h2 className="text-base font-semibold text-zinc-950">WP Auto-Connect Key</h2>
                         </div>
                         <p className="mt-2 text-xs leading-relaxed text-zinc-500">
-                            Paste this dedicated company API key into Techvizo/RMB Connect on any WordPress site to auto-bind new sites directly under{' '}
+                            Paste this dedicated company API key into ShieldPass Connect on any WordPress site to auto-bind new sites directly under{' '}
                             <strong className="text-zinc-800">{company.name}</strong>.
                         </p>
 

@@ -93,7 +93,7 @@ class IntegrationSettingsController extends Controller
             ],
             'registrationKey' => $connectionApiKey,
             'plugin' => [
-                'name' => 'Techvizo/RMB Connect',
+                'name' => 'ShieldPass Connect',
                 'slug' => 'techvizo-rmb-connect',
                 'version' => $activeVersion,
                 'available' => $pluginAvailable,

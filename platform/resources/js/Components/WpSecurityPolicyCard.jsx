@@ -487,7 +487,7 @@ export default function WpSecurityPolicyCard({
                                 disabled={readOnly}
                                 onChange={(next) => setData('wp_block_login_page', next)}
                                 label="Block Direct WordPress Login Page (wp-login.php)"
-                                description="Blocks direct access to /wp-login.php with a branded security page showing your custom title, message, and a button linking back to the OneAccess platform. One-click SSO logins from OneAccess and WordPress logouts continue to work seamlessly (requires Techvizo/RMB Connect v1.2.4+ for custom title)."
+                                description="Blocks direct access to /wp-login.php with a branded security page showing your custom title, message, and a button linking back to the OneAccess platform. One-click SSO logins from OneAccess and WordPress logouts continue to work seamlessly (requires ShieldPass Connect v1.2.4+ for custom title)."
                                 badge={
                                     <span className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
                                         <Lock className="h-2.5 w-2.5" aria-hidden="true" />
@@ -624,7 +624,7 @@ export default function WpSecurityPolicyCard({
                                 checkedLabel="Blocked"
                                 uncheckedLabel="Allowed"
                                 label="Block WordPress User Creation, Editing & Customization"
-                                description="Locks WordPress user management on connected sites so logged-in WP users cannot add new users, edit profiles, change passwords/roles, or delete accounts inside WP Admin (users.php, user-new.php, user-edit.php, profile.php) or /wp/v2/users REST API. Managed centrally by OneAccess (requires Techvizo/RMB Connect v1.2.5+)."
+                                description="Locks WordPress user management on connected sites so logged-in WP users cannot add new users, edit profiles, change passwords/roles, or delete accounts inside WP Admin (users.php, user-new.php, user-edit.php, profile.php) or /wp/v2/users REST API. Managed centrally by OneAccess (requires ShieldPass Connect v1.2.5+)."
                                 badge={
                                     <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
                                         <UserX className="h-2.5 w-2.5" aria-hidden="true" />

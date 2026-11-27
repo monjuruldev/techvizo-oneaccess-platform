@@ -56,7 +56,7 @@ class OneAccess_Updater {
             OneAccess_Storage::log_event(
                 'plugin.upgraded',
                 'success',
-                'Techvizo/RMB Connect updated from v' . $recorded . ' to v' . ONEACCESS_CONNECT_VERSION . '.'
+                'ShieldPass Connect updated from v' . $recorded . ' to v' . ONEACCESS_CONNECT_VERSION . '.'
             );
 
             if ( ! empty( $settings['connected'] ) && OneAccess_Storage::get_site_secret() !== '' ) {
@@ -202,6 +202,13 @@ class OneAccess_Updater {
         }
 
         $plugin_file = ONEACCESS_CONNECT_BASENAME;
+        $local_icons = array(
+            'svg'     => plugins_url( 'assets/shieldpass-icon.svg', ONEACCESS_CONNECT_FILE ),
+            '2x'      => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
+            '1x'      => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
+            'default' => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
+        );
+        $icons       = ( ! empty( $remote['icons'] ) && is_array( $remote['icons'] ) ) ? $remote['icons'] : $local_icons;
         $item        = (object) array(
             'id'           => 'oneaccess/techvizo-rmb-connect',
             'slug'         => 'techvizo-rmb-connect',
@@ -209,6 +216,7 @@ class OneAccess_Updater {
             'new_version'  => (string) $remote['version'],
             'url'          => (string) ( OneAccess_Storage::get_settings()['platform_url'] ?? '' ),
             'package'      => (string) ( $remote['download_url'] ?? '' ),
+            'icons'        => $icons,
             'requires'     => (string) ( $remote['requires'] ?? '6.0' ),
             'tested'       => (string) ( $remote['tested'] ?? '6.7' ),
             'requires_php' => (string) ( $remote['requires_php'] ?? '7.4' ),
@@ -238,20 +246,28 @@ class OneAccess_Updater {
             return $result;
         }
 
-        $changelog_html = nl2br( esc_html( (string) ( $remote['changelog'] ?? 'See OneAccess Integration Settings for release notes.' ) ) );
+        $changelog_html = nl2br( esc_html( (string) ( $remote['changelog'] ?? 'See ShieldPass Integration Settings for release notes.' ) ) );
+        $local_icons    = array(
+            'svg'     => plugins_url( 'assets/shieldpass-icon.svg', ONEACCESS_CONNECT_FILE ),
+            '2x'      => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
+            '1x'      => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
+            'default' => plugins_url( 'assets/icon-256x256.png', ONEACCESS_CONNECT_FILE ),
+        );
+        $icons          = ( ! empty( $remote['icons'] ) && is_array( $remote['icons'] ) ) ? $remote['icons'] : $local_icons;
 
         return (object) array(
-            'name'          => 'Techvizo/RMB Connect (OneAccess)',
+            'name'          => 'ShieldPass Connect',
             'slug'          => 'techvizo-rmb-connect',
             'version'       => (string) $remote['version'],
-            'author'        => 'Techvizo/RMB',
+            'author'        => 'ShieldPass',
+            'icons'         => $icons,
             'requires'      => (string) ( $remote['requires'] ?? '6.0' ),
             'tested'        => (string) ( $remote['tested'] ?? '6.7' ),
             'requires_php'  => (string) ( $remote['requires_php'] ?? '7.4' ),
             'last_updated'  => (string) ( $remote['last_updated'] ?? '' ),
             'download_link' => (string) ( $remote['download_url'] ?? '' ),
             'sections'      => array(
-                'description' => 'Official WordPress & WooCommerce connector plugin for the Techvizo/RMB OneAccess centralised access platform.',
+                'description' => 'Official WordPress & WooCommerce connector plugin for the ShieldPass passwordless SSO & WP Shield security platform.',
                 'changelog'   => '<h4>Version ' . esc_html( (string) $remote['version'] ) . '</h4><p>' . $changelog_html . '</p>',
             ),
         );

@@ -203,7 +203,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'csrf_token' => csrf_token(),
-            'appName' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'Techvizo/RMB OneAccess')),
+            'appName' => SystemSetting::getValue('platform_name', config('oneaccess.platform_name', 'ShieldPass')),
             'auth' => [
                 'user' => $user ? [
                     'id' => $user->id,

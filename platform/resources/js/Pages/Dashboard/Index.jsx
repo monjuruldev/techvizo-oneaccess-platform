@@ -170,7 +170,7 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                                 {user.company.name} ({user.company.code}) — Company WordPress Auto-Connect API Key
                             </p>
                             <p className="text-[11px] text-sky-800/80">
-                                Paste this key into Techvizo/RMB Connect on any WordPress site to register it directly under your company.
+                                Paste this key into ShieldPass Connect on any WordPress site to register it directly under your company.
                             </p>
                         </div>
                     </div>
@@ -202,7 +202,7 @@ export default function DashboardIndex({ stats, websites, recentActivities, comp
                                 {user.branch.name} ({user.branch.code}) — WordPress Auto-Connect API Key
                             </p>
                             <p className="text-[11px] text-indigo-800/80">
-                                Paste this key into Techvizo/RMB Connect on any WordPress site to bind it directly to your branch.
+                                Paste this key into ShieldPass Connect on any WordPress site to bind it directly to your branch.
                             </p>
                         </div>
                     </div>

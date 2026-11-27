@@ -692,10 +692,12 @@ class PluginCallbackController extends Controller
                 'sig' => $sig,
             ]);
 
+        $appBase = rtrim((string) config('app.url'), '/');
+
         return response()->json([
             'slug' => 'techvizo-rmb-connect',
             'plugin' => 'techvizo-rmb-connect/techvizo-rmb-connect.php',
-            'name' => 'Techvizo/RMB Connect (OneAccess)',
+            'name' => 'ShieldPass Connect',
             'version' => $release->version,
             'current_version' => $currentVersion,
             'update_available' => $updateAvailable,
@@ -706,6 +708,12 @@ class PluginCallbackController extends Controller
             'requires_php' => $release->requires_php,
             'changelog' => $release->changelog,
             'last_updated' => $release->published_at?->toIso8601String(),
+            'icons' => [
+                'svg' => $appBase.'/brand/shieldpass-icon.svg',
+                '2x' => $appBase.'/brand/shieldpass-icon-256.png',
+                '1x' => $appBase.'/brand/shieldpass-icon-192.png',
+                'default' => $appBase.'/brand/shieldpass-icon-256.png',
+            ],
         ]);
     }
 

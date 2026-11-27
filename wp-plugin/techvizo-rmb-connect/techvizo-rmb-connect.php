@@ -1,12 +1,12 @@
 <?php
 /**
- * Plugin Name:       Techvizo/RMB Connect (OneAccess)
- * Plugin URI:        https://techvizo.com
- * Description:       Secure connector plugin for the Techvizo/RMB OneAccess centralised website access platform. Validates single-use signed authentication tokens, enforces permitted WordPress roles, supports scheduled WP password rotation & ephemeral post-login session destruction, captures & syncs live WordPress activity logs, supports instant remote session revocation, and checks OneAccess for signed plugin updates.
- * Version:           1.2.5
+ * Plugin Name:       ShieldPass Connect
+ * Plugin URI:        https://shieldpass.app
+ * Description:       Official WordPress & WooCommerce connector plugin for ShieldPass. Provides passwordless single-use HMAC-SHA256 one-click SSO, Direct wp-login.php Shield, scheduled password rotation, ephemeral sessions, WordPress user management lock, live activity syncing, instant remote session revocation, and signed native auto-updates.
+ * Version:           1.2.6
  * Requires at least: 6.0
  * Requires PHP:      7.4
- * Author:            Techvizo/RMB
+ * Author:            ShieldPass
  * License:           Proprietary
  * Text Domain:       techvizo-rmb-connect
  */
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-define( 'ONEACCESS_CONNECT_VERSION', '1.2.5' );
+define( 'ONEACCESS_CONNECT_VERSION', '1.2.6' );
 define( 'ONEACCESS_CONNECT_FILE', __FILE__ );
 define( 'ONEACCESS_CONNECT_BASENAME', plugin_basename( __FILE__ ) );
 define( 'ONEACCESS_CONNECT_DIR', plugin_dir_path( __FILE__ ) );

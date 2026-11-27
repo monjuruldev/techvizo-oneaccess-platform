@@ -3,7 +3,7 @@ import '../css/app.css';
 import { createRoot } from 'react-dom/client';
 import { createInertiaApp } from '@inertiajs/react';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Techvizo/RMB OneAccess';
+const appName = import.meta.env.VITE_APP_NAME || 'ShieldPass';
 
 createInertiaApp({
     title: (title) => (title ? `${title} — ${appName}` : appName),

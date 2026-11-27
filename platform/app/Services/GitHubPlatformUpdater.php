@@ -482,7 +482,7 @@ class GitHubPlatformUpdater
             $repoExtractRoot = $roots[0];
             $platformSource = is_dir($repoExtractRoot.'/platform') ? $repoExtractRoot.'/platform' : $repoExtractRoot;
 
-            $syncDirs = ['app', 'bootstrap', 'config', 'database', 'resources', 'routes', 'public/build'];
+            $syncDirs = ['app', 'bootstrap', 'config', 'database', 'resources', 'routes', 'public/build', 'public/brand'];
             $copied = 0;
 
             foreach ($syncDirs as $relDir) {
@@ -499,11 +499,24 @@ class GitHubPlatformUpdater
                         File::copyDirectory($src, $dst);
                         $copied++;
 
-                        // On cPanel installs where public_html is separate from base_path('public'), keep public_path('build') in sync too
-                        if ($relDir === 'public/build' && realpath(public_path('build')) !== realpath($dst)) {
-                            File::ensureDirectoryExists(public_path('build'));
-                            File::copyDirectory($src, public_path('build'));
+                        // On cPanel installs where public_html is separate from base_path('public'), keep public_path() in sync too
+                        if (in_array($relDir, ['public/build', 'public/brand'], true)) {
+                            $pubTarget = public_path(substr($relDir, 7));
+                            if (realpath($pubTarget) !== realpath($dst)) {
+                                File::ensureDirectoryExists($pubTarget);
+                                File::copyDirectory($src, $pubTarget);
+                            }
                         }
+                    }
+                }
+            }
+
+            foreach (['favicon.svg', 'favicon.ico', 'apple-touch-icon.png'] as $pubFile) {
+                $srcFile = $platformSource.'/public/'.$pubFile;
+                if (is_file($srcFile)) {
+                    File::copy($srcFile, base_path('public/'.$pubFile));
+                    if (realpath(public_path()) !== realpath(base_path('public'))) {
+                        File::copy($srcFile, public_path($pubFile));
                     }
                 }
             }

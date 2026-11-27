@@ -52,8 +52,8 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
     );
 
     const policyForm = useForm({
-        platform_name: settings?.platform_name || 'Techvizo/RMB OneAccess',
-        organisation_name: settings?.organisation_name || 'Techvizo/RMB',
+        platform_name: settings?.platform_name || 'ShieldPass',
+        organisation_name: settings?.organisation_name || 'ShieldPass',
         audit_retention_days: initialRetentionDays,
         audit_auto_clear_enabled: Boolean(settings?.audit_auto_clear_enabled ?? false),
         two_factor_server_enabled: Boolean(settings?.two_factor_server_enabled ?? true),

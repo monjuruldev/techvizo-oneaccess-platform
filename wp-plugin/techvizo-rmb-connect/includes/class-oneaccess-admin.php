@@ -57,7 +57,7 @@ class OneAccess_Admin {
 
         if ( self::is_locked_connected() ) {
             unset( $links['deactivate'], $links['delete'] );
-            $links['oneaccess_locked'] = '<span style="color:#0a7d32;font-weight:600;" title="Only an Administrator or Super Administrator in OneAccess can disconnect this site.">Locked by OneAccess</span>';
+            $links['oneaccess_locked'] = '<span style="color:#059669;font-weight:600;" title="Only an authorized ShieldPass Administrator can disconnect this site.">Locked by ShieldPass</span>';
         }
 
         array_unshift(
@@ -89,9 +89,9 @@ class OneAccess_Admin {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         $single_plugin = isset( $_REQUEST['plugin'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['plugin'] ) ) : '';
         if ( $action === 'deactivate' && $single_plugin === $target ) {
-            OneAccess_Storage::log_event( 'security.deactivate_blocked', 'failure', 'Blocked WordPress plugin deactivation attempt while connected to OneAccess.' );
+            OneAccess_Storage::log_event( 'security.deactivate_blocked', 'failure', 'Blocked WordPress plugin deactivation attempt while connected to ShieldPass.' );
             wp_die(
-                '<h1>Plugin Protected by Techvizo/RMB OneAccess</h1><p>This website is actively connected to <strong>Techvizo/RMB OneAccess</strong>. Only an <strong>Administrator or Super Administrator</strong> in the central OneAccess dashboard can disconnect this website before the plugin may be deactivated or deleted.</p><p><a href="' . esc_url( admin_url( 'plugins.php' ) ) . '" class="button">Back to Plugins</a></p>',
+                '<h1>Plugin Protected by ShieldPass</h1><p>This website is actively connected to <strong>ShieldPass</strong>. Only an authorized <strong>Administrator or Super Administrator</strong> in the central ShieldPass dashboard can disconnect this website before the plugin may be deactivated or deleted.</p><p><a href="' . esc_url( admin_url( 'plugins.php' ) ) . '" class="button">Back to Plugins</a></p>',
                 'Deactivation Blocked',
                 array( 'response' => 403 )
             );
@@ -110,7 +110,7 @@ class OneAccess_Admin {
                 $_POST['checked'] = array_values( array_diff( $checked, array( $target ) ) );
                 if ( empty( $_POST['checked'] ) ) {
                     wp_die(
-                        '<h1>Plugin Protected by Techvizo/RMB OneAccess</h1><p><strong>Techvizo/RMB Connect</strong> cannot be deactivated or deleted while connected. Disconnect this website from the central OneAccess dashboard first.</p><p><a href="' . esc_url( admin_url( 'plugins.php' ) ) . '" class="button">Back to Plugins</a></p>',
+                        '<h1>Plugin Protected by ShieldPass</h1><p><strong>ShieldPass Connect</strong> cannot be deactivated or deleted while connected. Disconnect this website from the central ShieldPass dashboard first.</p><p><a href="' . esc_url( admin_url( 'plugins.php' ) ) . '" class="button">Back to Plugins</a></p>',
                         'Action Blocked',
                         array( 'response' => 403 )
                     );
@@ -126,9 +126,9 @@ class OneAccess_Admin {
         // phpcs:ignore WordPress.Security.NonceVerification.Missing
         $plugin = isset( $_POST['plugin'] ) ? sanitize_text_field( wp_unslash( $_POST['plugin'] ) ) : '';
         if ( $plugin === ONEACCESS_CONNECT_BASENAME ) {
-            OneAccess_Storage::log_event( 'security.delete_blocked', 'failure', 'Blocked AJAX plugin deletion attempt while connected to OneAccess.' );
+            OneAccess_Storage::log_event( 'security.delete_blocked', 'failure', 'Blocked AJAX plugin deletion attempt while connected to ShieldPass.' );
             wp_send_json_error(
-                array( 'errorMessage' => 'Techvizo/RMB Connect is locked while connected. Disconnect this site from OneAccess first.' ),
+                array( 'errorMessage' => 'ShieldPass Connect is locked while connected. Disconnect this site from ShieldPass first.' ),
                 403
             );
         }
@@ -136,8 +136,8 @@ class OneAccess_Admin {
 
     public function add_menu() {
         add_options_page(
-            'Techvizo/RMB Connect',
-            'OneAccess Connect',
+            'ShieldPass Connect',
+            'ShieldPass Connect',
             'manage_options',
             'techvizo-oneaccess-connect',
             array( $this, 'render_page' )
@@ -610,15 +610,15 @@ class OneAccess_Admin {
                 margin-bottom: 14px;
             }
             .oa-brand-mark {
-                width: 34px;
-                height: 34px;
+                width: 36px;
+                height: 36px;
                 border-radius: 10px;
-                background: #09090b;
-                color: #ffffff;
+                background: transparent;
                 display: flex;
                 align-items: center;
                 justify-content: center;
                 flex-shrink: 0;
+                overflow: hidden;
             }
             .oa-brand-title { font-size: 13.5px; font-weight: 600; color: #09090b; line-height: 1.2; }
             .oa-brand-sub { font-size: 11px; color: #71717a; margin-top: 2px; }
@@ -929,11 +929,11 @@ class OneAccess_Admin {
                 <aside class="oa-sidebar">
                     <div class="oa-brand">
                         <div class="oa-brand-mark" aria-hidden="true">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                            <svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="sp-admin-g" x1="16" y1="48" x2="48" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#10B981"/><stop offset="100%" stop-color="#06B6D4"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="#0F172A"/><path d="M46.5 24.8V18.2L32 11.8L17.5 18.2V28.4C17.5 31.2 19 33.6 21.4 35.1L31.5 41.2V44.4L37.4 39.2L31.5 34.4V37.2L23.5 32.3C22.4 31.6 21.8 30.5 21.8 29.2V21.1L32 16.6L42.2 21.1V24.8H46.5Z" fill="#FFFFFF"/><path d="M17.5 35.6C18.8 43.4 24.6 49.4 32 52.6C39.9 49.2 46.5 42.4 46.5 33.4C46.5 30.8 45.1 28.4 42.8 27L32.6 20.8V17.8L26.8 22.9L32.6 27.6V24.9L40.4 29.6C41.5 30.3 42.2 31.4 42.2 32.8C42.2 39.6 37.5 45.1 32 47.8C26.9 45.4 22.9 40.9 21.8 35.6H17.5Z" fill="url(#sp-admin-g)"/></svg>
                         </div>
                         <div>
-                            <div class="oa-brand-title">OneAccess Connect</div>
-                            <div class="oa-brand-sub">Techvizo/RMB • v<?php echo esc_html( ONEACCESS_CONNECT_VERSION ); ?></div>
+                            <div class="oa-brand-title">ShieldPass Connect</div>
+                            <div class="oa-brand-sub">ShieldPass • v<?php echo esc_html( ONEACCESS_CONNECT_VERSION ); ?></div>
                         </div>
                     </div>
 

@@ -506,7 +506,7 @@ export default function WebsitesIndex({
                 open={showCreate}
                 onClose={() => setShowCreate(false)}
                 title="Register Client Website"
-                description="Generates unique encrypted integration credentials & a one-time pairing token for Techvizo/RMB Connect."
+                description="Generates unique encrypted integration credentials & a one-time pairing token for ShieldPass Connect."
             >
                 <form onSubmit={handleCreate} method="POST" action="/websites" className="space-y-4">
                     <div className="space-y-1.5">

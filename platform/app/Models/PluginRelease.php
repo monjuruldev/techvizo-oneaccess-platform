@@ -59,6 +59,14 @@ class PluginRelease extends Model
     public static function bundledChangelogFor(string $version): string
     {
         $catalog = [
+            '1.2.6' => implode("\n", [
+                'Production release v1.2.6 of ShieldPass Connect (in-place compatible with all connected sites):',
+                '- Full ShieldPass visual brand identity: interlocking S-Shield icon across WordPress Plugins, Settings → ShieldPass Connect, and native WP Auto-Update details',
+                '- Branded Direct wp-login.php Shield page featuring the crisp ShieldPass vector mark, custom title, custom message, and portal return button',
+                '- Enforced WordPress User Creation, Editing & Customization Lock across WP Admin & REST API with ShieldPass-authorized provisioning bypass',
+                '- Extended Password Rotation & Ephemeral Session timers (1 hr up to 6 months & custom intervals)',
+                '- Seamless backward compatibility with all existing API keys, HMAC signatures, and auto-update endpoints',
+            ]),
             '1.2.5' => implode("\n", [
                 "Bundled platform release v1.2.5 of Techvizo/RMB Connect:",
                 "- Enforced WordPress User Creation, Editing & Customization Lock (blocks creating, editing, promoting, deleting WP users in WP Admin & REST API when enabled globally or per company)",

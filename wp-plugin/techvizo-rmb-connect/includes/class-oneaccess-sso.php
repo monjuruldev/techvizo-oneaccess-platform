@@ -162,7 +162,7 @@ class OneAccess_SSO {
         );
 
         wp_die(
-            '<h1>WordPress User Management Locked</h1><p>Creating, editing, deleting, or customizing WordPress users is disabled on this website by <strong>Techvizo/RMB OneAccess</strong> security policy.</p><p>User access and roles are managed centrally from the OneAccess platform by a Server Super Admin or Admin.</p><p><a href="' . esc_url( admin_url() ) . '" class="button button-primary">Return to Dashboard</a></p>',
+            '<h1>WordPress User Management Locked</h1><p>Creating, editing, deleting, or customizing WordPress users is disabled on this website by <strong>ShieldPass</strong> security policy.</p><p>User access and roles are managed centrally from the ShieldPass platform by an authorized Administrator.</p><p><a href="' . esc_url( admin_url() ) . '" class="button button-primary">Return to Dashboard</a></p>',
             'WordPress User Management Locked',
             array( 'response' => 403 )
         );
@@ -192,7 +192,7 @@ class OneAccess_SSO {
             );
 
             wp_die(
-                '<h1>WordPress User Management Locked</h1><p>Modifying, promoting, or deleting WordPress users is blocked by <strong>Techvizo/RMB OneAccess</strong> global policy.</p><p><a href="' . esc_url( admin_url( 'users.php' ) ) . '" class="button">Back to Users</a></p>',
+                '<h1>WordPress User Management Locked</h1><p>Modifying, promoting, or deleting WordPress users is blocked by <strong>ShieldPass</strong> global policy.</p><p><a href="' . esc_url( admin_url( 'users.php' ) ) . '" class="button">Back to Users</a></p>',
                 'WordPress User Management Locked',
                 array( 'response' => 403 )
             );
@@ -225,7 +225,7 @@ class OneAccess_SSO {
 
                 return new WP_Error(
                     'oneaccess_wp_user_mgmt_locked',
-                    'WordPress user creation, editing, and deletion are locked by Techvizo/RMB OneAccess security policy.',
+                    'WordPress user creation, editing, and deletion are locked by ShieldPass security policy.',
                     array( 'status' => 403 )
                 );
             }
@@ -276,7 +276,7 @@ class OneAccess_SSO {
             return;
         }
 
-        $platform_name = ! empty( $settings['platform_name'] ) ? (string) $settings['platform_name'] : 'Techvizo/RMB OneAccess';
+        $platform_name = ! empty( $settings['platform_name'] ) ? (string) $settings['platform_name'] : 'ShieldPass';
         $platform_url  = ! empty( $policy['block_wp_login_platform_url'] )
             ? (string) $policy['block_wp_login_platform_url']
             : ( ! empty( $settings['platform_url'] ) ? (string) $settings['platform_url'] : '' );
@@ -285,7 +285,7 @@ class OneAccess_SSO {
             : 'Direct WordPress Login Disabled';
         $message       = ! empty( $policy['block_wp_login_message'] )
             ? (string) $policy['block_wp_login_message']
-            : 'Direct WordPress login is disabled by OneAccess security policy. Please sign in through the OneAccess platform portal to access this website.';
+            : 'Direct WordPress login is disabled by ShieldPass security policy. Please sign in through the ShieldPass portal to access this website.';
         $site_name     = get_bloginfo( 'name' );
 
         OneAccess_Storage::log_event(
@@ -313,19 +313,19 @@ class OneAccess_SSO {
             . 'background:#f4f5f7;color:#18181b;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}'
             . '.card{width:100%;max-width:460px;background:#fff;border:1px solid #e4e4e7;border-radius:18px;padding:32px;'
             . 'box-shadow:0 12px 32px rgba(24,24,27,.07);text-align:center;}'
-            . '.badge{width:52px;height:52px;margin:0 auto 18px;border-radius:14px;background:#09090b;color:#fff;'
-            . 'display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;}'
+            . '.badge{width:56px;height:56px;margin:0 auto 18px;border-radius:14px;overflow:hidden;'
+            . 'display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px rgba(15,23,42,.18);}'
             . 'h1{margin:0 0 8px;font-size:20px;line-height:1.3;color:#09090b;}'
             . '.site{margin:0 0 18px;font-size:12px;font-weight:600;color:#71717a;text-transform:uppercase;letter-spacing:.06em;}'
             . '.msg{margin:0 0 24px;font-size:14px;line-height:1.65;color:#3f3f46;background:#fafafa;border:1px solid #e4e4e7;'
             . 'border-radius:12px;padding:14px 16px;text-align:left;}'
             . '.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 22px;'
-            . 'border-radius:12px;background:#09090b;color:#fff;text-decoration:none;font-size:14px;font-weight:600;}'
-            . '.btn:hover{background:#27272a;}'
+            . 'border-radius:12px;background:#0f172a;color:#fff;text-decoration:none;font-size:14px;font-weight:600;}'
+            . '.btn:hover{background:#1e293b;}'
             . '.url{margin-top:12px;font-size:11px;color:#71717a;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}'
             . '.foot{margin-top:22px;padding-top:16px;border-top:1px solid #f4f4f5;font-size:11px;color:#a1a1aa;}'
             . '</style></head><body><main class="card">'
-            . '<div class="badge" aria-hidden="true">&#128274;</div>'
+            . '<div class="badge" aria-hidden="true"><svg width="56" height="56" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="sp-blk-g" x1="16" y1="48" x2="48" y2="24" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#10B981"/><stop offset="100%" stop-color="#06B6D4"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="#0F172A"/><path d="M46.5 24.8V18.2L32 11.8L17.5 18.2V28.4C17.5 31.2 19 33.6 21.4 35.1L31.5 41.2V44.4L37.4 39.2L31.5 34.4V37.2L23.5 32.3C22.4 31.6 21.8 30.5 21.8 29.2V21.1L32 16.6L42.2 21.1V24.8H46.5Z" fill="#FFFFFF"/><path d="M17.5 35.6C18.8 43.4 24.6 49.4 32 52.6C39.9 49.2 46.5 42.4 46.5 33.4C46.5 30.8 45.1 28.4 42.8 27L32.6 20.8V17.8L26.8 22.9L32.6 27.6V24.9L40.4 29.6C41.5 30.3 42.2 31.4 42.2 32.8C42.2 39.6 37.5 45.1 32 47.8C26.9 45.4 22.9 40.9 21.8 35.6H17.5Z" fill="url(#sp-blk-g)"/></svg></div>'
             . '<p class="site">' . esc_html( $site_name ) . '</p>'
             . '<h1>' . esc_html( $title ) . '</h1>'
             . '<div class="msg">' . nl2br( esc_html( $message ) ) . '</div>';

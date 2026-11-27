@@ -3,7 +3,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Install — Techvizo/RMB OneAccess</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <title>Install — ShieldPass</title>
     <style>
         *, *::before, *::after { box-sizing: border-box; }
         body {
@@ -152,9 +153,10 @@
 <body>
     <div class="shell">
         <header class="brand">
-            <small>Techvizo/RMB • Production Installer</small>
-            <h1>OneAccess Platform Setup</h1>
-            <p>Centralised Client Website Access &amp; Management Platform</p>
+            <img src="/brand/shieldpass-icon.svg" alt="ShieldPass" width="48" height="48" style="border-radius:12px;margin-bottom:10px;">
+            <small>ShieldPass • Production Installer</small>
+            <h1>ShieldPass Platform Setup</h1>
+            <p>Passwordless WordPress, WooCommerce &amp; cPanel SSO Control Plane</p>
         </header>
 
         <nav aria-label="Installation progress">

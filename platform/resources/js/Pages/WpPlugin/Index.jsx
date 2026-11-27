@@ -13,6 +13,7 @@ import {
     Sparkles,
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import { BrandMark } from '@/Components/BrandLogo';
 import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
 import StatusBadge from '@/Components/StatusBadge';
 
@@ -51,7 +52,7 @@ export default function WpPluginIndex({ plugin, releases = [], connectionKeys = 
     return (
         <AppLayout
             title="WordPress Connector Plugin"
-            subtitle="Download the latest Techvizo/RMB Connect plugin, review release notes, and copy your workspace connection keys."
+            subtitle="Download the latest ShieldPass Connect plugin, review release notes, and copy your workspace connection keys."
             actions={
                 plugin.available ? (
                     <a
@@ -95,11 +96,14 @@ export default function WpPluginIndex({ plugin, releases = [], connectionKeys = 
                                     </span>
                                 </div>
 
-                                <div>
-                                    <h2 className="text-lg font-bold tracking-tight text-zinc-950">{plugin.name}</h2>
-                                    <p className="mt-1 text-xs leading-relaxed text-zinc-600">
-                                        Official WordPress &amp; WooCommerce connector plugin bundled directly with this OneAccess server. Install on client websites for single-use HMAC one-click login, direct <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11px]">wp-login.php</code> shield, WP user lock, automatic role provisioning, and instant session revocation.
-                                    </p>
+                                <div className="flex items-start gap-3.5">
+                                    <BrandMark className="h-11 w-11 shrink-0 shadow-xs" />
+                                    <div className="min-w-0">
+                                        <h2 className="text-lg font-bold tracking-tight text-zinc-950">{plugin.name}</h2>
+                                        <p className="mt-1 text-xs leading-relaxed text-zinc-600">
+                                            Official WordPress &amp; WooCommerce connector plugin bundled directly with this ShieldPass server. Install on client websites for single-use HMAC one-click login, direct <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11px]">wp-login.php</code> shield, WP user lock, automatic role provisioning, and instant session revocation.
+                                        </p>
+                                    </div>
                                 </div>
                             </div>
 

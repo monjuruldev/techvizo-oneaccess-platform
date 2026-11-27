@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import { BrandMark } from '@/Components/BrandLogo';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -129,7 +130,7 @@ export default function IntegrationsIndex({
     return (
         <AppLayout
             title="Integration Settings"
-            subtitle="Manage Techvizo/RMB Connect WordPress plugin update releases, one-click pairing keys, and signed authentication parameters."
+            subtitle="Manage ShieldPass Connect WordPress plugin update releases, one-click pairing keys, and signed authentication parameters."
             actions={
                 <button
                     type="button"
@@ -149,17 +150,20 @@ export default function IntegrationsIndex({
                     <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-2xs">
                         {/* Clean Aligned Header Bar */}
                         <div className="flex flex-col gap-4 border-b border-zinc-100 p-6 sm:flex-row sm:items-start sm:justify-between">
-                            <div className="min-w-0 flex-1 space-y-2">
-                                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200/80">
-                                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                    <span>Active Live Release v{plugin.version} • {connectedCount} / {totalCount} sites connected</span>
+                            <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                                <BrandMark className="mt-0.5 h-11 w-11 shrink-0 shadow-xs" />
+                                <div className="min-w-0 flex-1 space-y-2">
+                                    <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200/80">
+                                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                        <span>Active Live Release v{plugin.version} • {connectedCount} / {totalCount} sites connected</span>
+                                    </div>
+                                    <h2 className="text-lg font-bold tracking-tight text-zinc-950">
+                                        WordPress Connector Plugin: {plugin.name}
+                                    </h2>
+                                    <p className="max-w-2xl text-xs leading-relaxed text-zinc-600">
+                                        Install this connector on every WordPress or WooCommerce client website. Connected sites automatically check ShieldPass for signed plugin updates and can one-click upgrade directly inside WordPress Admin.
+                                    </p>
                                 </div>
-                                <h2 className="text-lg font-bold tracking-tight text-zinc-950">
-                                    WordPress Connector Plugin: {plugin.name}
-                                </h2>
-                                <p className="max-w-2xl text-xs leading-relaxed text-zinc-600">
-                                    Install this connector on every WordPress or WooCommerce client website. Connected sites automatically check OneAccess for signed plugin updates and can one-click upgrade directly inside WordPress Admin.
-                                </p>
                             </div>
 
                             <div className="shrink-0">
@@ -268,7 +272,7 @@ export default function IntegrationsIndex({
                                     <h2 className="text-base font-bold text-zinc-950">OneAccess Connection API Key (One-Click WP Connect)</h2>
                                 </div>
                                 <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-zinc-600">
-                                    Install <strong>Techvizo/RMB Connect</strong> on any WordPress site, paste this single API Key, and click <strong>Connect Website</strong>. No other fields required — the website registers itself, syncs plugins &amp; themes, and locks removal. Rotating this API Key only issues a new key for future connections and <strong>keeps all currently connected sites online</strong>.
+                                    Install <strong>ShieldPass Connect</strong> on any WordPress site, paste this single API Key, and click <strong>Connect Website</strong>. No other fields required — the website registers itself, syncs plugins &amp; themes, and locks removal. Rotating this API Key only issues a new key for future connections and <strong>keeps all currently connected sites online</strong>.
                                 </p>
                             </div>
                             <button

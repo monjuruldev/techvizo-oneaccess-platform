@@ -24,7 +24,7 @@ import ModalDialog from '@/Components/ModalDialog';
 import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
 import ToggleSwitch from '@/Components/ToggleSwitch';
 
-function substituteSample(text, vars = [], platformName = 'Techvizo/RMB OneAccess') {
+function substituteSample(text, vars = [], platformName = 'ShieldPass') {
     let out = String(text || '');
     const map = { platform_name: platformName };
     (vars || []).forEach((v) => {
@@ -73,7 +73,7 @@ export default function EmailSettingsIndex({
         mail_reply_to_name: mailSettings.mail_reply_to_name || '',
         support_email: mailSettings.support_email || '',
         mail_brand_color: mailSettings.mail_brand_color || '#09090b',
-        mail_header_logo_text: mailSettings.mail_header_logo_text || appName || 'Techvizo/RMB OneAccess',
+        mail_header_logo_text: mailSettings.mail_header_logo_text || appName || 'ShieldPass',
         mail_footer_text: mailSettings.mail_footer_text || '',
         mail_enable_notifications: Boolean(mailSettings.mail_enable_notifications ?? true),
     });
@@ -114,7 +114,7 @@ export default function EmailSettingsIndex({
         is_active: true,
         available_variables: [
             { key: 'user_name', label: 'Recipient Name', sample: 'Alex Rivera' },
-            { key: 'platform_name', label: 'Platform Name', sample: appName || 'Techvizo/RMB OneAccess' },
+            { key: 'platform_name', label: 'Platform Name', sample: appName || 'ShieldPass' },
             { key: 'action_url', label: 'Portal Link URL', sample: 'https://oneaccess.example.com' },
         ],
     });
@@ -918,7 +918,7 @@ export default function EmailSettingsIndex({
                                                 type="text"
                                                 value={settingsForm.data.mail_from_name}
                                                 onChange={(e) => settingsForm.setData('mail_from_name', e.target.value)}
-                                                placeholder="Techvizo/RMB OneAccess"
+                                                placeholder="ShieldPass"
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>
@@ -993,7 +993,7 @@ export default function EmailSettingsIndex({
                                                 type="text"
                                                 value={settingsForm.data.mail_footer_text}
                                                 onChange={(e) => settingsForm.setData('mail_footer_text', e.target.value)}
-                                                placeholder="Sent securely by Techvizo/RMB OneAccess."
+                                                placeholder="Sent securely by ShieldPass."
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>

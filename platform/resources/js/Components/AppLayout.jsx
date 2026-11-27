@@ -31,6 +31,7 @@ import {
     Users,
     X,
 } from 'lucide-react';
+import { BrandMark } from '@/Components/BrandLogo';
 import UserAvatar from '@/Components/UserAvatar';
 
 const SIDEBAR_STORAGE_KEY = 'oneaccess_sidebar_collapsed';
@@ -386,9 +387,9 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                     <Link
                         href="/dashboard"
                         aria-label={user?.company ? user.company.name : appName}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-950 text-white shadow-2xs transition hover:bg-zinc-800"
+                        className="shrink-0 transition hover:opacity-90"
                     >
-                        <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                        <BrandMark className="h-9 w-9 shadow-2xs" />
                     </Link>
                     {!sidebarCollapsed && (
                         <div className="min-w-0 leading-tight">
@@ -507,12 +508,10 @@ export default function AppLayout({ title, subtitle, actions, children }) {
 
             {/* Mobile Header + Drawer */}
             <div className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200/80 bg-white/95 px-4 py-3 backdrop-blur-md lg:hidden">
-                <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-950 text-white">
-                        <ShieldCheck className="h-4.5 w-4.5" aria-hidden="true" />
-                    </span>
-                    <span className="text-sm font-semibold text-zinc-950">{appName}</span>
-                </div>
+                <Link href="/dashboard" className="flex items-center gap-2.5">
+                    <BrandMark className="h-8 w-8 shadow-2xs" />
+                    <span className="text-sm font-bold tracking-tight text-zinc-950">{appName}</span>
+                </Link>
                 <button
                     type="button"
                     onClick={() => setMobileNavOpen((o) => !o)}

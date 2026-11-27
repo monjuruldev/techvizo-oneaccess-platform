@@ -4,7 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
-    <title>Signing in to {{ $websiteName }} — OneAccess</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <title>Signing in to {{ $websiteName }} — ShieldPass</title>
     <style>
         :root { color-scheme: light; }
         body {
@@ -66,6 +67,10 @@
 </head>
 <body>
     <main class="card">
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:1.25rem;">
+            <img src="/brand/shieldpass-icon.svg" alt="ShieldPass" width="34" height="34" style="border-radius:9px;">
+            <span style="font-size:1.05rem;font-weight:700;letter-spacing:-0.02em;color:#f8fafc;">ShieldPass</span>
+        </div>
         <div class="spinner" aria-hidden="true"></div>
         <h1>Authenticating with {{ $websiteName }}</h1>
         <p>Establishing a single-use, signed WordPress session as <strong>{{ ! empty($wpUserLogin) ? $wpUserLogin . ' (' . $wpRole . ')' : $wpRole }}</strong>. Token expires in {{ $ttl }}s.</p>
