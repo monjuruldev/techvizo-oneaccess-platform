@@ -1,15 +1,18 @@
 import { useState } from 'react';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeft, Trash2, UserPlus } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge from '@/Components/BranchBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 
 export default function ProjectsShow({ project, employees, branches = [], projectTiers = {}, canEditProject }) {
+    const { auth } = usePage().props;
+    const user = auth?.user;
     const [showDelete, setShowDelete] = useState(false);
     const websitesPage = useClientPagination(project.websites || [], 10);
     const membersPage = useClientPagination(project.members || [], 10);
@@ -68,7 +71,7 @@ export default function ProjectsShow({ project, employees, branches = [], projec
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                         <h2 className="text-base font-bold text-slate-900">Project Details</h2>
                         <div className="flex flex-wrap items-center gap-2">
-                            {(project.branch || branches.length > 0) && <BranchBadge branch={project.branch} />}
+                            {(project.branch || user?.has_global_branch_scope) && <BranchBadge branch={project.branch} />}
                             <TierBadge tier={project.tier_priority} />
                             <StatusBadge status={project.status} />
                         </div>
@@ -108,22 +111,20 @@ export default function ProjectsShow({ project, employees, branches = [], projec
                                     </select>
                                 </div>
                             </div>
-                            {branches.length > 0 && (
+                            {user?.has_global_branch_scope && (
                                 <div className="space-y-1">
                                     <label htmlFor="pe-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
-                                    <select
+                                    <SearchableSelect
                                         id="pe-branch"
+                                        name="branch_id"
                                         value={editForm.data.branch_id}
-                                        onChange={(e) => editForm.setData('branch_id', e.target.value)}
-                                        className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                                    >
-                                        <option value="">HQ / Server (Unassigned Branch)</option>
-                                        {branches.map((b) => (
-                                            <option key={b.id} value={String(b.id)}>
-                                                {b.name} ({b.code})
-                                            </option>
-                                        ))}
-                                    </select>
+                                        onChange={(val) => editForm.setData('branch_id', val)}
+                                        options={[
+                                            { value: '', label: 'HQ / Server (Unassigned Branch)' },
+                                            ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                        ]}
+                                        searchPlaceholder="Search branch…"
+                                    />
                                 </div>
                             )}
                             <div className="space-y-1">

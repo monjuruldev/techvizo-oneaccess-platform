@@ -89,9 +89,11 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::middleware('permission:employees.manage')->group(function (): void {
         Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
         Route::put('/employees/{employee}', [EmployeeController::class, 'update'])->name('employees.update');
+        Route::post('/employees/{employee}/suspend', [EmployeeController::class, 'suspend'])->name('employees.suspend');
         Route::post('/employees/{employee}/deactivate', [EmployeeController::class, 'deactivate'])->name('employees.deactivate');
         Route::post('/employees/{employee}/activate', [EmployeeController::class, 'activate'])->name('employees.activate');
         Route::post('/employees/{employee}/reset-2fa', [EmployeeController::class, 'resetTwoFactor'])->name('employees.reset-2fa');
+        Route::delete('/employees/{employee}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
     });
 
     // 4. Project Management (Scoped by Branch / Assigned Team Lead)

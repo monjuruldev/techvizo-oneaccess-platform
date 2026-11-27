@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { ArrowLeft, KeyRound, Lock, Pencil, Search, ShieldOff, UserCheck, UserX } from 'lucide-react';
+import { ArrowLeft, Ban, KeyRound, Lock, Pencil, Search, ShieldOff, Trash2, UserCheck, UserX } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 
@@ -27,8 +28,11 @@ export default function EmployeesShow({
 }) {
     const { auth } = usePage().props;
     const isBlocked = Boolean(userManagementPolicy?.blocked);
+    const isSelf = Number(auth?.user?.id) === Number(employee.id);
     const [showEdit, setShowEdit] = useState(false);
+    const [showSuspend, setShowSuspend] = useState(false);
     const [showOffboard, setShowOffboard] = useState(false);
+    const [showDelete, setShowDelete] = useState(false);
     const [showGrant, setShowGrant] = useState(false);
     const [siteFilter, setSiteFilter] = useState('');
 
@@ -45,7 +49,7 @@ export default function EmployeesShow({
     });
 
     const editRoleScope = roleScopesBySlug[editForm.data.role] || 'branch';
-    const showEditBranchSelect = branches.length > 0 && editRoleScope === 'branch';
+    const showEditBranchSelect = Boolean(auth?.user?.has_global_branch_scope) && editRoleScope === 'branch';
 
     const grantForm = useForm({
         user_id: employee.id,
@@ -140,16 +144,26 @@ export default function EmployeesShow({
                         </button>
                     )}
 
-                    {canManageEmployee && (
+                    {canManageEmployee && !isSelf && (
                         employee.is_active ? (
-                            <button
-                                type="button"
-                                onClick={() => setShowOffboard(true)}
-                                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700"
-                            >
-                                <UserX className="h-4 w-4" aria-hidden="true" />
-                                <span>Deactivate &amp; Offboard</span>
-                            </button>
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowSuspend(true)}
+                                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 text-sm font-semibold text-amber-900 hover:bg-amber-100"
+                                >
+                                    <Ban className="h-4 w-4" aria-hidden="true" />
+                                    <span>Suspend</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowOffboard(true)}
+                                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 text-sm font-semibold text-rose-700 hover:bg-rose-50"
+                                >
+                                    <UserX className="h-4 w-4" aria-hidden="true" />
+                                    <span>Offboard</span>
+                                </button>
+                            </>
                         ) : (
                             <button
                                 type="button"
@@ -157,9 +171,20 @@ export default function EmployeesShow({
                                 className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
                             >
                                 <UserCheck className="h-4 w-4" aria-hidden="true" />
-                                <span>Reactivate Account</span>
+                                <span>Unsuspend / Reactivate</span>
                             </button>
                         )
+                    )}
+
+                    {canManageEmployee && !isSelf && (
+                        <button
+                            type="button"
+                            onClick={() => setShowDelete(true)}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 text-sm font-semibold text-white hover:bg-rose-700"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            <span>Delete</span>
+                        </button>
                     )}
                 </div>
             }
@@ -503,24 +528,23 @@ export default function EmployeesShow({
                             <label htmlFor="ee-branch" className="block text-sm font-semibold text-slate-800">
                                 Assigned Branch {editForm.data.role === 'branch_admin' && <span className="text-rose-600">*</span>}
                             </label>
-                            <select
+                            <SearchableSelect
                                 id="ee-branch"
-                                required={editForm.data.role === 'branch_admin'}
+                                name="branch_id"
                                 value={editForm.data.branch_id}
-                                onChange={(e) => editForm.setData('branch_id', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
-                            >
-                                <option value="">
-                                    {editForm.data.role === 'branch_admin'
-                                        ? 'Select branch for this Branch Admin…'
-                                        : 'HQ / Unassigned Branch'}
-                                </option>
-                                {branches.map((b) => (
-                                    <option key={b.id} value={String(b.id)}>
-                                        {b.name} ({b.code})
-                                    </option>
-                                ))}
-                            </select>
+                                onChange={(val) => editForm.setData('branch_id', val)}
+                                options={[
+                                    {
+                                        value: '',
+                                        label:
+                                            editForm.data.role === 'branch_admin'
+                                                ? 'Select branch for this Branch Admin…'
+                                                : 'HQ / Unassigned Branch',
+                                    },
+                                    ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                ]}
+                                searchPlaceholder="Search branch…"
+                            />
                             {editForm.errors.branch_id && <p role="alert" className="text-xs text-rose-600">{editForm.errors.branch_id}</p>}
                         </div>
                     )}
@@ -550,6 +574,33 @@ export default function EmployeesShow({
                 </form>
             </ModalDialog>
 
+            {/* Suspend Confirmation Modal */}
+            <ModalDialog
+                open={showSuspend}
+                onClose={() => setShowSuspend(false)}
+                title={`Suspend ${employee.name}?`}
+                description="This immediately blocks login, terminates central & WordPress sessions, and invalidates pending tokens while keeping assigned websites intact for reactivation."
+                maxWidth="max-w-lg"
+            >
+                <div className="flex justify-end gap-3 pt-2">
+                    <button
+                        type="button"
+                        autoFocus
+                        onClick={() => setShowSuspend(false)}
+                        className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => router.post(`/employees/${employee.id}/suspend`, { reason: 'user_suspended' }, { onSuccess: () => setShowSuspend(false) })}
+                        className="min-h-[42px] rounded-xl bg-amber-600 px-4 text-sm font-semibold text-white hover:bg-amber-700"
+                    >
+                        Confirm Suspend
+                    </button>
+                </div>
+            </ModalDialog>
+
             {/* Offboard Confirmation Modal (autofocus on Cancel) */}
             <ModalDialog
                 open={showOffboard}
@@ -574,6 +625,38 @@ export default function EmployeesShow({
                     >
                         Confirm Immediate Offboarding
                     </button>
+                </div>
+            </ModalDialog>
+
+            {/* Permanent Delete Confirmation Modal */}
+            <ModalDialog
+                open={showDelete}
+                onClose={() => setShowDelete(false)}
+                title={`Permanently Delete ${employee.name}?`}
+                description="This revokes all WordPress sessions and website permissions, then permanently removes this user account. Audit log history is preserved."
+                maxWidth="max-w-md"
+            >
+                <div className="space-y-4">
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                        This action cannot be undone. Use <strong>Suspend</strong> if you want to temporarily block access and reactivate later.
+                    </div>
+                    <div className="flex justify-end gap-3">
+                        <button
+                            type="button"
+                            autoFocus
+                            onClick={() => setShowDelete(false)}
+                            className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => router.delete(`/employees/${employee.id}`)}
+                            className="min-h-[42px] rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white hover:bg-rose-700"
+                        >
+                            Delete Permanently
+                        </button>
+                    </div>
                 </div>
             </ModalDialog>
         </AppLayout>

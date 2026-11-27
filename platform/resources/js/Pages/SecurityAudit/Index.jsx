@@ -1,20 +1,128 @@
-import { Head, Link, router } from '@inertiajs/react';
-import { LogOut, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Loader2, LogOut, RefreshCw, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
+import useLiveFilter from '@/hooks/useLiveFilter';
 
-export default function SecurityAuditIndex({ metrics, securityEvents, revocationTasks, activeSessions }) {
+export default function SecurityAuditIndex({ metrics, securityEvents, revocationTasks, activeSessions, branches = [], filters = {} }) {
+    const { auth } = usePage().props;
+    const user = auth?.user;
     const revRows = revocationTasks?.data || [];
     const sessRows = activeSessions?.data || [];
     const eventRows = securityEvents?.data || [];
+
+    const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/security-audit', {
+        search: filters.search || '',
+        branch_id: filters.branch_id || '',
+        severity: filters.severity || '',
+        status: filters.status || '',
+    });
+
     return (
         <AppLayout
             title="Security & Audit"
             subtitle="Monitor security events, 2FA adoption, active central sessions, and remote WordPress session revocations."
         >
             <Head title="Security & Audit" />
+
+            {/* Live Search & Branch Filter Bar */}
+            <search>
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        dispatch(f);
+                    }}
+                    method="GET"
+                    action="/security-audit"
+                    className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                >
+                    <div className="min-w-[220px] flex-1 space-y-1">
+                        <label htmlFor="sa-search" className="block text-xs font-semibold text-slate-600">
+                            Search Events, Users, Websites, or IP
+                        </label>
+                        <div className="relative">
+                            {isFiltering ? (
+                                <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
+                            ) : (
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            )}
+                            <input
+                                id="sa-search"
+                                name="search"
+                                type="search"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                value={f.search}
+                                onChange={(e) => updateDebounced({ search: e.target.value })}
+                                placeholder="Live search security events, sessions, or revocations…"
+                                className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                            />
+                        </div>
+                    </div>
+
+                    {user?.has_global_branch_scope && (
+                        <div className="w-48 space-y-1">
+                            <label htmlFor="sa-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
+                            <SearchableSelect
+                                id="sa-branch"
+                                name="branch_id"
+                                value={f.branch_id}
+                                onChange={(val) => updateInstant({ branch_id: val })}
+                                options={buildBranchFilterOptions(branches)}
+                                searchPlaceholder="Search branch…"
+                            />
+                        </div>
+                    )}
+
+                    <div className="w-40 space-y-1">
+                        <label htmlFor="sa-severity" className="block text-xs font-semibold text-slate-600">Severity</label>
+                        <SearchableSelect
+                            id="sa-severity"
+                            name="severity"
+                            value={f.severity}
+                            onChange={(val) => updateInstant({ severity: val })}
+                            options={[
+                                { value: '', label: 'All Severities' },
+                                { value: 'critical', label: 'Critical' },
+                                { value: 'warning', label: 'Warning' },
+                                { value: 'info', label: 'Info' },
+                            ]}
+                            searchPlaceholder="Search severity…"
+                        />
+                    </div>
+
+                    <div className="w-40 space-y-1">
+                        <label htmlFor="sa-status" className="block text-xs font-semibold text-slate-600">Outcome</label>
+                        <SearchableSelect
+                            id="sa-status"
+                            name="status"
+                            value={f.status}
+                            onChange={(val) => updateInstant({ status: val })}
+                            options={[
+                                { value: '', label: 'All Outcomes' },
+                                { value: 'success', label: 'Success' },
+                                { value: 'failure', label: 'Failure' },
+                            ]}
+                            searchPlaceholder="Search outcome…"
+                        />
+                    </div>
+
+                    {(f.search || f.branch_id || f.severity || f.status) && (
+                        <button
+                            type="button"
+                            onClick={() => reset({ search: '', branch_id: '', severity: '', status: '' })}
+                            className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Reset
+                        </button>
+                    )}
+                </form>
+            </search>
 
             {/* Live Security Posture Cards */}
             <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

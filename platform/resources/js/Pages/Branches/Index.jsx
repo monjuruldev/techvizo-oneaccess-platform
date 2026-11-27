@@ -21,6 +21,7 @@ import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
@@ -215,21 +216,22 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
                         </div>
                     </div>
 
-                    <div className="w-40 space-y-1">
+                    <div className="w-44 space-y-1">
                         <label htmlFor="br-status" className="block text-xs font-semibold text-zinc-600">
                             Status
                         </label>
-                        <select
+                        <SearchableSelect
                             id="br-status"
                             name="status"
                             value={f.status}
-                            onChange={(e) => updateInstant({ status: e.target.value })}
-                            className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-900 focus:border-zinc-950 focus:outline-none"
-                        >
-                            <option value="">All Statuses</option>
-                            <option value="active">Active</option>
-                            <option value="inactive">Inactive</option>
-                        </select>
+                            onChange={(val) => updateInstant({ status: val })}
+                            options={[
+                                { value: '', label: 'All Statuses' },
+                                { value: 'active', label: 'Active' },
+                                { value: 'inactive', label: 'Inactive' },
+                            ]}
+                            searchPlaceholder="Search status…"
+                        />
                     </div>
 
                     {(f.search || f.status) && (

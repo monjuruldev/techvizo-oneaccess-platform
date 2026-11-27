@@ -115,6 +115,81 @@ class OffboardingService
     }
 
     /**
+     * Temporarily suspend a user: blocks central login, kills active central & WordPress sessions,
+     * and invalidates pending login tokens while preserving assigned website permissions for later reactivation.
+     *
+     * @return array{tokens_invalidated: int, sessions_destroyed: int, site_revocations: array<int, array<string, mixed>>}
+     */
+    public function suspendEmployee(User $employee, User $actor, string $reason = 'user_suspended'): array
+    {
+        $permittedSiteIds = WebsitePermission::query()
+            ->where('user_id', $employee->id)
+            ->pluck('website_id');
+
+        $loggedInSiteIds = LoginToken::query()
+            ->where('user_id', $employee->id)
+            ->pluck('website_id');
+
+        $allSiteIds = $permittedSiteIds->merge($loggedInSiteIds)->unique()->values();
+
+        $employee->forceFill([
+            'is_active' => false,
+            'deactivated_at' => now(),
+            'deactivated_by' => $actor->id,
+            'remember_token' => Str::random(60),
+        ])->save();
+
+        $sessionsDestroyed = 0;
+        if (config('session.driver') === 'database') {
+            $sessionsDestroyed = DB::table(config('session.table', 'sessions'))
+                ->where('user_id', $employee->id)
+                ->delete();
+        }
+
+        $tokensInvalidated = LoginToken::query()
+            ->where('user_id', $employee->id)
+            ->where('status', LoginToken::STATUS_ISSUED)
+            ->update([
+                'status' => LoginToken::STATUS_REVOKED,
+                'revoked_at' => now(),
+            ]);
+
+        $websites = Website::query()
+            ->whereIn('id', $allSiteIds)
+            ->where('connection_status', Website::STATUS_CONNECTED)
+            ->get();
+
+        $siteRevocations = [];
+        foreach ($websites as $website) {
+            $task = $this->connector->revokeEmployeeOnWebsite($employee, $website, $reason, $actor);
+            $siteRevocations[] = [
+                'website_id' => $website->id,
+                'website_name' => $website->name,
+                'status' => $task->status,
+                'error' => $task->last_error,
+            ];
+        }
+
+        $this->audit->log('security', 'employee.suspended', "Suspended user account {$employee->email}; terminated central sessions and revoked active WordPress sessions across ".count($siteRevocations).' connected site(s).', [
+            'actor_id' => $actor->id,
+            'target_user_id' => $employee->id,
+            'branch_id' => $employee->branch_id,
+            'metadata' => [
+                'reason' => $reason,
+                'sessions_destroyed' => $sessionsDestroyed,
+                'tokens_invalidated' => $tokensInvalidated,
+                'site_revocations' => $siteRevocations,
+            ],
+        ], 'warning', 'success');
+
+        return [
+            'tokens_invalidated' => $tokensInvalidated,
+            'sessions_destroyed' => $sessionsDestroyed,
+            'site_revocations' => $siteRevocations,
+        ];
+    }
+
+    /**
      * Revoke an employee's access to a single website immediately.
      */
     public function revokeSingleWebsiteAccess(WebsitePermission $permission, User $actor, string $reason = 'permission_revoked'): ?RevocationTask

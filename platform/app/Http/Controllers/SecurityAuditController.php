@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\Branch;
 use App\Models\LoginToken;
 use App\Models\RevocationTask;
 use App\Models\SystemSetting;
@@ -29,9 +30,24 @@ class SecurityAuditController extends Controller
         $actor = $request->user();
         abort_unless($actor->hasPermission('security_audit.view'), 403);
 
+        $search = trim((string) $request->query('search', ''));
+        $branchId = $actor->hasGlobalBranchScope() ? (string) $request->query('branch_id', '') : '';
+        $severity = (string) $request->query('severity', '');
+        $status = (string) $request->query('status', '');
+
         $scopedUsers = $actor->scopeBranchQuery(User::query());
         $scopedWebsites = $actor->scopeBranchQuery(Website::query());
-        $scopedSiteIds = $actor->isBranchScoped() ? (clone $scopedWebsites)->pluck('id') : null;
+
+        if ($branchId === 'hq') {
+            $scopedUsers->whereNull('branch_id');
+            $scopedWebsites->whereNull('branch_id');
+        } elseif ($branchId !== '') {
+            $scopedUsers->where('branch_id', (int) $branchId);
+            $scopedWebsites->where('branch_id', (int) $branchId);
+        }
+
+        $applyBranchFilter = $actor->isBranchScoped() || $branchId !== '';
+        $scopedSiteIds = $applyBranchFilter ? (clone $scopedWebsites)->pluck('id') : null;
 
         $activeUsersCount = (clone $scopedUsers)->where('is_active', true)->count();
         $server2faEnabled = SystemSetting::getBool('two_factor_server_enabled', true);
@@ -57,7 +73,11 @@ class SecurityAuditController extends Controller
         $totalWebsites = (clone $scopedWebsites)->count();
         $httpsWebsites = (clone $scopedWebsites)->where('is_https', true)->count();
 
-        $failedEvents24h = $actor->scopeBranchQuery(ActivityLog::query(), 'activity_logs.branch_id')
+        $failedEventsQuery = $actor->scopeBranchQuery(ActivityLog::query(), 'activity_logs.branch_id')
+            ->when($branchId === 'hq', fn ($q) => $q->whereNull('activity_logs.branch_id'))
+            ->when($branchId !== '' && $branchId !== 'hq', fn ($q) => $q->where('activity_logs.branch_id', (int) $branchId));
+
+        $failedEvents24h = (clone $failedEventsQuery)
             ->where('created_at', '>=', now()->subDay())
             ->where(function ($q): void {
                 $q->where('status', 'failure')->orWhereIn('severity', ['warning', 'critical']);
@@ -70,13 +90,33 @@ class SecurityAuditController extends Controller
             ->whereIn('status', [LoginToken::STATUS_REJECTED, LoginToken::STATUS_REVOKED])
             ->count();
 
-        $securityEvents = $actor->scopeBranchQuery(ActivityLog::query(), 'activity_logs.branch_id')
+        $securityEventsQuery = $actor->scopeBranchQuery(ActivityLog::query(), 'activity_logs.branch_id')
+            ->when($branchId === 'hq', fn ($q) => $q->whereNull('activity_logs.branch_id'))
+            ->when($branchId !== '' && $branchId !== 'hq', fn ($q) => $q->where('activity_logs.branch_id', (int) $branchId))
             ->where(function ($q): void {
                 $q->whereIn('category', ['security', 'revocation', 'auth'])
                     ->orWhere('status', 'failure')
                     ->orWhereIn('severity', ['warning', 'critical']);
-            })
-            ->with(['actor:id,name,email', 'targetUser:id,name,email', 'website:id,name,url'])
+            });
+
+        if ($severity !== '') {
+            $securityEventsQuery->where('severity', $severity);
+        }
+        if ($status !== '') {
+            $securityEventsQuery->where('status', $status);
+        }
+        if ($search !== '') {
+            $securityEventsQuery->where(function ($q) use ($search): void {
+                $q->where('event', 'like', "%{$search}%")
+                    ->orWhere('message', 'like', "%{$search}%")
+                    ->orWhere('ip_address', 'like', "%{$search}%")
+                    ->orWhereHas('actor', fn ($uq) => $uq->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))
+                    ->orWhereHas('website', fn ($wq) => $wq->where('name', 'like', "%{$search}%")->orWhere('url', 'like', "%{$search}%"));
+            });
+        }
+
+        $securityEvents = $securityEventsQuery
+            ->with(['actor:id,name,email', 'targetUser:id,name,email', 'website:id,name,url', 'branch:id,name,code'])
             ->latest('created_at')
             ->paginate(15, ['*'], 'events_page')
             ->withQueryString()
@@ -91,6 +131,7 @@ class SecurityAuditController extends Controller
                 'actor' => $l->actor?->only(['id', 'name', 'email']),
                 'target_user' => $l->targetUser?->only(['id', 'name', 'email']),
                 'website' => $l->website?->only(['id', 'name', 'url']),
+                'branch' => $l->branch?->only(['id', 'name', 'code']),
                 'metadata' => $l->metadata,
                 'ip_address' => $l->ip_address,
                 'created_at' => $l->created_at?->toIso8601String(),
@@ -98,6 +139,14 @@ class SecurityAuditController extends Controller
 
         $revocationTasks = RevocationTask::query()
             ->when($scopedSiteIds !== null, fn ($q) => $q->whereIn('website_id', $scopedSiteIds))
+            ->when($search !== '', function ($q) use ($search): void {
+                $q->where(function ($sub) use ($search): void {
+                    $sub->where('reason', 'like', "%{$search}%")
+                        ->orWhere('last_error', 'like', "%{$search}%")
+                        ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))
+                        ->orWhereHas('website', fn ($wq) => $wq->where('name', 'like', "%{$search}%")->orWhere('url', 'like', "%{$search}%"));
+                });
+            })
             ->with(['user:id,name,email,is_active', 'website:id,name,url,connection_status', 'triggeredBy:id,name'])
             ->orderByRaw("CASE WHEN status = 'failed' THEN 0 WHEN status = 'pending' THEN 1 ELSE 2 END")
             ->latest('updated_at')
@@ -120,10 +169,23 @@ class SecurityAuditController extends Controller
 
         $activeSessions = null;
         if (config('session.driver') === 'database') {
-            $scopedUserIds = $actor->isBranchScoped() ? (clone $scopedUsers)->pluck('id') : null;
+            $scopedUserIds = $applyBranchFilter ? (clone $scopedUsers)->pluck('id') : null;
+            $matchingUserIds = $search !== ''
+                ? User::query()
+                    ->where('name', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%")
+                    ->pluck('id')
+                : null;
+
             $sessionPage = DB::table(config('session.table', 'sessions'))
                 ->whereNotNull('user_id')
                 ->when($scopedUserIds !== null, fn ($q) => $q->whereIn('user_id', $scopedUserIds))
+                ->when($search !== '', function ($q) use ($search, $matchingUserIds): void {
+                    $q->where(function ($sub) use ($search, $matchingUserIds): void {
+                        $sub->where('ip_address', 'like', "%{$search}%")
+                            ->orWhereIn('user_id', $matchingUserIds ?? []);
+                    });
+                })
                 ->orderByDesc('last_activity')
                 ->paginate(10, ['*'], 'sessions_page')
                 ->withQueryString();
@@ -149,6 +211,10 @@ class SecurityAuditController extends Controller
             });
         }
 
+        $branches = $actor->hasGlobalBranchScope()
+            ? Branch::query()->orderBy('name')->get(['id', 'name', 'code', 'status'])
+            : collect();
+
         return Inertia::render('SecurityAudit/Index', [
             'metrics' => [
                 'active_users' => $activeUsersCount,
@@ -166,6 +232,13 @@ class SecurityAuditController extends Controller
             'securityEvents' => $securityEvents,
             'revocationTasks' => $revocationTasks,
             'activeSessions' => $activeSessions,
+            'branches' => $branches,
+            'filters' => [
+                'search' => $search,
+                'branch_id' => $branchId,
+                'severity' => $severity,
+                'status' => $status,
+            ],
         ]);
     }
 

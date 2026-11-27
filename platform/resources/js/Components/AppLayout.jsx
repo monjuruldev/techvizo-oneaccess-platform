@@ -67,7 +67,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
             heading: 'Management',
             items: [
                 { label: 'Branches', href: '/branches', icon: Building2, show: user?.can_view_branches },
-                { label: 'Employees', href: '/employees', icon: Users, show: user?.can_manage_employees },
+                { label: 'Employees & Users', href: '/employees', icon: Users, show: user?.can_manage_employees },
                 { label: 'Projects', href: '/projects', icon: FolderKanban, show: user?.can_manage_projects },
                 { label: 'Website Permissions', href: '/permissions', icon: KeyRound, show: user?.can_manage_permissions },
                 {

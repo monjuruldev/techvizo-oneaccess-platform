@@ -30,6 +30,7 @@ class PermissionController extends Controller
         $user = $request->user();
         abort_unless($user->hasPermission('permissions.manage'), 403);
 
+        $search = trim((string) $request->query('search', ''));
         $websiteId = (string) $request->query('website_id', '');
         $userId = (string) $request->query('user_id', '');
         $wpRole = (string) $request->query('wp_role', '');
@@ -63,6 +64,16 @@ class PermissionController extends Controller
 
         if ($manageableSiteIds !== null) {
             $query->whereIn('website_id', $manageableSiteIds);
+        }
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search): void {
+                $q->where('wp_role', 'like', "%{$search}%")
+                    ->orWhere('wp_user_login', 'like', "%{$search}%")
+                    ->orWhere('notes', 'like', "%{$search}%")
+                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))
+                    ->orWhereHas('website', fn ($wq) => $wq->where('name', 'like', "%{$search}%")->orWhere('url', 'like', "%{$search}%"));
+            });
         }
 
         if ($websiteId !== '') {
@@ -138,6 +149,7 @@ class PermissionController extends Controller
             'branches' => $branches,
             'wpRoles' => config('oneaccess.wp_roles'),
             'filters' => [
+                'search' => $search,
                 'website_id' => $websiteId,
                 'user_id' => $userId,
                 'wp_role' => $wpRole,

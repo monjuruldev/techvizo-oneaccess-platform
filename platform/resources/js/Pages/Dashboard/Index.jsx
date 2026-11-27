@@ -21,10 +21,11 @@ import {
 } from 'lucide-react';
 import ActivityLogModal from '@/Components/ActivityLogModal';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
-import BranchBadge from '@/Components/BranchBadge';
+import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
@@ -268,52 +269,53 @@ export default function DashboardIndex({ stats, websites, recentActivities, bran
                                 />
                             </div>
 
-                            <select
-                                id="dash-platform"
-                                name="platform"
-                                aria-label="Filter by platform"
-                                value={f.platform}
-                                onChange={(e) => updateInstant({ platform: e.target.value })}
-                                className="min-h-[38px] border px-3 text-xs text-zinc-700"
-                            >
-                                <option value="">All Platforms</option>
-                                <option value="wordpress">WordPress</option>
-                                <option value="woocommerce">WooCommerce</option>
-                            </select>
-
-                            {branches.length > 0 && (
-                                <select
+                            {user?.has_global_branch_scope && (
+                                <SearchableSelect
                                     id="dash-branch"
                                     name="branch_id"
-                                    aria-label="Filter by branch"
+                                    compact
+                                    className="w-44"
+                                    ariaLabel="Filter by branch"
                                     value={f.branch_id}
-                                    onChange={(e) => updateInstant({ branch_id: e.target.value })}
-                                    className="min-h-[38px] border px-3 text-xs text-zinc-700"
-                                >
-                                    <option value="">All Branches</option>
-                                    <option value="hq">HQ / Server</option>
-                                    {branches.map((b) => (
-                                        <option key={b.id} value={String(b.id)}>
-                                            {b.name} ({b.code})
-                                        </option>
-                                    ))}
-                                </select>
+                                    onChange={(val) => updateInstant({ branch_id: val })}
+                                    options={buildBranchFilterOptions(branches)}
+                                    searchPlaceholder="Search branch…"
+                                />
                             )}
 
-                            <select
+                            <SearchableSelect
+                                id="dash-platform"
+                                name="platform"
+                                compact
+                                className="w-40"
+                                ariaLabel="Filter by platform"
+                                value={f.platform}
+                                onChange={(val) => updateInstant({ platform: val })}
+                                options={[
+                                    { value: '', label: 'All Platforms' },
+                                    { value: 'wordpress', label: 'WordPress' },
+                                    { value: 'woocommerce', label: 'WooCommerce' },
+                                ]}
+                                searchPlaceholder="Search platform…"
+                            />
+
+                            <SearchableSelect
                                 id="dash-status"
                                 name="status"
-                                aria-label="Filter by connection status"
+                                compact
+                                className="w-40"
+                                ariaLabel="Filter by connection status"
                                 value={f.status}
-                                onChange={(e) => updateInstant({ status: e.target.value })}
-                                className="min-h-[38px] border px-3 text-xs text-zinc-700"
-                            >
-                                <option value="">All Statuses</option>
-                                <option value="connected">Connected</option>
-                                <option value="pending">Pending</option>
-                                <option value="error">Error</option>
-                                <option value="disconnected">Disconnected</option>
-                            </select>
+                                onChange={(val) => updateInstant({ status: val })}
+                                options={[
+                                    { value: '', label: 'All Statuses' },
+                                    { value: 'connected', label: 'Connected' },
+                                    { value: 'pending', label: 'Pending' },
+                                    { value: 'error', label: 'Error' },
+                                    { value: 'disconnected', label: 'Disconnected' },
+                                ]}
+                                searchPlaceholder="Search status…"
+                            />
 
                             {(f.search || f.platform || f.status || f.branch_id) && (
                                 <button

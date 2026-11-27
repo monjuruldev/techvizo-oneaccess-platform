@@ -1,5 +1,17 @@
 import { Building2 } from 'lucide-react';
 
+export function buildBranchFilterOptions(branches = []) {
+    return [
+        { value: '', label: 'All Branches' },
+        { value: 'hq', label: 'HQ / Server', sublabel: 'Global / Unassigned Branch' },
+        ...branches.map((b) => ({
+            value: String(b.id),
+            label: b.name,
+            sublabel: b.code,
+        })),
+    ];
+}
+
 export default function BranchBadge({ branch, fallback = 'HQ / Server' }) {
     if (!branch) {
         if (!fallback) return null;

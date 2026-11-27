@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { CheckCircle2, Clock, Globe, KeyRound, Loader2, Search, Send, ShieldCheck, XCircle } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 import useLiveFilter from '@/hooks/useLiveFilter';
@@ -21,6 +23,8 @@ export default function AccessRequestsIndex({
     wpRoles,
     filters = {},
 }) {
+    const { auth } = usePage().props;
+    const user = auth?.user;
     const [activeSection, setActiveSection] = useState(canReview ? 'review' : 'request');
     const [catalogSearch, setCatalogSearch] = useState('');
 
@@ -215,42 +219,40 @@ export default function AccessRequestsIndex({
                                 </div>
                             </div>
 
-                            {branches.length > 0 && (
-                                <div className="w-44 space-y-1">
+                            {user?.has_global_branch_scope && (
+                                <div className="w-48 space-y-1">
                                     <label htmlFor="ar-branch" className="block text-xs font-semibold text-slate-600">
                                         Branch
                                     </label>
-                                    <select
+                                    <SearchableSelect
                                         id="ar-branch"
+                                        name="branch_id"
                                         value={qf.branch_id}
-                                        onChange={(e) => updateInstant({ branch_id: e.target.value })}
-                                        className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                                    >
-                                        <option value="">All Branches</option>
-                                        <option value="hq">HQ / Server</option>
-                                        {branches.map((b) => (
-                                            <option key={b.id} value={String(b.id)}>{b.name}</option>
-                                        ))}
-                                    </select>
+                                        onChange={(val) => updateInstant({ branch_id: val })}
+                                        options={buildBranchFilterOptions(branches)}
+                                        searchPlaceholder="Search branch…"
+                                    />
                                 </div>
                             )}
 
-                            <div className="w-44 space-y-1">
+                            <div className="w-48 space-y-1">
                                 <label htmlFor="ar-status" className="block text-xs font-semibold text-slate-600">
                                     Status
                                 </label>
-                                <select
+                                <SearchableSelect
                                     id="ar-status"
+                                    name="status"
                                     value={qf.status}
-                                    onChange={(e) => updateInstant({ status: e.target.value })}
-                                    className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                                >
-                                    <option value="pending">Pending ({pendingIncomingCount})</option>
-                                    <option value="approved">Approved</option>
-                                    <option value="rejected">Rejected</option>
-                                    <option value="cancelled">Cancelled</option>
-                                    <option value="all">All Requests</option>
-                                </select>
+                                    onChange={(val) => updateInstant({ status: val })}
+                                    options={[
+                                        { value: 'pending', label: `Pending (${pendingIncomingCount})` },
+                                        { value: 'approved', label: 'Approved' },
+                                        { value: 'rejected', label: 'Rejected' },
+                                        { value: 'cancelled', label: 'Cancelled' },
+                                        { value: 'all', label: 'All Requests' },
+                                    ]}
+                                    searchPlaceholder="Search status…"
+                                />
                             </div>
 
                             {(qf.search || qf.branch_id || qf.status !== 'pending') && (

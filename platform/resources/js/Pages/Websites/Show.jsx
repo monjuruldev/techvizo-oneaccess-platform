@@ -25,6 +25,7 @@ import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import RotateSecretModal from '@/Components/RotateSecretModal';
+import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
@@ -306,7 +307,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3.5">
                         <h2 className="text-base font-semibold text-zinc-950">Connection &amp; Telemetry Overview</h2>
                         <div className="flex flex-wrap items-center gap-2">
-                            {(website.branch || branches.length > 0) && <BranchBadge branch={website.branch} />}
+                            {(website.branch || user?.has_global_branch_scope) && <BranchBadge branch={website.branch} />}
                             <StatusBadge status={website.connection_status} />
                         </div>
                     </div>
@@ -872,22 +873,20 @@ export default function WebsitesShow({ website, permissions, employees, projects
                             <input id="edit-admin" type="text" value={editForm.data.admin_path} onChange={(e) => editForm.setData('admin_path', e.target.value)} className="min-h-[44px] w-full border px-3.5" />
                         </div>
                     </div>
-                    {branches.length > 0 && (
+                    {user?.has_global_branch_scope && (
                         <div className="space-y-1.5">
                             <label htmlFor="edit-branch" className="block text-sm font-semibold text-zinc-800">Branch</label>
-                            <select
+                            <SearchableSelect
                                 id="edit-branch"
+                                name="branch_id"
                                 value={editForm.data.branch_id}
-                                onChange={(e) => editForm.setData('branch_id', e.target.value)}
-                                className="min-h-[44px] w-full border bg-white px-3"
-                            >
-                                <option value="">HQ / Server (or inherit from Project)</option>
-                                {branches.map((b) => (
-                                    <option key={b.id} value={String(b.id)}>
-                                        {b.name} ({b.code})
-                                    </option>
-                                ))}
-                            </select>
+                                onChange={(val) => editForm.setData('branch_id', val)}
+                                options={[
+                                    { value: '', label: 'HQ / Server (or inherit from Project)' },
+                                    ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                ]}
+                                searchPlaceholder="Search branch…"
+                            />
                         </div>
                     )}
                     <label className="flex items-center gap-2.5 text-sm text-zinc-700">

@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { KeyRound, Loader2, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
-import BranchBadge from '@/Components/BranchBadge';
+import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
@@ -110,88 +111,81 @@ export default function WebsitesIndex({ websites, projects, branches = [], proje
                         </div>
                     </div>
 
-                    {branches.length > 0 && (
-                        <div className="w-40 space-y-1">
+                    {user?.has_global_branch_scope && (
+                        <div className="w-44 space-y-1">
                             <label htmlFor="ws-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
-                            <select
+                            <SearchableSelect
                                 id="ws-branch"
                                 name="branch_id"
                                 value={f.branch_id}
-                                onChange={(e) => updateInstant({ branch_id: e.target.value })}
-                                className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                            >
-                                <option value="">All Branches</option>
-                                <option value="hq">HQ / Server</option>
-                                {branches.map((b) => (
-                                    <option key={b.id} value={String(b.id)}>{b.name}</option>
-                                ))}
-                            </select>
+                                onChange={(val) => updateInstant({ branch_id: val })}
+                                options={buildBranchFilterOptions(branches)}
+                                searchPlaceholder="Search branch…"
+                            />
                         </div>
                     )}
 
-                    <div className="w-40 space-y-1">
+                    <div className="w-44 space-y-1">
                         <label htmlFor="ws-project" className="block text-xs font-semibold text-slate-600">Project</label>
-                        <select
+                        <SearchableSelect
                             id="ws-project"
                             name="project_id"
                             value={f.project_id}
-                            onChange={(e) => updateInstant({ project_id: e.target.value })}
-                            className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                        >
-                            <option value="">All Projects</option>
-                            {projects.map((p) => (
-                                <option key={p.id} value={String(p.id)}>{p.name}</option>
-                            ))}
-                        </select>
+                            onChange={(val) => updateInstant({ project_id: val })}
+                            options={[
+                                { value: '', label: 'All Projects' },
+                                ...projects.map((p) => ({ value: String(p.id), label: p.name, sublabel: p.client_name })),
+                            ]}
+                            searchPlaceholder="Search project…"
+                        />
                     </div>
 
                     <div className="w-44 space-y-1">
                         <label htmlFor="ws-tier" className="block text-xs font-semibold text-slate-600">Tier Priority</label>
-                        <select
+                        <SearchableSelect
                             id="ws-tier"
                             name="tier_priority"
                             value={f.tier_priority}
-                            onChange={(e) => updateInstant({ tier_priority: e.target.value })}
-                            className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                        >
-                            <option value="">All Tiers</option>
-                            {Object.entries(projectTiers).map(([val, label]) => (
-                                <option key={val} value={val}>{label}</option>
-                            ))}
-                        </select>
+                            onChange={(val) => updateInstant({ tier_priority: val })}
+                            options={[
+                                { value: '', label: 'All Tiers' },
+                                ...Object.entries(projectTiers).map(([val, label]) => ({ value: val, label })),
+                            ]}
+                            searchPlaceholder="Search tier…"
+                        />
                     </div>
 
-                    <div className="w-36 space-y-1">
+                    <div className="w-40 space-y-1">
                         <label htmlFor="ws-platform" className="block text-xs font-semibold text-slate-600">Platform</label>
-                        <select
+                        <SearchableSelect
                             id="ws-platform"
                             name="platform"
                             value={f.platform}
-                            onChange={(e) => updateInstant({ platform: e.target.value })}
-                            className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                        >
-                            <option value="">All</option>
-                            {Object.entries(platforms).map(([val, label]) => (
-                                <option key={val} value={val}>{label}</option>
-                            ))}
-                        </select>
+                            onChange={(val) => updateInstant({ platform: val })}
+                            options={[
+                                { value: '', label: 'All Platforms' },
+                                ...Object.entries(platforms).map(([val, label]) => ({ value: val, label })),
+                            ]}
+                            searchPlaceholder="Search platform…"
+                        />
                     </div>
 
-                    <div className="w-36 space-y-1">
+                    <div className="w-40 space-y-1">
                         <label htmlFor="ws-status" className="block text-xs font-semibold text-slate-600">Status</label>
-                        <select
+                        <SearchableSelect
                             id="ws-status"
                             name="status"
                             value={f.status}
-                            onChange={(e) => updateInstant({ status: e.target.value })}
-                            className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                        >
-                            <option value="">All</option>
-                            <option value="connected">Connected</option>
-                            <option value="pending">Pending</option>
-                            <option value="error">Error</option>
-                            <option value="disconnected">Disconnected</option>
-                        </select>
+                            onChange={(val) => updateInstant({ status: val })}
+                            options={[
+                                { value: '', label: 'All Statuses' },
+                                { value: 'connected', label: 'Connected' },
+                                { value: 'pending', label: 'Pending' },
+                                { value: 'error', label: 'Error' },
+                                { value: 'disconnected', label: 'Disconnected' },
+                            ]}
+                            searchPlaceholder="Search status…"
+                        />
                     </div>
 
                     {(f.search || f.project_id || f.tier_priority || f.platform || f.status || f.branch_id) && (
@@ -429,25 +423,22 @@ export default function WebsitesIndex({ websites, projects, branches = [], proje
                         </div>
                     </div>
 
-                    {branches.length > 0 && (
+                    {user?.has_global_branch_scope && (
                         <div className="space-y-1.5">
                             <label htmlFor="site-branch" className="block text-sm font-semibold text-slate-800">
                                 Branch Assignment
                             </label>
-                            <select
+                            <SearchableSelect
                                 id="site-branch"
                                 name="branch_id"
                                 value={form.data.branch_id}
-                                onChange={(e) => form.setData('branch_id', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
-                            >
-                                <option value="">HQ / Server (or inherit from selected Project)</option>
-                                {branches.map((b) => (
-                                    <option key={b.id} value={String(b.id)}>
-                                        {b.name} ({b.code})
-                                    </option>
-                                ))}
-                            </select>
+                                onChange={(val) => form.setData('branch_id', val)}
+                                options={[
+                                    { value: '', label: 'HQ / Server (or inherit from selected Project)' },
+                                    ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                ]}
+                                searchPlaceholder="Search branch…"
+                            />
                         </div>
                     )}
 

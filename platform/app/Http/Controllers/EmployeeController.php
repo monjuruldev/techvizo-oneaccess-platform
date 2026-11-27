@@ -136,6 +136,10 @@ class EmployeeController extends Controller
                 'last_login_at' => $u->last_login_at?->toIso8601String(),
                 'deactivated_at' => $u->deactivated_at?->toIso8601String(),
                 'created_at' => $u->created_at?->toIso8601String(),
+                'can_manage' => $actor->hasPermission('employees.manage')
+                    && $u->id !== $actor->id
+                    && (! $u->isSuperAdmin() || $actor->isSuperAdmin())
+                    && ($actor->isSuperAdmin() || $u->roleHierarchyLevel() <= $actor->roleHierarchyLevel()),
             ]);
 
         $assignableRoles = Role::assignableMapFor($actor);
@@ -478,6 +482,86 @@ class EmployeeController extends Controller
             'warning',
             "Employee {$employee->name} deactivated & offboarded: {$summary['permissions_revoked']} website permission(s) revoked, {$summary['tokens_invalidated']} pending token(s) invalidated, and {$completedSites}/{$revokedSites} connected WordPress site session(s) revoked immediately."
         );
+    }
+
+    public function suspend(Request $request, User $employee): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $this->assertCanMutateEmployee($actor, $employee);
+
+        if ($employee->id === $actor->id) {
+            return back()->with('error', 'You cannot suspend your own active account.');
+        }
+
+        if ($employee->isSuperAdmin()) {
+            $otherSuperAdmins = User::query()
+                ->where('role', User::ROLE_SUPER_ADMIN)
+                ->where('is_active', true)
+                ->where('id', '!=', $employee->id)
+                ->count();
+
+            if ($otherSuperAdmins === 0) {
+                return back()->with('error', 'Cannot suspend the only active Server Super Administrator.');
+            }
+        }
+
+        $reason = (string) $request->input('reason', 'user_suspended');
+        $summary = $this->offboarding->suspendEmployee($employee, $actor, $reason);
+
+        $revokedSites = count($summary['site_revocations']);
+        $completedSites = collect($summary['site_revocations'])->where('status', 'completed')->count();
+
+        return back()->with(
+            'warning',
+            "User {$employee->name} suspended: central login blocked, {$summary['tokens_invalidated']} pending token(s) invalidated, and {$completedSites}/{$revokedSites} connected WordPress session(s) terminated. Assigned website permissions are preserved for reactivation."
+        );
+    }
+
+    public function destroy(Request $request, User $employee): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $this->assertCanMutateEmployee($actor, $employee);
+
+        if ($employee->id === $actor->id) {
+            return back()->with('error', 'You cannot delete your own active account.');
+        }
+
+        if ($employee->isSuperAdmin()) {
+            $otherSuperAdmins = User::query()
+                ->where('role', User::ROLE_SUPER_ADMIN)
+                ->where('is_active', true)
+                ->where('id', '!=', $employee->id)
+                ->count();
+
+            if ($otherSuperAdmins === 0) {
+                return back()->with('error', 'Cannot delete the only active Server Super Administrator.');
+            }
+        }
+
+        $deletedEmail = $employee->email;
+        $deletedName = $employee->name;
+        $deletedRole = $employee->roleLabel();
+        $deletedBranchId = $employee->branch_id;
+
+        // Cleanly kill central & WordPress sessions and revoke permissions before deleting
+        $this->offboarding->offboardEmployee($employee, $actor, 'user_deleted');
+
+        $employee->delete();
+
+        $this->audit->log('employee', 'employee.deleted', "Permanently deleted user account {$deletedName} ({$deletedEmail}, {$deletedRole}).", [
+            'actor_id' => $actor->id,
+            'branch_id' => $deletedBranchId,
+            'metadata' => [
+                'deleted_email' => $deletedEmail,
+                'deleted_name' => $deletedName,
+                'deleted_role' => $deletedRole,
+            ],
+        ], 'critical', 'success', $request);
+
+        return redirect()->route('employees.index')
+            ->with('warning', "User '{$deletedName}' ({$deletedEmail}) has been permanently deleted and revoked from all connected WordPress sites.");
     }
 
     public function activate(Request $request, User $employee): RedirectResponse

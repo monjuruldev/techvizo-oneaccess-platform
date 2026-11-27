@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { FolderPlus, Loader2, Search } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
-import BranchBadge from '@/Components/BranchBadge';
+import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
@@ -88,39 +89,46 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
                     </div>
                     <div className="w-44 space-y-1">
                         <label htmlFor="pr-tier" className="block text-xs font-semibold text-slate-600">Tier Priority</label>
-                        <select id="pr-tier" name="tier_priority" value={f.tier_priority} onChange={(e) => updateInstant({ tier_priority: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                            <option value="">All Tiers</option>
-                            {Object.entries(projectTiers).map(([val, label]) => (
-                                <option key={val} value={val}>{label}</option>
-                            ))}
-                        </select>
+                        <SearchableSelect
+                            id="pr-tier"
+                            name="tier_priority"
+                            value={f.tier_priority}
+                            onChange={(val) => updateInstant({ tier_priority: val })}
+                            options={[
+                                { value: '', label: 'All Tiers' },
+                                ...Object.entries(projectTiers).map(([val, label]) => ({ value: val, label })),
+                            ]}
+                            searchPlaceholder="Search tier…"
+                        />
                     </div>
-                    {branches.length > 0 && (
+                    {user?.has_global_branch_scope && (
                         <div className="w-44 space-y-1">
                             <label htmlFor="pr-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
-                            <select
+                            <SearchableSelect
                                 id="pr-branch"
                                 name="branch_id"
                                 value={f.branch_id}
-                                onChange={(e) => updateInstant({ branch_id: e.target.value })}
-                                className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                            >
-                                <option value="">All Branches</option>
-                                <option value="hq">HQ / Server</option>
-                                {branches.map((b) => (
-                                    <option key={b.id} value={String(b.id)}>{b.name}</option>
-                                ))}
-                            </select>
+                                onChange={(val) => updateInstant({ branch_id: val })}
+                                options={buildBranchFilterOptions(branches)}
+                                searchPlaceholder="Search branch…"
+                            />
                         </div>
                     )}
                     <div className="w-40 space-y-1">
                         <label htmlFor="pr-status" className="block text-xs font-semibold text-slate-600">Status</label>
-                        <select id="pr-status" name="status" value={f.status} onChange={(e) => updateInstant({ status: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                            <option value="">All</option>
-                            <option value="active">Active</option>
-                            <option value="on_hold">On Hold</option>
-                            <option value="archived">Archived</option>
-                        </select>
+                        <SearchableSelect
+                            id="pr-status"
+                            name="status"
+                            value={f.status}
+                            onChange={(val) => updateInstant({ status: val })}
+                            options={[
+                                { value: '', label: 'All Statuses' },
+                                { value: 'active', label: 'Active' },
+                                { value: 'on_hold', label: 'On Hold' },
+                                { value: 'archived', label: 'Archived' },
+                            ]}
+                            searchPlaceholder="Search status…"
+                        />
                     </div>
                     {(f.search || f.status || f.tier_priority || f.branch_id) && (
                         <button
@@ -139,7 +147,7 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
                 headers={[
                     'Project',
                     'Client',
-                    ...(branches.length > 0 ? ['Branch'] : []),
+                    ...(user?.has_global_branch_scope ? ['Branch'] : []),
                     'Code',
                     'Tier Priority',
                     'Status',
@@ -159,7 +167,7 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
                             </Link>
                         </th>
                         <td data-label="Client" className="px-4 py-3.5 text-slate-700">{project.client_name}</td>
-                        {branches.length > 0 && (
+                        {user?.has_global_branch_scope && (
                             <td data-label="Branch" className="px-4 py-3.5">
                                 <BranchBadge branch={project.branch} />
                             </td>
@@ -217,22 +225,20 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
                             </select>
                         </div>
                     </div>
-                    {branches.length > 0 && (
+                    {user?.has_global_branch_scope && (
                         <div className="space-y-1.5">
                             <label htmlFor="p-branch" className="block text-sm font-semibold text-slate-800">Branch Assignment</label>
-                            <select
+                            <SearchableSelect
                                 id="p-branch"
+                                name="branch_id"
                                 value={form.data.branch_id}
-                                onChange={(e) => form.setData('branch_id', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
-                            >
-                                <option value="">HQ / Server (Unassigned Branch)</option>
-                                {branches.map((b) => (
-                                    <option key={b.id} value={String(b.id)}>
-                                        {b.name} ({b.code})
-                                    </option>
-                                ))}
-                            </select>
+                                onChange={(val) => form.setData('branch_id', val)}
+                                options={[
+                                    { value: '', label: 'HQ / Server (Unassigned Branch)' },
+                                    ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                ]}
+                                searchPlaceholder="Search branch…"
+                            />
                         </div>
                     )}
                     <div className="space-y-1.5">

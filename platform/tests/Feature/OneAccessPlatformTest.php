@@ -1928,4 +1928,134 @@ class OneAccessPlatformTest extends TestCase
         $masterSession->delete("/branches/{$emptyBranch->id}")->assertRedirect()->assertSessionHas('success');
         $this->assertNull(Branch::query()->find($emptyBranch->id));
     }
+
+    public function test_user_suspend_unsuspend_and_delete_plus_permissions_and_security_audit_filters(): void
+    {
+        Http::fake([
+            '*' => Http::response(['status' => 'revoked'], 200),
+        ]);
+
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $branchA = Branch::query()->create([
+            'name' => 'North Branch',
+            'code' => 'NORTH',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+        $branchB = Branch::query()->create([
+            'name' => 'South Branch',
+            'code' => 'SOUTH',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(16)),
+        ]);
+
+        $branchAdminB = $this->createUser(User::ROLE_BRANCH_ADMIN, ['branch_id' => $branchB->id]);
+        $targetUser = $this->createUser(User::ROLE_EMPLOYEE, [
+            'name' => 'Zara Staff',
+            'email' => 'zara@north.test',
+            'branch_id' => $branchA->id,
+        ]);
+        $siteA = $this->createWebsite(['name' => 'North Shop', 'branch_id' => $branchA->id]);
+        $siteB = $this->createWebsite(['name' => 'South Shop', 'branch_id' => $branchB->id]);
+
+        $perm = WebsitePermission::query()->create([
+            'user_id' => $targetUser->id,
+            'website_id' => $siteA->id,
+            'wp_role' => 'editor',
+            'wp_user_login' => 'north_editor',
+            'is_active' => true,
+            'granted_by' => $superAdmin->id,
+        ]);
+
+        // 1. Permissions search + branch filter works cleanly
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/permissions?search=north_editor&branch_id='.$branchA->id)
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Permissions/Index')
+                ->where('filters.search', 'north_editor')
+                ->where('filters.branch_id', (string) $branchA->id)
+                ->has('permissions.data', 1)
+                ->where('permissions.data.0.id', $perm->id)
+            );
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/permissions?search=north_editor&branch_id='.$branchB->id)
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('permissions.data', 0)
+            );
+
+        // 2. Branch B Admin cannot suspend or delete Branch A user
+        $this->actingAs($branchAdminB)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/employees/{$targetUser->id}/suspend")->assertForbidden();
+        $this->actingAs($branchAdminB)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/employees/{$targetUser->id}")->assertForbidden();
+
+        // 3. Super Admin cannot suspend or delete themselves
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/employees/{$superAdmin->id}/suspend")->assertRedirect()->assertSessionHas('error');
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/employees/{$superAdmin->id}")->assertRedirect()->assertSessionHas('error');
+
+        // 4. Suspend user: disables account, kills sessions/tokens, preserves website permissions for reactivation
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/employees/{$targetUser->id}/suspend")
+            ->assertRedirect()
+            ->assertSessionHas('warning');
+
+        $this->assertFalse($targetUser->fresh()->is_active);
+        $this->assertTrue($perm->fresh()->is_active);
+        $this->assertDatabaseHas('activity_logs', [
+            'event' => 'employee.suspended',
+            'target_user_id' => $targetUser->id,
+            'branch_id' => $branchA->id,
+        ]);
+
+        // 5. Security Audit search + branch filter finds the suspension & revocation events under Branch A only
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/security-audit?search=zara@north.test&branch_id='.$branchA->id)
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('SecurityAudit/Index')
+                ->where('filters.search', 'zara@north.test')
+                ->where('filters.branch_id', (string) $branchA->id)
+                ->has('branches', 2)
+                ->where('securityEvents.data', function ($rows) use ($branchA): bool {
+                    $events = collect($rows)->pluck('event')->all();
+
+                    return in_array('employee.suspended', $events, true)
+                        && collect($rows)->every(fn ($r) => ($r['branch']['id'] ?? null) === $branchA->id);
+                })
+            );
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/security-audit?search=zara@north.test&branch_id='.$branchB->id)
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('securityEvents.data', 0)
+            );
+
+        // 6. Unsuspend / Reactivate restores active status with website permissions still intact
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post("/employees/{$targetUser->id}/activate")
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertTrue($targetUser->fresh()->is_active);
+        $this->assertTrue($perm->fresh()->is_active);
+
+        // 7. Permanent Delete removes user and cascades permissions while keeping audit trail
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->delete("/employees/{$targetUser->id}")
+            ->assertRedirect('/employees')
+            ->assertSessionHas('warning');
+
+        $this->assertNull(User::query()->find($targetUser->id));
+        $this->assertNull(WebsitePermission::query()->find($perm->id));
+        $this->assertDatabaseHas('activity_logs', [
+            'event' => 'employee.deleted',
+            'branch_id' => $branchA->id,
+        ]);
+    }
 }

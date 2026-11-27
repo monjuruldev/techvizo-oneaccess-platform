@@ -1,20 +1,24 @@
 import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Clock, KeyRound, Plus, Search, ShieldOff } from 'lucide-react';
+import { Clock, KeyRound, Loader2, Plus, Search, ShieldOff } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import WordPressUserPicker from '@/Components/WordPressUserPicker';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function PermissionsIndex({ permissions, websites, projects, employees, branches = [], wpRoles, filters = {} }) {
-    const { alerts } = usePage().props;
+    const { auth, alerts } = usePage().props;
+    const user = auth?.user;
     const [showGrant, setShowGrant] = useState(false);
     const [siteSearch, setSiteSearch] = useState('');
 
-    const { values: f, isFiltering, updateInstant, reset, dispatch } = useLiveFilter('/permissions', {
+    const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/permissions', {
+        search: filters.search || '',
         branch_id: filters.branch_id || '',
         website_id: filters.website_id || '',
         user_id: filters.user_id || '',
@@ -119,49 +123,102 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
 
             <search>
                 <form onSubmit={applyFilters} method="GET" action="/permissions" className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                    {branches.length > 0 && (
+                    <div className="min-w-[210px] flex-1 space-y-1">
+                        <label htmlFor="pf-search" className="block text-xs font-semibold text-slate-600">Search Employee, Website, or WP User</label>
+                        <div className="relative">
+                            {isFiltering ? (
+                                <Loader2 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 animate-spin text-sky-600" aria-hidden="true" />
+                            ) : (
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                            )}
+                            <input
+                                id="pf-search"
+                                name="search"
+                                type="search"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                value={f.search}
+                                onChange={(e) => updateDebounced({ search: e.target.value })}
+                                placeholder="Live search permissions…"
+                                className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
+                            />
+                        </div>
+                    </div>
+                    {user?.has_global_branch_scope && (
                         <div className="w-44 space-y-1">
                             <label htmlFor="pf-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
-                            <select id="pf-branch" value={f.branch_id} onChange={(e) => updateInstant({ branch_id: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                                <option value="">All Branches</option>
-                                <option value="hq">HQ / Server</option>
-                                {branches.map((b) => <option key={b.id} value={String(b.id)}>{b.name}</option>)}
-                            </select>
+                            <SearchableSelect
+                                id="pf-branch"
+                                name="branch_id"
+                                value={f.branch_id}
+                                onChange={(val) => updateInstant({ branch_id: val })}
+                                options={buildBranchFilterOptions(branches)}
+                                searchPlaceholder="Search branch…"
+                            />
                         </div>
                     )}
                     <div className="min-w-[180px] flex-1 space-y-1">
-                        <label htmlFor="pf-emp" className="block text-xs font-semibold text-slate-600">Employee</label>
-                        <select id="pf-emp" value={f.user_id} onChange={(e) => updateInstant({ user_id: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                            <option value="">All Employees</option>
-                            {employees.map((e) => <option key={e.id} value={String(e.id)}>{e.name}</option>)}
-                        </select>
+                        <label htmlFor="pf-emp" className="block text-xs font-semibold text-slate-600">Employee / User</label>
+                        <SearchableSelect
+                            id="pf-emp"
+                            name="user_id"
+                            value={f.user_id}
+                            onChange={(val) => updateInstant({ user_id: val })}
+                            options={[
+                                { value: '', label: 'All Employees & Users' },
+                                ...employees.map((e) => ({ value: String(e.id), label: e.name, sublabel: e.email })),
+                            ]}
+                            searchPlaceholder="Search employee…"
+                        />
                     </div>
                     <div className="min-w-[180px] flex-1 space-y-1">
                         <label htmlFor="pf-site" className="block text-xs font-semibold text-slate-600">Website</label>
-                        <select id="pf-site" value={f.website_id} onChange={(e) => updateInstant({ website_id: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                            <option value="">All Websites</option>
-                            {websites.map((w) => <option key={w.id} value={String(w.id)}>{w.name}</option>)}
-                        </select>
+                        <SearchableSelect
+                            id="pf-site"
+                            name="website_id"
+                            value={f.website_id}
+                            onChange={(val) => updateInstant({ website_id: val })}
+                            options={[
+                                { value: '', label: 'All Websites' },
+                                ...websites.map((w) => ({ value: String(w.id), label: w.name, sublabel: w.url })),
+                            ]}
+                            searchPlaceholder="Search website…"
+                        />
                     </div>
                     <div className="w-44 space-y-1">
                         <label htmlFor="pf-role" className="block text-xs font-semibold text-slate-600">WP Role</label>
-                        <select id="pf-role" value={f.wp_role} onChange={(e) => updateInstant({ wp_role: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                            <option value="">All Roles</option>
-                            {Object.entries(wpRoles).map(([val, label]) => <option key={val} value={val}>{label}</option>)}
-                        </select>
+                        <SearchableSelect
+                            id="pf-role"
+                            name="wp_role"
+                            value={f.wp_role}
+                            onChange={(val) => updateInstant({ wp_role: val })}
+                            options={[
+                                { value: '', label: 'All WP Roles' },
+                                ...Object.entries(wpRoles).map(([val, label]) => ({ value: val, label })),
+                            ]}
+                            searchPlaceholder="Search WP role…"
+                        />
                     </div>
                     <div className="w-36 space-y-1">
                         <label htmlFor="pf-status" className="block text-xs font-semibold text-slate-600">Status</label>
-                        <select id="pf-status" value={f.status} onChange={(e) => updateInstant({ status: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                            <option value="active">Active</option>
-                            <option value="revoked">Revoked</option>
-                            <option value="all">All</option>
-                        </select>
+                        <SearchableSelect
+                            id="pf-status"
+                            name="status"
+                            value={f.status}
+                            onChange={(val) => updateInstant({ status: val })}
+                            options={[
+                                { value: 'active', label: 'Active' },
+                                { value: 'revoked', label: 'Revoked' },
+                                { value: 'all', label: 'All' },
+                            ]}
+                            searchPlaceholder="Search status…"
+                        />
                     </div>
-                    {(f.branch_id || f.user_id || f.website_id || f.wp_role || f.status !== 'active') && (
+                    {(f.search || f.branch_id || f.user_id || f.website_id || f.wp_role || f.status !== 'active') && (
                         <button
                             type="button"
-                            onClick={() => reset({ branch_id: '', website_id: '', user_id: '', wp_role: '', status: 'active' })}
+                            onClick={() => reset({ search: '', branch_id: '', website_id: '', user_id: '', wp_role: '', status: 'active' })}
                             className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset

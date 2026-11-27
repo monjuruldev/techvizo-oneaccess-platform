@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { Loader2, Lock, Search, ShieldCheck, UserPlus } from 'lucide-react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Ban, Loader2, Lock, Search, ShieldCheck, Trash2, UserCheck, UserPlus } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
-import BranchBadge from '@/Components/BranchBadge';
+import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
 import ResponsiveTable from '@/Components/ResponsiveTable';
+import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
@@ -21,7 +22,10 @@ export default function EmployeesIndex({
     filters = {},
 }) {
     const { auth } = usePage().props;
+    const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
+    const [suspendTarget, setSuspendTarget] = useState(null);
+    const [deleteTarget, setDeleteTarget] = useState(null);
     const isBlocked = Boolean(userManagementPolicy?.blocked);
     const defaultRole = roles.employee ? 'employee' : Object.keys(roles)[0] || 'employee';
 
@@ -45,7 +49,7 @@ export default function EmployeesIndex({
     });
 
     const selectedRoleScope = roleScopesBySlug[form.data.role] || 'branch';
-    const showBranchSelect = branches.length > 0 && selectedRoleScope === 'branch';
+    const showBranchSelect = Boolean(user?.has_global_branch_scope) && selectedRoleScope === 'branch';
 
     const handleFilter = (e) => {
         e.preventDefault();
@@ -62,10 +66,30 @@ export default function EmployeesIndex({
         });
     };
 
+    const confirmSuspend = () => {
+        if (!suspendTarget) return;
+        router.post(
+            `/employees/${suspendTarget.id}/suspend`,
+            { reason: 'user_suspended' },
+            {
+                preserveScroll: true,
+                onSuccess: () => setSuspendTarget(null),
+            }
+        );
+    };
+
+    const confirmDelete = () => {
+        if (!deleteTarget) return;
+        router.delete(`/employees/${deleteTarget.id}`, {
+            preserveScroll: true,
+            onSuccess: () => setDeleteTarget(null),
+        });
+    };
+
     return (
         <AppLayout
-            title="Employee Management"
-            subtitle="Create employee accounts, enforce role-based access, and execute immediate offboarding revocation."
+            title="Employees & Users"
+            subtitle="Create employee & user accounts, enforce branch & role-based access, suspend accounts, or permanently remove users."
             actions={
                 canManageEmployees ? (
                     !isBlocked ? (
@@ -75,7 +99,7 @@ export default function EmployeesIndex({
                             className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white hover:bg-zinc-800"
                         >
                             <UserPlus className="h-4 w-4" aria-hidden="true" />
-                            <span>Add Employee</span>
+                            <span>Add Employee &amp; User</span>
                         </button>
                     ) : (
                         <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900">
@@ -86,7 +110,7 @@ export default function EmployeesIndex({
                 ) : null
             }
         >
-            <Head title="Employee Management" />
+            <Head title="Employees & Users" />
 
             {isBlocked && (
                 <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-5 py-3 text-xs text-amber-950">
@@ -94,7 +118,7 @@ export default function EmployeesIndex({
                         <Lock className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
                         <span>{userManagementPolicy?.message}</span>
                     </div>
-                    {auth?.user?.role === 'super_admin' && (
+                    {user?.role === 'super_admin' && (
                         <Link
                             href="/settings"
                             className="inline-flex min-h-[30px] items-center rounded-lg bg-zinc-950 px-3 text-[11px] font-semibold text-white hover:bg-zinc-800"
@@ -126,50 +150,60 @@ export default function EmployeesIndex({
                                 id="emp-search"
                                 name="search"
                                 type="search"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
                                 value={f.search}
                                 onChange={(e) => updateDebounced({ search: e.target.value })}
-                                placeholder="Live search employees…"
+                                placeholder="Live search employees & users…"
                                 className="min-h-[42px] w-full rounded-lg border border-slate-300 pr-3 pl-9 text-sm"
                             />
                         </div>
                     </div>
 
-                    <div className="w-48 space-y-1">
-                        <label htmlFor="emp-role" className="block text-xs font-semibold text-slate-600">Role</label>
-                        <select id="emp-role" name="role" value={f.role} onChange={(e) => updateInstant({ role: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                            <option value="">All Roles</option>
-                            {Object.entries(allRoles).map(([val, label]) => (
-                                <option key={val} value={val}>{label}</option>
-                            ))}
-                        </select>
-                    </div>
-
-                    {branches.length > 0 && (
-                        <div className="w-44 space-y-1">
+                    {user?.has_global_branch_scope && (
+                        <div className="w-48 space-y-1">
                             <label htmlFor="emp-branch" className="block text-xs font-semibold text-slate-600">Branch</label>
-                            <select
+                            <SearchableSelect
                                 id="emp-branch"
                                 name="branch_id"
                                 value={f.branch_id}
-                                onChange={(e) => updateInstant({ branch_id: e.target.value })}
-                                className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                            >
-                                <option value="">All Branches</option>
-                                <option value="hq">HQ / Server</option>
-                                {branches.map((b) => (
-                                    <option key={b.id} value={String(b.id)}>{b.name}</option>
-                                ))}
-                            </select>
+                                onChange={(val) => updateInstant({ branch_id: val })}
+                                options={buildBranchFilterOptions(branches)}
+                                searchPlaceholder="Search branch…"
+                            />
                         </div>
                     )}
 
-                    <div className="w-36 space-y-1">
-                        <label htmlFor="emp-status" className="block text-xs font-semibold text-slate-600">Account</label>
-                        <select id="emp-status" name="status" value={f.status} onChange={(e) => updateInstant({ status: e.target.value })} className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm">
-                            <option value="">All</option>
-                            <option value="active">Active</option>
-                            <option value="inactive">Deactivated</option>
-                        </select>
+                    <div className="w-48 space-y-1">
+                        <label htmlFor="emp-role" className="block text-xs font-semibold text-slate-600">Role</label>
+                        <SearchableSelect
+                            id="emp-role"
+                            name="role"
+                            value={f.role}
+                            onChange={(val) => updateInstant({ role: val })}
+                            options={[
+                                { value: '', label: 'All Roles' },
+                                ...Object.entries(allRoles).map(([val, label]) => ({ value: val, label })),
+                            ]}
+                            searchPlaceholder="Search role…"
+                        />
+                    </div>
+
+                    <div className="w-44 space-y-1">
+                        <label htmlFor="emp-status" className="block text-xs font-semibold text-slate-600">Account Status</label>
+                        <SearchableSelect
+                            id="emp-status"
+                            name="status"
+                            value={f.status}
+                            onChange={(val) => updateInstant({ status: val })}
+                            options={[
+                                { value: '', label: 'All Statuses' },
+                                { value: 'active', label: 'Active' },
+                                { value: 'inactive', label: 'Suspended / Offboarded' },
+                            ]}
+                            searchPlaceholder="Search status…"
+                        />
                     </div>
 
                     {(f.search || f.role || f.status || f.branch_id) && (
@@ -185,11 +219,11 @@ export default function EmployeesIndex({
             </search>
 
             <ResponsiveTable
-                caption="OneAccess employee directory"
+                caption="OneAccess employees and users directory"
                 headers={[
-                    'Employee',
+                    'Employee / User',
                     'Role',
-                    ...(branches.length > 0 ? ['Branch'] : []),
+                    ...(user?.has_global_branch_scope ? ['Branch'] : []),
                     'Status',
                     '2FA',
                     'Assigned Sites',
@@ -197,7 +231,7 @@ export default function EmployeesIndex({
                     'Actions',
                 ]}
                 isEmpty={employees.data.length === 0}
-                emptyText="No employees match your filter."
+                emptyText="No employees or users match your filter."
             >
                 {employees.data.map((emp) => (
                     <tr key={emp.id} className="hover:bg-slate-50/80">
@@ -215,13 +249,13 @@ export default function EmployeesIndex({
                         <td data-label="Role" className="px-4 py-3.5 text-xs font-semibold text-slate-700">
                             {emp.role_label}
                         </td>
-                        {branches.length > 0 && (
+                        {user?.has_global_branch_scope && (
                             <td data-label="Branch" className="px-4 py-3.5">
                                 <BranchBadge branch={emp.branch} fallback={emp.branch_id ? 'Branch' : 'Global / HQ'} />
                             </td>
                         )}
                         <td data-label="Status" className="px-4 py-3.5">
-                            <StatusBadge status={emp.is_active ? 'active' : 'inactive'} label={emp.is_active ? 'Active' : 'Offboarded'} />
+                            <StatusBadge status={emp.is_active ? 'active' : 'inactive'} label={emp.is_active ? 'Active' : 'Suspended'} />
                         </td>
                         <td data-label="2FA" className="px-4 py-3.5">
                             {emp.two_factor_enabled ? (
@@ -244,12 +278,47 @@ export default function EmployeesIndex({
                             {formatDateTime(emp.last_login_at)}
                         </td>
                         <td data-label="Actions" className="px-4 py-3.5 text-right whitespace-nowrap">
-                            <Link
-                                href={`/employees/${emp.id}`}
-                                className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                            >
-                                Manage
-                            </Link>
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                <Link
+                                    href={`/employees/${emp.id}`}
+                                    className="inline-flex min-h-[34px] items-center rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                                >
+                                    Manage
+                                </Link>
+                                {emp.can_manage && (
+                                    emp.is_active ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => setSuspendTarget(emp)}
+                                            title="Suspend user"
+                                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                                        >
+                                            <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                                            <span>Suspend</span>
+                                        </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => router.post(`/employees/${emp.id}/activate`, {}, { preserveScroll: true })}
+                                            title="Unsuspend / Reactivate user"
+                                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                                        >
+                                            <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                                            <span>Unsuspend</span>
+                                        </button>
+                                    )
+                                )}
+                                {emp.can_manage && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setDeleteTarget(emp)}
+                                        title="Permanently delete user"
+                                        className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                )}
+                            </div>
                         </td>
                     </tr>
                 ))}
@@ -257,12 +326,12 @@ export default function EmployeesIndex({
 
             <Pagination paginator={employees} />
 
-            {/* Create Employee Modal */}
+            {/* Create Employee / User Modal */}
             <ModalDialog
                 open={showCreate}
                 onClose={() => setShowCreate(false)}
-                title="Create Employee Account"
-                description="Provision a central OneAccess user. Website access permissions are assigned explicitly after creation."
+                title="Add Employee & User Account"
+                description="Provision a central OneAccess account. Assign a role and branch below."
             >
                 <form onSubmit={handleCreate} method="POST" action="/employees" className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -281,12 +350,11 @@ export default function EmployeesIndex({
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
                             <label htmlFor="c-role" className="block text-sm font-semibold text-slate-800">Platform Role *</label>
-                            <select
+                            <SearchableSelect
                                 id="c-role"
                                 name="role"
                                 value={form.data.role}
-                                onChange={(e) => {
-                                    const nextRole = e.target.value;
+                                onChange={(nextRole) => {
                                     const nextScope = roleScopesBySlug[nextRole] || 'branch';
                                     form.setData((prev) => ({
                                         ...prev,
@@ -294,12 +362,9 @@ export default function EmployeesIndex({
                                         branch_id: nextScope === 'branch' ? prev.branch_id : '',
                                     }));
                                 }}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
-                            >
-                                {Object.entries(roles).map(([val, label]) => (
-                                    <option key={val} value={val}>{label}</option>
-                                ))}
-                            </select>
+                                options={Object.entries(roles).map(([val, label]) => ({ value: val, label }))}
+                                searchPlaceholder="Search role…"
+                            />
                             {form.errors.role && <p role="alert" className="text-xs text-rose-600">{form.errors.role}</p>}
                         </div>
                         <div className="space-y-1.5">
@@ -310,28 +375,33 @@ export default function EmployeesIndex({
 
                     {showBranchSelect && (
                         <div className="space-y-1.5">
-                            <label htmlFor="c-branch" className="block text-sm font-semibold text-slate-800">
-                                Assigned Branch {form.data.role === 'branch_admin' && <span className="text-rose-600">*</span>}
-                            </label>
-                            <select
+                            <div className="flex items-center justify-between gap-2">
+                                <label htmlFor="c-branch" className="block text-sm font-semibold text-slate-800">
+                                    Assigned Branch {form.data.role === 'branch_admin' && <span className="text-rose-600">*</span>}
+                                </label>
+                                {branches.length === 0 && (
+                                    <Link href="/branches" className="text-xs font-semibold text-sky-700 hover:underline">
+                                        + Create a branch first
+                                    </Link>
+                                )}
+                            </div>
+                            <SearchableSelect
                                 id="c-branch"
                                 name="branch_id"
-                                required={form.data.role === 'branch_admin'}
                                 value={form.data.branch_id}
-                                onChange={(e) => form.setData('branch_id', e.target.value)}
-                                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3"
-                            >
-                                <option value="">
-                                    {form.data.role === 'branch_admin'
-                                        ? 'Select branch for this Branch Admin…'
-                                        : 'HQ / Unassigned Branch'}
-                                </option>
-                                {branches.map((b) => (
-                                    <option key={b.id} value={String(b.id)}>
-                                        {b.name} ({b.code})
-                                    </option>
-                                ))}
-                            </select>
+                                onChange={(val) => form.setData('branch_id', val)}
+                                options={[
+                                    {
+                                        value: '',
+                                        label:
+                                            form.data.role === 'branch_admin'
+                                                ? 'Select branch for this Branch Admin…'
+                                                : 'HQ / Unassigned Branch',
+                                    },
+                                    ...branches.map((b) => ({ value: String(b.id), label: b.name, sublabel: b.code })),
+                                ]}
+                                searchPlaceholder="Search branch…"
+                            />
                             {form.errors.branch_id && <p role="alert" className="text-xs text-rose-600">{form.errors.branch_id}</p>}
                         </div>
                     )}
@@ -374,11 +444,70 @@ export default function EmployeesIndex({
 
                     <div className="flex justify-end gap-3 border-t border-slate-200 pt-4">
                         <button type="button" onClick={() => setShowCreate(false)} className="min-h-[42px] rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700">Cancel</button>
-                        <button type="submit" disabled={form.processing} className="min-h-[42px] rounded-xl bg-sky-600 px-5 text-sm font-semibold text-white hover:bg-sky-700">
-                            {form.processing ? 'Creating…' : 'Create Employee'}
+                        <button type="submit" disabled={form.processing} className="min-h-[42px] rounded-xl bg-zinc-950 px-5 text-sm font-semibold text-white hover:bg-zinc-800">
+                            {form.processing ? 'Creating…' : 'Create User'}
                         </button>
                     </div>
                 </form>
+            </ModalDialog>
+
+            {/* Suspend Confirmation Modal */}
+            <ModalDialog
+                open={Boolean(suspendTarget)}
+                onClose={() => setSuspendTarget(null)}
+                title={`Suspend ${suspendTarget?.name || 'User'}?`}
+                description="Suspending immediately blocks central login, terminates active platform & WordPress sessions, and invalidates pending tokens while preserving assigned websites for later unsuspension."
+                maxWidth="max-w-md"
+            >
+                <div className="flex justify-end gap-3 pt-2">
+                    <button
+                        type="button"
+                        autoFocus
+                        onClick={() => setSuspendTarget(null)}
+                        className="min-h-[40px] rounded-xl border border-zinc-300 px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        onClick={confirmSuspend}
+                        className="min-h-[40px] rounded-xl bg-amber-600 px-4 text-xs font-semibold text-white hover:bg-amber-700"
+                    >
+                        Suspend User
+                    </button>
+                </div>
+            </ModalDialog>
+
+            {/* Delete Confirmation Modal */}
+            <ModalDialog
+                open={Boolean(deleteTarget)}
+                onClose={() => setDeleteTarget(null)}
+                title={`Permanently Delete ${deleteTarget?.name || 'User'}?`}
+                description="This revokes all WordPress sessions and website permissions, then permanently deletes this user account. Audit log history is preserved."
+                maxWidth="max-w-md"
+            >
+                <div className="space-y-4">
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                        Deleting <strong>{deleteTarget?.name}</strong> ({deleteTarget?.email}) cannot be undone. Use <strong>Suspend</strong> instead if you may restore this account later.
+                    </div>
+                    <div className="flex justify-end gap-3">
+                        <button
+                            type="button"
+                            autoFocus
+                            onClick={() => setDeleteTarget(null)}
+                            className="min-h-[40px] rounded-xl border border-zinc-300 px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={confirmDelete}
+                            className="min-h-[40px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700"
+                        >
+                            Delete Permanently
+                        </button>
+                    </div>
+                </div>
             </ModalDialog>
         </AppLayout>
     );
