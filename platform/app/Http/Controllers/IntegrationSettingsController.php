@@ -89,6 +89,7 @@ class IntegrationSettingsController extends Controller
                 'http_timeout_seconds' => SystemSetting::getInt('http_timeout_seconds', (int) config('oneaccess.security.http_timeout_seconds', 15)),
                 'rate_limit_login_per_min' => SystemSetting::getInt('rate_limit_login_per_min', (int) config('oneaccess.security.rate_limit_login_per_min', 10)),
                 'health_check_interval_mins' => SystemSetting::getInt('health_check_interval_mins', 15),
+                'wp_block_user_management' => SystemSetting::getBool('wp_block_user_management', true),
             ],
             'registrationKey' => $connectionApiKey,
             'plugin' => [
@@ -122,9 +123,14 @@ class IntegrationSettingsController extends Controller
             'http_timeout_seconds' => ['required', 'integer', 'min:5', 'max:60'],
             'rate_limit_login_per_min' => ['required', 'integer', 'min:3', 'max:60'],
             'health_check_interval_mins' => ['required', 'integer', 'min:5', 'max:1440'],
+            'wp_block_user_management' => ['sometimes', 'boolean'],
         ]);
 
         foreach ($validated as $key => $val) {
+            if ($key === 'wp_block_user_management') {
+                SystemSetting::setValue('wp_block_user_management', (bool) $val ? '1' : '0', 'security', false, $actor->id);
+                continue;
+            }
             SystemSetting::setValue($key, $val, 'integration', false, $actor->id);
         }
 

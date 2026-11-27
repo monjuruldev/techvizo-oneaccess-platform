@@ -1452,6 +1452,16 @@ class OneAccess_Admin {
                         ?>
                     </div>
                 </div>
+                <div>
+                    <div class="oa-kv-label">WordPress User Creation &amp; Editing</div>
+                    <div class="oa-kv-val">
+                        <?php if ( ! empty( $sec_policy['block_wp_user_management'] ) ) : ?>
+                            <span class="oa-pill oa-pill-green">Locked — WP users cannot be created or edited locally</span>
+                        <?php else : ?>
+                            <span class="oa-pill oa-pill-gray">Allowed (Standard WP user editing permitted)</span>
+                        <?php endif; ?>
+                    </div>
+                </div>
             </div>
         </div>
         <?php

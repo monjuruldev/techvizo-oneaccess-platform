@@ -22,6 +22,7 @@ class WpSecurityPolicyService
 
     public const DEFAULT_ROTATION_INTERVAL_MINUTES = 60;
     public const DEFAULT_SESSION_TTL_MINUTES = 60;
+    public const MAX_INTERVAL_MINUTES = 525600; // Up to 365 days (covers 6 months = 259,200 mins + custom)
     public const DEFAULT_BLOCK_LOGIN_TITLE = 'Direct WordPress Login Disabled';
     public const DEFAULT_BLOCK_LOGIN_MESSAGE = 'Direct WordPress login is disabled by OneAccess security policy. Please sign in through the OneAccess platform portal to access this website.';
 
@@ -85,18 +86,19 @@ class WpSecurityPolicyService
             'source' => 'global',
             'wp_password_rotation_enabled' => SystemSetting::getBool('wp_password_rotation_enabled', false),
             'wp_password_rotation_roles' => $roles,
-            'wp_password_rotation_interval_minutes' => max(15, min(10080, SystemSetting::getInt('wp_password_rotation_interval_minutes', self::DEFAULT_ROTATION_INTERVAL_MINUTES))),
+            'wp_password_rotation_interval_minutes' => max(15, min(self::MAX_INTERVAL_MINUTES, SystemSetting::getInt('wp_password_rotation_interval_minutes', self::DEFAULT_ROTATION_INTERVAL_MINUTES))),
             'wp_session_destroy_after_login' => SystemSetting::getBool('wp_session_destroy_after_login', false),
-            'wp_session_ttl_minutes' => max(5, min(1440, SystemSetting::getInt('wp_session_ttl_minutes', self::DEFAULT_SESSION_TTL_MINUTES))),
+            'wp_session_ttl_minutes' => max(5, min(self::MAX_INTERVAL_MINUTES, SystemSetting::getInt('wp_session_ttl_minutes', self::DEFAULT_SESSION_TTL_MINUTES))),
             'wp_block_login_page' => SystemSetting::getBool('wp_block_login_page', false),
             'wp_block_login_title' => trim((string) SystemSetting::getValue('wp_block_login_title', self::DEFAULT_BLOCK_LOGIN_TITLE)) ?: self::DEFAULT_BLOCK_LOGIN_TITLE,
             'wp_block_login_message' => trim((string) SystemSetting::getValue('wp_block_login_message', self::DEFAULT_BLOCK_LOGIN_MESSAGE)) ?: self::DEFAULT_BLOCK_LOGIN_MESSAGE,
             'wp_block_login_platform_url' => trim((string) SystemSetting::getValue('wp_block_login_platform_url', rtrim((string) config('app.url'), '/'))) ?: rtrim((string) config('app.url'), '/'),
+            'wp_block_user_management' => SystemSetting::getBool('wp_block_user_management', true),
         ];
     }
 
     /**
-     * Save global WordPress password rotation, session destroyer, and wp-login.php block settings.
+     * Save global WordPress password rotation, session destroyer, wp-login.php block, and WP user management lock settings.
      *
      * @param  array<string, mixed>  $data
      */
@@ -104,13 +106,16 @@ class WpSecurityPolicyService
     {
         $rotationEnabled = (bool) ($data['wp_password_rotation_enabled'] ?? false);
         $roles = $this->sanitizeRoles($data['wp_password_rotation_roles'] ?? [], false);
-        $interval = max(15, min(10080, (int) ($data['wp_password_rotation_interval_minutes'] ?? self::DEFAULT_ROTATION_INTERVAL_MINUTES)));
+        $interval = max(15, min(self::MAX_INTERVAL_MINUTES, (int) ($data['wp_password_rotation_interval_minutes'] ?? self::DEFAULT_ROTATION_INTERVAL_MINUTES)));
         $sessionDestroy = (bool) ($data['wp_session_destroy_after_login'] ?? false);
-        $sessionTtl = max(5, min(1440, (int) ($data['wp_session_ttl_minutes'] ?? self::DEFAULT_SESSION_TTL_MINUTES)));
+        $sessionTtl = max(5, min(self::MAX_INTERVAL_MINUTES, (int) ($data['wp_session_ttl_minutes'] ?? self::DEFAULT_SESSION_TTL_MINUTES)));
         $blockLogin = (bool) ($data['wp_block_login_page'] ?? false);
         $blockTitle = trim((string) ($data['wp_block_login_title'] ?? ''));
         $blockMessage = trim((string) ($data['wp_block_login_message'] ?? ''));
         $blockPlatformUrl = trim((string) ($data['wp_block_login_platform_url'] ?? ''));
+        $blockWpUserMgmt = array_key_exists('wp_block_user_management', $data)
+            ? (bool) $data['wp_block_user_management']
+            : SystemSetting::getBool('wp_block_user_management', true);
 
         SystemSetting::setValue('wp_password_rotation_enabled', $rotationEnabled ? '1' : '0', 'security', false, $actorId);
         SystemSetting::setValue('wp_password_rotation_roles', json_encode($roles, JSON_THROW_ON_ERROR), 'security', false, $actorId);
@@ -121,6 +126,7 @@ class WpSecurityPolicyService
         SystemSetting::setValue('wp_block_login_title', $blockTitle !== '' ? mb_substr($blockTitle, 0, 160) : self::DEFAULT_BLOCK_LOGIN_TITLE, 'security', false, $actorId);
         SystemSetting::setValue('wp_block_login_message', $blockMessage !== '' ? mb_substr($blockMessage, 0, 500) : self::DEFAULT_BLOCK_LOGIN_MESSAGE, 'security', false, $actorId);
         SystemSetting::setValue('wp_block_login_platform_url', $blockPlatformUrl !== '' ? mb_substr($blockPlatformUrl, 0, 255) : rtrim((string) config('app.url'), '/'), 'security', false, $actorId);
+        SystemSetting::setValue('wp_block_user_management', $blockWpUserMgmt ? '1' : '0', 'security', false, $actorId);
     }
 
     /**
@@ -139,13 +145,16 @@ class WpSecurityPolicyService
             'wp_policy_override' => (bool) $company->wp_policy_override,
             'wp_password_rotation_enabled' => (bool) $company->wp_password_rotation_enabled,
             'wp_password_rotation_roles' => $roles,
-            'wp_password_rotation_interval_minutes' => max(15, min(10080, (int) ($company->wp_password_rotation_interval_minutes ?: $global['wp_password_rotation_interval_minutes']))),
+            'wp_password_rotation_interval_minutes' => max(15, min(self::MAX_INTERVAL_MINUTES, (int) ($company->wp_password_rotation_interval_minutes ?: $global['wp_password_rotation_interval_minutes']))),
             'wp_session_destroy_after_login' => (bool) $company->wp_session_destroy_after_login,
-            'wp_session_ttl_minutes' => max(5, min(1440, (int) ($company->wp_session_ttl_minutes ?: $global['wp_session_ttl_minutes']))),
+            'wp_session_ttl_minutes' => max(5, min(self::MAX_INTERVAL_MINUTES, (int) ($company->wp_session_ttl_minutes ?: $global['wp_session_ttl_minutes']))),
             'wp_block_login_page' => (bool) $company->wp_block_login_page,
             'wp_block_login_title' => trim((string) ($company->wp_block_login_title ?: $global['wp_block_login_title'])),
             'wp_block_login_message' => trim((string) ($company->wp_block_login_message ?: $global['wp_block_login_message'])),
             'wp_block_login_platform_url' => trim((string) ($company->wp_block_login_platform_url ?: $global['wp_block_login_platform_url'])),
+            'wp_block_user_management' => $company->wp_block_user_management !== null
+                ? (bool) $company->wp_block_user_management
+                : (bool) $global['wp_block_user_management'],
         ];
     }
 
@@ -170,13 +179,16 @@ class WpSecurityPolicyService
             'source' => 'company',
             'wp_password_rotation_enabled' => (bool) $company->wp_password_rotation_enabled,
             'wp_password_rotation_roles' => $roles,
-            'wp_password_rotation_interval_minutes' => max(15, min(10080, (int) ($company->wp_password_rotation_interval_minutes ?: self::DEFAULT_ROTATION_INTERVAL_MINUTES))),
+            'wp_password_rotation_interval_minutes' => max(15, min(self::MAX_INTERVAL_MINUTES, (int) ($company->wp_password_rotation_interval_minutes ?: self::DEFAULT_ROTATION_INTERVAL_MINUTES))),
             'wp_session_destroy_after_login' => (bool) $company->wp_session_destroy_after_login,
-            'wp_session_ttl_minutes' => max(5, min(1440, (int) ($company->wp_session_ttl_minutes ?: self::DEFAULT_SESSION_TTL_MINUTES))),
+            'wp_session_ttl_minutes' => max(5, min(self::MAX_INTERVAL_MINUTES, (int) ($company->wp_session_ttl_minutes ?: self::DEFAULT_SESSION_TTL_MINUTES))),
             'wp_block_login_page' => (bool) $company->wp_block_login_page,
             'wp_block_login_title' => trim((string) ($company->wp_block_login_title ?: self::DEFAULT_BLOCK_LOGIN_TITLE)),
             'wp_block_login_message' => trim((string) ($company->wp_block_login_message ?: self::DEFAULT_BLOCK_LOGIN_MESSAGE)),
             'wp_block_login_platform_url' => trim((string) ($company->wp_block_login_platform_url ?: rtrim((string) config('app.url'), '/'))),
+            'wp_block_user_management' => $company->wp_block_user_management !== null
+                ? (bool) $company->wp_block_user_management
+                : (bool) $global['wp_block_user_management'],
         ];
     }
 
@@ -214,6 +226,7 @@ class WpSecurityPolicyService
             'block_wp_login_title' => (string) ($policy['wp_block_login_title'] ?: self::DEFAULT_BLOCK_LOGIN_TITLE),
             'block_wp_login_message' => (string) ($policy['wp_block_login_message'] ?: self::DEFAULT_BLOCK_LOGIN_MESSAGE),
             'block_wp_login_platform_url' => (string) ($policy['wp_block_login_platform_url'] ?: rtrim((string) config('app.url'), '/')),
+            'block_wp_user_management' => (bool) ($policy['wp_block_user_management'] ?? true),
         ];
     }
 }

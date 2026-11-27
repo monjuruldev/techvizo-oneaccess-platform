@@ -14,10 +14,10 @@ import {
     Save,
     Server,
     ShieldCheck,
+    SlidersHorizontal,
     Smartphone,
     Trash2,
     Unlock,
-    UserX,
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
@@ -26,22 +26,41 @@ import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
 import ToggleSwitch from '@/Components/ToggleSwitch';
 import WpSecurityPolicyCard from '@/Components/WpSecurityPolicyCard';
 
+const LOG_CLEAR_PRESETS = [
+    { days: 15, label: '15 days' },
+    { days: 30, label: '30 days' },
+    { days: 90, label: '3 months' },
+    { days: 180, label: '6 months' },
+];
+
+function formatDaysLabel(days) {
+    const d = Number(days) || 90;
+    if (d === 90) return '3 months (90 days)';
+    if (d === 180) return '6 months (180 days)';
+    if (d === 365) return '1 year (365 days)';
+    return d === 1 ? '1 day' : `${d} days`;
+}
+
 export default function SystemSettingsIndex({ settings, wpRoles = {}, github, githubStatus, diagnostics }) {
     const [activeTab, setActiveTab] = useState('general');
     const [showWebhookModal, setShowWebhookModal] = useState(false);
     const [copiedWebhook, setCopiedWebhook] = useState(false);
 
+    const initialRetentionDays = Number(settings?.audit_retention_days ?? 90);
+    const [customLogRetention, setCustomLogRetention] = useState(
+        !LOG_CLEAR_PRESETS.some((p) => p.days === initialRetentionDays)
+    );
+
     const policyForm = useForm({
         platform_name: settings?.platform_name || 'Techvizo/RMB OneAccess',
         organisation_name: settings?.organisation_name || 'Techvizo/RMB',
-        audit_retention_days: settings?.audit_retention_days ?? 365,
+        audit_retention_days: initialRetentionDays,
+        audit_auto_clear_enabled: Boolean(settings?.audit_auto_clear_enabled ?? false),
         two_factor_server_enabled: Boolean(settings?.two_factor_server_enabled ?? true),
         allow_2fa_app: Boolean(settings?.allow_2fa_app ?? true),
         allow_2fa_email: Boolean(settings?.allow_2fa_email ?? true),
         enforce_2fa_admins: Boolean(settings?.enforce_2fa_admins ?? true),
         enforce_2fa_all: Boolean(settings?.enforce_2fa_all ?? false),
-        block_user_mgmt_admin: Boolean(settings?.block_user_mgmt_admin ?? true),
-        block_user_mgmt_super_admin: Boolean(settings?.block_user_mgmt_super_admin ?? true),
         wp_password_rotation_enabled: Boolean(settings?.wp_password_rotation_enabled ?? false),
         wp_password_rotation_roles: Array.isArray(settings?.wp_password_rotation_roles)
             ? settings.wp_password_rotation_roles
@@ -53,6 +72,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
         wp_block_login_title: settings?.wp_block_login_title || '',
         wp_block_login_message: settings?.wp_block_login_message || '',
         wp_block_login_platform_url: settings?.wp_block_login_platform_url || '',
+        wp_block_user_management: Boolean(settings?.wp_block_user_management ?? true),
     });
 
     const ghForm = useForm({
@@ -136,16 +156,16 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
         },
         {
             id: 'security',
-            label: '2FA & User Governance',
-            description: 'Auth policy & edit locks',
+            label: 'Two-Factor Auth (2FA)',
+            description: 'Server 2FA methods & rules',
             icon: ShieldCheck,
         },
         {
             id: 'wordpress',
             label: 'WordPress Shield',
-            description: 'Rotation, sessions & login block',
+            description: 'WP user lock, rotation & login block',
             icon: Globe,
-            badge: policyForm.data.wp_block_login_page ? 'Shield On' : null,
+            badge: policyForm.data.wp_block_login_page || policyForm.data.wp_block_user_management ? 'Shield On' : null,
         },
         {
             id: 'github',
@@ -253,23 +273,114 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                         )}
                                     </div>
 
-                                    <div className="space-y-1.5 sm:col-span-2">
-                                        <label htmlFor="s-ret" className="block text-xs font-semibold text-zinc-700">
-                                            Audit Log Retention (Days)
-                                        </label>
-                                        <input
-                                            id="s-ret"
-                                            type="number"
-                                            min={30}
-                                            max={3650}
-                                            required
-                                            value={policyForm.data.audit_retention_days}
-                                            onChange={(e) => policyForm.setData('audit_retention_days', Number(e.target.value))}
-                                            className="min-h-[40px] w-full max-w-xs rounded-xl border border-zinc-300 px-3 text-sm focus:border-zinc-900 focus:outline-none"
+                                    <div className="space-y-3 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4 sm:col-span-2">
+                                        <ToggleSwitch
+                                            id="toggle-auto-clear-logs"
+                                            checked={Boolean(policyForm.data.audit_auto_clear_enabled)}
+                                            onChange={(next) => policyForm.setData('audit_auto_clear_enabled', next)}
+                                            label="Auto-Clear Old Activity Logs"
+                                            description="Automatically delete activity log entries older than the selected interval via scheduled maintenance."
+                                            badge={
+                                                <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                                    {policyForm.data.audit_auto_clear_enabled
+                                                        ? `Active • ${formatDaysLabel(policyForm.data.audit_retention_days)}`
+                                                        : 'Manual Only'}
+                                                </span>
+                                            }
                                         />
-                                        <p className="text-xs text-zinc-500">
-                                            Logs older than this threshold can be pruned manually under Runtime &amp; Maintenance.
-                                        </p>
+
+                                        <div className="space-y-2 border-t border-zinc-200/70 pt-3">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <span className="text-xs font-semibold text-zinc-800">
+                                                    Clear Logs Older Than
+                                                </span>
+                                                <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-700 ring-1 ring-zinc-200">
+                                                    {formatDaysLabel(policyForm.data.audit_retention_days)}
+                                                </span>
+                                            </div>
+
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                {LOG_CLEAR_PRESETS.map((preset) => {
+                                                    const active =
+                                                        !customLogRetention &&
+                                                        Number(policyForm.data.audit_retention_days) === preset.days;
+                                                    return (
+                                                        <button
+                                                            key={preset.days}
+                                                            type="button"
+                                                            aria-pressed={active}
+                                                            onClick={() => {
+                                                                setCustomLogRetention(false);
+                                                                policyForm.setData('audit_retention_days', preset.days);
+                                                            }}
+                                                            className={`min-h-[32px] rounded-lg border px-3 text-xs font-semibold transition ${
+                                                                active
+                                                                    ? 'border-zinc-950 bg-zinc-950 text-white'
+                                                                    : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50'
+                                                            }`}
+                                                        >
+                                                            {preset.label}
+                                                        </button>
+                                                    );
+                                                })}
+                                                <button
+                                                    type="button"
+                                                    aria-pressed={customLogRetention}
+                                                    onClick={() => setCustomLogRetention(true)}
+                                                    className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-3 text-xs font-semibold transition ${
+                                                        customLogRetention
+                                                            ? 'border-zinc-950 bg-zinc-950 text-white'
+                                                            : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50'
+                                                    }`}
+                                                >
+                                                    <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                                                    <span>Custom</span>
+                                                </button>
+                                            </div>
+
+                                            {customLogRetention && (
+                                                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 bg-white p-2.5">
+                                                    <label htmlFor="s-ret" className="text-xs font-semibold text-zinc-700">
+                                                        Custom age:
+                                                    </label>
+                                                    <input
+                                                        id="s-ret"
+                                                        type="number"
+                                                        min={1}
+                                                        max={3650}
+                                                        required
+                                                        value={policyForm.data.audit_retention_days}
+                                                        onChange={(e) =>
+                                                            policyForm.setData('audit_retention_days', Math.max(1, Number(e.target.value) || 1))
+                                                        }
+                                                        className="min-h-[34px] w-28 rounded-lg border border-zinc-300 px-2.5 text-xs font-medium tabular-nums focus:border-zinc-900 focus:outline-none"
+                                                    />
+                                                    <span className="text-xs text-zinc-500">days (1 – 3650)</span>
+                                                </div>
+                                            )}
+
+                                            {policyForm.errors.audit_retention_days && (
+                                                <p role="alert" className="text-xs text-rose-600">
+                                                    {policyForm.errors.audit_retention_days}
+                                                </p>
+                                            )}
+
+                                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-zinc-500">
+                                                <span>
+                                                    {settings?.audit_last_auto_cleared_at
+                                                        ? `Last cleared: ${formatDateTime(settings.audit_last_auto_cleared_at)}`
+                                                        : 'No log cleanup has run yet.'}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => router.post('/settings/prune-logs')}
+                                                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50"
+                                                >
+                                                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                                    <span>Clear Expired Logs Now</span>
+                                                </button>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
 
@@ -422,55 +533,23 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                     />
                                 </div>
                             </div>
-                        </section>
 
-                        <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white">
-                            <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-6 py-4">
-                                <div className="flex items-center gap-3">
-                                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-200">
-                                        <UserX className="h-4.5 w-4.5" aria-hidden="true" />
-                                    </span>
-                                    <div>
-                                        <h2 className="text-sm font-semibold text-zinc-950">User Creation &amp; Edit Blocking</h2>
-                                        <p className="text-xs text-zinc-500">Prevent new user creation or profile edits per admin tier (Default: Blocked).</p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="divide-y divide-zinc-100 px-6">
-                                <div className="py-4">
-                                    <ToggleSwitch
-                                        id="toggle-block-admin"
-                                        checked={policyForm.data.block_user_mgmt_admin}
-                                        onChange={(next) => policyForm.setData('block_user_mgmt_admin', next)}
-                                        checkedLabel="Blocked"
-                                        uncheckedLabel="Allowed"
-                                        label="Block Administrator User Create &amp; Edit"
-                                        description="When Blocked, users with Administrator role cannot create new employees or edit existing employee profiles."
-                                    />
-                                </div>
-
-                                <div className="py-4">
-                                    <ToggleSwitch
-                                        id="toggle-block-super"
-                                        checked={policyForm.data.block_user_mgmt_super_admin}
-                                        onChange={(next) => policyForm.setData('block_user_mgmt_super_admin', next)}
-                                        checkedLabel="Blocked"
-                                        uncheckedLabel="Allowed"
-                                        label="Block Super Admin User Create &amp; Edit"
-                                        description="Safety lock preventing Super Administrators from creating or editing employee accounts until switched to Allowed."
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="flex justify-end border-t border-zinc-100 bg-zinc-50/50 px-6 py-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 bg-zinc-50/50 px-6 py-3.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTab('wordpress')}
+                                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700 hover:underline"
+                                >
+                                    <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Manage WordPress User Lock &amp; Shield Policy &rarr;</span>
+                                </button>
                                 <button
                                     type="submit"
                                     disabled={policyForm.processing}
                                     className="inline-flex min-h-[38px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
                                 >
                                     <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>{policyForm.processing ? 'Saving…' : 'Save Security Policies'}</span>
+                                    <span>{policyForm.processing ? 'Saving…' : 'Save 2FA Policies'}</span>
                                 </button>
                             </div>
                         </section>
@@ -697,9 +776,12 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
 
                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200/80 bg-rose-50/40 px-4 py-3.5">
                             <div>
-                                <p className="text-xs font-semibold text-zinc-900">Prune Old Activity Logs</p>
+                                <p className="text-xs font-semibold text-zinc-900">
+                                    Activity Log Retention ({policyForm.data.audit_auto_clear_enabled ? 'Auto-Clear Enabled' : 'Manual Only'})
+                                </p>
                                 <p className="text-[11px] text-zinc-600">
-                                    Delete audit log rows older than {policyForm.data.audit_retention_days} days.
+                                    Delete audit log rows older than {formatDaysLabel(policyForm.data.audit_retention_days)}.
+                                    {settings?.audit_last_auto_cleared_at ? ` Last cleared: ${formatDateTime(settings.audit_last_auto_cleared_at)}.` : ''}
                                 </p>
                             </div>
                             <button
@@ -708,7 +790,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700"
                             >
                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Prune Logs</span>
+                                <span>Prune Logs Now</span>
                             </button>
                         </div>
                     </section>

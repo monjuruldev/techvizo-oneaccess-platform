@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Branch;
+use App\Models\Company;
 use App\Models\PluginRelease;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
@@ -18,14 +21,19 @@ class WpPluginController extends Controller
     ) {}
 
     /**
-     * Accessible to ALL authenticated users (Super Admin, Server Admin, Company Master Admin,
-     * Branch Admin, Team Lead, Employee) so anyone can download the latest WordPress connector
-     * plugin ZIP and inspect all release notes.
+     * Accessible to Company Master Admins, Branch Admins, Team Leads, and Employees
+     * to download the bundled Techvizo/RMB Connect WordPress plugin, inspect release notes,
+     * and access their scoped One-Click Connection Keys.
+     * Server Super Admins and Server Admins manage plugin releases directly under Integrations.
      */
-    public function index(Request $request): Response
+    public function index(Request $request): Response|RedirectResponse
     {
         /** @var User $user */
         $user = $request->user();
+
+        if ($user->isServerAdmin()) {
+            return redirect()->route('integrations.index');
+        }
 
         $activeRelease = PluginRelease::syncBundledReleaseIfNewer();
         $fallbackPath = (string) config('oneaccess.bundled_plugin_zip_path', resource_path('plugins/techvizo-rmb-connect.zip'));
@@ -37,7 +45,7 @@ class WpPluginController extends Controller
             ? $activeRelease->absoluteFilePath()
             : $fallbackPath;
         $pluginAvailable = is_file($activePath);
-        $activeVersion = $activeRelease?->version ?? (string) config('oneaccess.plugin_version', '1.2.3');
+        $activeVersion = $activeRelease?->version ?? (string) config('oneaccess.plugin_version', '1.2.5');
 
         $releases = PluginRelease::query()
             ->with('uploader:id,name')
@@ -79,9 +87,110 @@ class WpPluginController extends Controller
                 'download_url' => route('wp-plugin.download'),
             ],
             'releases' => $releases,
+            'connectionKeys' => $this->resolveScopedConnectionKeys($user),
             'platformUrl' => rtrim((string) config('app.url'), '/'),
-            'canManageIntegrations' => $user->hasPermission('integrations.manage'),
         ]);
+    }
+
+    /**
+     * Gather all authorized Company / Branch One-Click WordPress Connection Keys
+     * belonging to the user's active workspace scopes (when permitted to manage websites).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function resolveScopedConnectionKeys(User $user): array
+    {
+        if (! $user->hasPermission('websites.manage')) {
+            return [];
+        }
+
+        $keys = [];
+        $seenCompanies = [];
+        $seenBranches = [];
+
+        foreach ($user->accessibleWorkspaceScopes() as $scope) {
+            $companyId = $scope['company_id'];
+            $branchId = $scope['branch_id'];
+            $isCompanyWide = ($scope['scope'] ?? '') === Role::SCOPE_ALL_BRANCHES;
+
+            if ($isCompanyWide && $companyId !== null && ! isset($seenCompanies[$companyId])) {
+                $company = Company::query()->where('status', Company::STATUS_ACTIVE)->find($companyId);
+                if ($company) {
+                    $seenCompanies[$companyId] = true;
+                    if (! $company->registration_key) {
+                        $company->forceFill([
+                            'registration_key' => 'oa_creg_'.bin2hex(random_bytes(24)),
+                        ])->save();
+                    }
+                    $encoded = $company->encodedApiKey();
+                    if ($encoded) {
+                        $keys[] = [
+                            'id' => "company-{$company->id}",
+                            'type' => 'company',
+                            'scope_label' => 'Company Key',
+                            'name' => $company->name,
+                            'code' => $company->code,
+                            'description' => "Connects WordPress sites directly under {$company->name} (all branches).",
+                            'api_key' => $encoded,
+                        ];
+                    }
+
+                    $branches = $company->branches()
+                        ->where('status', Branch::STATUS_ACTIVE)
+                        ->orderBy('name')
+                        ->get();
+
+                    foreach ($branches as $branch) {
+                        if (isset($seenBranches[$branch->id])) {
+                            continue;
+                        }
+                        if (! $branch->registration_key) {
+                            $branch->forceFill([
+                                'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+                            ])->save();
+                        }
+                        $branchKey = $branch->encodedApiKey();
+                        if ($branchKey) {
+                            $seenBranches[$branch->id] = true;
+                            $keys[] = [
+                                'id' => "branch-{$branch->id}",
+                                'type' => 'branch',
+                                'scope_label' => 'Branch Key',
+                                'name' => "{$company->name} — {$branch->name}",
+                                'code' => $branch->code,
+                                'description' => "Auto-assigns connected WordPress sites directly to branch {$branch->name}.",
+                                'api_key' => $branchKey,
+                            ];
+                        }
+                    }
+                }
+            } elseif ($branchId !== null && ! isset($seenBranches[$branchId])) {
+                $branch = Branch::query()->with('company:id,name,code,status')->where('status', Branch::STATUS_ACTIVE)->find($branchId);
+                if ($branch && (! $branch->company || $branch->company->isActive())) {
+                    if (! $branch->registration_key) {
+                        $branch->forceFill([
+                            'registration_key' => 'oa_breg_'.bin2hex(random_bytes(24)),
+                        ])->save();
+                    }
+                    $branchKey = $branch->encodedApiKey();
+                    if ($branchKey) {
+                        $seenBranches[$branch->id] = true;
+                        $prefix = $branch->company ? "{$branch->company->name} — " : '';
+                        $keys[] = [
+                            'id' => "branch-{$branch->id}",
+                            'type' => 'branch',
+                            'scope_label' => 'Branch Key',
+                            'name' => "{$prefix}{$branch->name}",
+                            'code' => $branch->code,
+                            'description' => "Auto-assigns connected WordPress sites directly to branch {$branch->name}.",
+                            'api_key' => $branchKey,
+                        ];
+                    }
+                }
+            }
+        }
+
+        return $keys;
     }
 
     public function downloadLatest(Request $request): BinaryFileResponse|RedirectResponse
@@ -110,7 +219,7 @@ class WpPluginController extends Controller
             return back()->with('error', 'WordPress plugin archive is not currently available on this server.');
         }
 
-        $version = (string) config('oneaccess.plugin_version', '1.2.3');
+        $version = (string) config('oneaccess.plugin_version', '1.2.5');
 
         $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded bundled Techvizo/RMB Connect v{$version}.", [
             'actor_id' => $user->id,

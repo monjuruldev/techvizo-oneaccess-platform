@@ -6,6 +6,7 @@ use App\Models\ActivityLog;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\AuditLogPrunerService;
 use App\Services\GitHubPlatformUpdater;
 use App\Services\SuperAdminAuthorizer;
 use App\Services\WpSecurityPolicyService;
@@ -38,6 +39,7 @@ class SystemSettingsController extends Controller
     }
     public function __construct(
         private readonly AuditLogger $audit,
+        private readonly AuditLogPrunerService $logPruner,
         private readonly GitHubPlatformUpdater $githubUpdater,
         private readonly SuperAdminAuthorizer $superAdminAuth,
         private readonly WpSecurityPolicyService $wpSecurity,
@@ -60,9 +62,9 @@ class SystemSettingsController extends Controller
                 'allow_2fa_email' => SystemSetting::getBool('allow_2fa_email', true),
                 'enforce_2fa_all' => SystemSetting::getBool('enforce_2fa_all', false),
                 'enforce_2fa_admins' => SystemSetting::getBool('enforce_2fa_admins', true),
-                'block_user_mgmt_admin' => SystemSetting::getBool('block_user_mgmt_admin', true),
-                'block_user_mgmt_super_admin' => SystemSetting::getBool('block_user_mgmt_super_admin', true),
-                'audit_retention_days' => SystemSetting::getInt('audit_retention_days', 365),
+                'audit_retention_days' => $this->logPruner->retentionDays(),
+                'audit_auto_clear_enabled' => $this->logPruner->isAutoClearEnabled(),
+                'audit_last_auto_cleared_at' => $this->logPruner->lastAutoClearedAt(),
                 'support_email' => SystemSetting::getValue('support_email', ''),
                 'mail_mailer' => SystemSetting::getValue('mail_mailer', 'env'),
                 'mail_host' => SystemSetting::getValue('mail_host', ''),
@@ -81,6 +83,7 @@ class SystemSettingsController extends Controller
                 'wp_block_login_title' => $wpGlobal['wp_block_login_title'],
                 'wp_block_login_message' => $wpGlobal['wp_block_login_message'],
                 'wp_block_login_platform_url' => $wpGlobal['wp_block_login_platform_url'],
+                'wp_block_user_management' => $wpGlobal['wp_block_user_management'],
             ],
             'wpRoles' => $this->wpSecurity->availableRoles(),
             'github' => $this->githubUpdater->getConfig(),
@@ -117,9 +120,8 @@ class SystemSettingsController extends Controller
             'allow_2fa_email' => ['sometimes', 'boolean'],
             'enforce_2fa_all' => ['required', 'boolean'],
             'enforce_2fa_admins' => ['required', 'boolean'],
-            'block_user_mgmt_admin' => ['sometimes', 'boolean'],
-            'block_user_mgmt_super_admin' => ['sometimes', 'boolean'],
-            'audit_retention_days' => ['required', 'integer', 'min:30', 'max:3650'],
+            'audit_retention_days' => ['required', 'integer', 'min:1', 'max:3650'],
+            'audit_auto_clear_enabled' => ['sometimes', 'boolean'],
             'support_email' => ['nullable', 'email', 'max:190'],
             'mail_mailer' => ['sometimes', 'in:env,smtp,sendmail,log'],
             'mail_host' => ['nullable', 'string', 'max:190'],
@@ -133,13 +135,14 @@ class SystemSettingsController extends Controller
             'wp_password_rotation_enabled' => ['sometimes', 'boolean'],
             'wp_password_rotation_roles' => ['sometimes', 'array'],
             'wp_password_rotation_roles.*' => ['string', Rule::in($validWpRoles)],
-            'wp_password_rotation_interval_minutes' => ['sometimes', 'integer', 'min:15', 'max:10080'],
+            'wp_password_rotation_interval_minutes' => ['sometimes', 'integer', 'min:15', 'max:525600'],
             'wp_session_destroy_after_login' => ['sometimes', 'boolean'],
-            'wp_session_ttl_minutes' => ['sometimes', 'integer', 'min:5', 'max:1440'],
+            'wp_session_ttl_minutes' => ['sometimes', 'integer', 'min:5', 'max:525600'],
             'wp_block_login_page' => ['sometimes', 'boolean'],
             'wp_block_login_title' => ['nullable', 'string', 'max:160'],
             'wp_block_login_message' => ['nullable', 'string', 'max:500'],
             'wp_block_login_platform_url' => ['nullable', 'url', 'max:255'],
+            'wp_block_user_management' => ['sometimes', 'boolean'],
         ]);
 
         $wpKeys = [
@@ -152,6 +155,7 @@ class SystemSettingsController extends Controller
             'wp_block_login_title',
             'wp_block_login_message',
             'wp_block_login_platform_url',
+            'wp_block_user_management',
         ];
         $hasWpUpdate = collect($wpKeys)->contains(fn (string $k) => array_key_exists($k, $validated));
         if ($hasWpUpdate) {
@@ -189,6 +193,9 @@ class SystemSettingsController extends Controller
                 'wp_block_login_platform_url' => array_key_exists('wp_block_login_platform_url', $validated)
                     ? $validated['wp_block_login_platform_url']
                     : $currentWp['wp_block_login_platform_url'],
+                'wp_block_user_management' => array_key_exists('wp_block_user_management', $validated)
+                    ? (bool) $validated['wp_block_user_management']
+                    : $currentWp['wp_block_user_management'],
             ], $actor->id);
         }
 
@@ -217,11 +224,8 @@ class SystemSettingsController extends Controller
         if (array_key_exists('allow_2fa_email', $validated)) {
             SystemSetting::setValue('allow_2fa_email', $allowEmail ? '1' : '0', 'security', false, $actor->id);
         }
-        if (array_key_exists('block_user_mgmt_admin', $validated)) {
-            SystemSetting::setValue('block_user_mgmt_admin', (bool) $validated['block_user_mgmt_admin'] ? '1' : '0', 'security', false, $actor->id);
-        }
-        if (array_key_exists('block_user_mgmt_super_admin', $validated)) {
-            SystemSetting::setValue('block_user_mgmt_super_admin', (bool) $validated['block_user_mgmt_super_admin'] ? '1' : '0', 'security', false, $actor->id);
+        if (array_key_exists('audit_auto_clear_enabled', $validated)) {
+            SystemSetting::setValue('audit_auto_clear_enabled', (bool) $validated['audit_auto_clear_enabled'] ? '1' : '0', 'system', false, $actor->id);
         }
 
         $mailKeys = ['mail_mailer', 'mail_host', 'mail_port', 'mail_encryption', 'mail_username', 'mail_from_address', 'mail_from_name'];
@@ -349,16 +353,9 @@ class SystemSettingsController extends Controller
         $actor = $request->user();
         abort_unless($actor->isSuperAdmin(), 403);
 
-        $days = max(30, SystemSetting::getInt('audit_retention_days', 365));
-        $deleted = ActivityLog::query()
-            ->where('created_at', '<', now()->subDays($days))
-            ->delete();
+        $days = $this->logPruner->retentionDays();
+        $deleted = $this->logPruner->pruneOlderThan($days, $actor->id, 'manual', $request);
 
-        $this->audit->log('system', 'system.logs_pruned', "Pruned {$deleted} audit log records older than {$days} days.", [
-            'actor_id' => $actor->id,
-            'metadata' => ['deleted' => $deleted, 'retention_days' => $days],
-        ], 'info', 'success', $request);
-
-        return back()->with('success', "Removed {$deleted} audit log record(s) older than {$days} days.");
+        return back()->with('success', "Removed {$deleted} audit log record(s) older than {$days} day(s).");
     }
 }

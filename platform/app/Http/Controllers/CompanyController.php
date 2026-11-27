@@ -301,13 +301,14 @@ class CompanyController extends Controller
             'wp_password_rotation_enabled' => ['required', 'boolean'],
             'wp_password_rotation_roles' => ['present', 'array'],
             'wp_password_rotation_roles.*' => ['string', Rule::in($validWpRoles)],
-            'wp_password_rotation_interval_minutes' => ['required', 'integer', 'min:15', 'max:10080'],
+            'wp_password_rotation_interval_minutes' => ['required', 'integer', 'min:15', 'max:525600'],
             'wp_session_destroy_after_login' => ['required', 'boolean'],
-            'wp_session_ttl_minutes' => ['required', 'integer', 'min:5', 'max:1440'],
+            'wp_session_ttl_minutes' => ['required', 'integer', 'min:5', 'max:525600'],
             'wp_block_login_page' => ['sometimes', 'boolean'],
             'wp_block_login_title' => ['nullable', 'string', 'max:160'],
             'wp_block_login_message' => ['nullable', 'string', 'max:500'],
             'wp_block_login_platform_url' => ['nullable', 'url', 'max:255'],
+            'wp_block_user_management' => ['sometimes', 'boolean'],
         ]);
 
         $override = (bool) $validated['wp_policy_override'];
@@ -332,6 +333,9 @@ class CompanyController extends Controller
         $blockUrl = array_key_exists('wp_block_login_platform_url', $validated)
             ? trim((string) ($validated['wp_block_login_platform_url'] ?? ''))
             : trim((string) ($company->wp_block_login_platform_url ?? ''));
+        $blockWpUserMgmt = array_key_exists('wp_block_user_management', $validated)
+            ? (bool) $validated['wp_block_user_management']
+            : ($company->wp_block_user_management !== null ? (bool) $company->wp_block_user_management : true);
 
         $company->forceFill([
             'wp_policy_override' => $override,
@@ -344,6 +348,7 @@ class CompanyController extends Controller
             'wp_block_login_title' => $blockTitle !== '' ? $blockTitle : null,
             'wp_block_login_message' => $blockMsg !== '' ? $blockMsg : null,
             'wp_block_login_platform_url' => $blockUrl !== '' ? $blockUrl : null,
+            'wp_block_user_management' => $blockWpUserMgmt,
         ])->save();
 
         $this->audit->log(

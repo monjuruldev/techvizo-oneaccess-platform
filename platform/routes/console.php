@@ -13,3 +13,4 @@ Schedule::call(function (): void {
 Schedule::command('oneaccess:process-revocations')->everyTwoMinutes()->withoutOverlapping();
 Schedule::command('oneaccess:prune-tokens')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('oneaccess:health-checks')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('oneaccess:prune-logs')->hourly()->withoutOverlapping();

@@ -63,14 +63,6 @@ class CsvImportService
     private function authorizeUsersImport(User $actor): void
     {
         abort_unless($actor->hasPermission('employees.manage'), 403);
-
-        if ($actor->isSuperAdmin() && SystemSetting::getBool('block_user_mgmt_super_admin', true)) {
-            abort(403, 'User creation & editing is blocked for Super Administrators by Server Security Policy.');
-        }
-
-        if ($actor->role === User::ROLE_ADMIN && SystemSetting::getBool('block_user_mgmt_admin', true)) {
-            abort(403, 'User creation & editing is blocked for Administrators by Server Security Policy.');
-        }
     }
 
     /**

@@ -29,6 +29,12 @@ class ActivityLogController extends Controller
 
     public function index(Request $request): Response
     {
+        try {
+            app(\App\Services\AuditLogPrunerService::class)->maybeAutoPrune();
+        } catch (\Throwable) {
+            // Non-blocking auto-clear check
+        }
+
         /** @var User $user */
         $user = $request->user();
         $filters = $this->extractFilters($request);

@@ -356,6 +356,7 @@ class OneAccess_Storage {
             'wp_block_login_title'                  => '',
             'wp_block_login_message'                => '',
             'wp_block_login_platform_url'           => '',
+            'wp_block_user_management'              => true,
             'last_password_rotation_at'             => 0,
         );
 
@@ -386,13 +387,14 @@ class OneAccess_Storage {
             'source'                             => ( isset( $settings['wp_policy_source'] ) && $settings['wp_policy_source'] === 'company' ) ? 'company' : 'global',
             'password_rotation_enabled'          => ! empty( $settings['wp_password_rotation_enabled'] ),
             'password_rotation_roles'            => $roles,
-            'password_rotation_interval_minutes' => max( 15, min( 10080, isset( $settings['wp_password_rotation_interval_minutes'] ) ? (int) $settings['wp_password_rotation_interval_minutes'] : 60 ) ),
+            'password_rotation_interval_minutes' => max( 15, min( 525600, isset( $settings['wp_password_rotation_interval_minutes'] ) ? (int) $settings['wp_password_rotation_interval_minutes'] : 60 ) ),
             'session_destroy_after_login'        => ! empty( $settings['wp_session_destroy_after_login'] ),
-            'session_ttl_minutes'                => max( 5, min( 1440, isset( $settings['wp_session_ttl_minutes'] ) ? (int) $settings['wp_session_ttl_minutes'] : 60 ) ),
+            'session_ttl_minutes'                => max( 5, min( 525600, isset( $settings['wp_session_ttl_minutes'] ) ? (int) $settings['wp_session_ttl_minutes'] : 60 ) ),
             'block_wp_login_page'                => ! empty( $settings['wp_block_login_page'] ),
             'block_wp_login_title'               => isset( $settings['wp_block_login_title'] ) ? (string) $settings['wp_block_login_title'] : '',
             'block_wp_login_message'             => isset( $settings['wp_block_login_message'] ) ? (string) $settings['wp_block_login_message'] : '',
             'block_wp_login_platform_url'        => isset( $settings['wp_block_login_platform_url'] ) ? (string) $settings['wp_block_login_platform_url'] : '',
+            'block_wp_user_management'           => array_key_exists( 'wp_block_user_management', $settings ) ? ! empty( $settings['wp_block_user_management'] ) : true,
             'last_password_rotation_at'          => isset( $settings['last_password_rotation_at'] ) ? (int) $settings['last_password_rotation_at'] : 0,
         );
     }
@@ -420,11 +422,11 @@ class OneAccess_Storage {
 
         $rotation_enabled = ! empty( $policy['password_rotation_enabled'] ) && ! empty( $clean_roles );
         $interval         = isset( $policy['password_rotation_interval_minutes'] )
-            ? max( 15, min( 10080, (int) $policy['password_rotation_interval_minutes'] ) )
+            ? max( 15, min( 525600, (int) $policy['password_rotation_interval_minutes'] ) )
             : 60;
         $session_destroy  = ! empty( $policy['session_destroy_after_login'] );
         $session_ttl      = isset( $policy['session_ttl_minutes'] )
-            ? max( 5, min( 1440, (int) $policy['session_ttl_minutes'] ) )
+            ? max( 5, min( 525600, (int) $policy['session_ttl_minutes'] ) )
             : 60;
         $source           = ( isset( $policy['source'] ) && $policy['source'] === 'company' ) ? 'company' : 'global';
 
@@ -446,6 +448,9 @@ class OneAccess_Storage {
         }
         if ( array_key_exists( 'block_wp_login_platform_url', $policy ) ) {
             $settings['wp_block_login_platform_url'] = esc_url_raw( trim( (string) $policy['block_wp_login_platform_url'] ) );
+        }
+        if ( array_key_exists( 'block_wp_user_management', $policy ) ) {
+            $settings['wp_block_user_management'] = ! empty( $policy['block_wp_user_management'] );
         }
 
         self::save_settings( $settings );

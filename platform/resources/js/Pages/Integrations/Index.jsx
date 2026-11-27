@@ -6,6 +6,7 @@ import {
     CheckCircle2,
     Copy,
     Download,
+    FileText,
     KeyRound,
     Package,
     Plug,
@@ -14,6 +15,7 @@ import {
     Shield,
     Trash2,
     Upload,
+    UserX,
 } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
@@ -23,6 +25,7 @@ import ResponsiveTable from '@/Components/ResponsiveTable';
 import RotateSecretModal from '@/Components/RotateSecretModal';
 import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
 import StatusBadge from '@/Components/StatusBadge';
+import ToggleSwitch from '@/Components/ToggleSwitch';
 
 export default function IntegrationsIndex({
     settings,
@@ -38,13 +41,15 @@ export default function IntegrationsIndex({
     const [activeTab, setActiveTab] = useState('connector');
     const [showPublish, setShowPublish] = useState(false);
     const [showRotateKey, setShowRotateKey] = useState(false);
-    const [copiedRegKey, setCopiedRegKey] = useState(false);
+    const [viewChangelogRelease, setViewChangelogRelease] = useState(null);
+    const [copiedField, setCopiedField] = useState(null);
 
-    const copyRegKey = async () => {
+    const copyValue = async (key, value) => {
+        if (!value) return;
         try {
-            await navigator.clipboard.writeText(registrationKey);
-            setCopiedRegKey(true);
-            setTimeout(() => setCopiedRegKey(false), 2000);
+            await navigator.clipboard.writeText(value);
+            setCopiedField(key);
+            setTimeout(() => setCopiedField(null), 1800);
         } catch {
             // Manual copy fallback
         }
@@ -57,6 +62,7 @@ export default function IntegrationsIndex({
         http_timeout_seconds: settings.http_timeout_seconds,
         rate_limit_login_per_min: settings.rate_limit_login_per_min,
         health_check_interval_mins: settings.health_check_interval_mins,
+        wp_block_user_management: Boolean(settings.wp_block_user_management ?? true),
     });
 
     const releaseForm = useForm({
@@ -140,81 +146,115 @@ export default function IntegrationsIndex({
             <SettingsTabsLayout tabs={tabs} activeTab={activeTab} onChangeTab={setActiveTab}>
                 {/* TAB 1: WORDPRESS CONNECTOR PLUGIN */}
                 {activeTab === 'connector' && (
-                    <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-2xs">
-                        <div className="flex flex-wrap items-start justify-between gap-4">
-                            <div className="max-w-2xl">
-                                <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
-                                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-2xs">
+                        {/* Clean Aligned Header Bar */}
+                        <div className="flex flex-col gap-4 border-b border-zinc-100 p-6 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="min-w-0 flex-1 space-y-2">
+                                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200/80">
+                                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                     <span>Active Live Release v{plugin.version} • {connectedCount} / {totalCount} sites connected</span>
                                 </div>
-                                <h2 className="mt-3 text-lg font-bold text-zinc-950">WordPress Connector Plugin: {plugin.name}</h2>
-                                <p className="mt-1 text-xs leading-relaxed text-zinc-600">
+                                <h2 className="text-lg font-bold tracking-tight text-zinc-950">
+                                    WordPress Connector Plugin: {plugin.name}
+                                </h2>
+                                <p className="max-w-2xl text-xs leading-relaxed text-zinc-600">
                                     Install this connector on every WordPress or WooCommerce client website. Connected sites automatically check OneAccess for signed plugin updates and can one-click upgrade directly inside WordPress Admin.
                                 </p>
                             </div>
 
-                            <div className="flex flex-col items-end gap-2">
+                            <div className="shrink-0">
                                 {plugin.available ? (
                                     <a
                                         href={plugin.download_url}
-                                        className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white shadow-xs hover:bg-zinc-800"
+                                        className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-zinc-800 whitespace-nowrap"
                                     >
                                         <Download className="h-4 w-4" aria-hidden="true" />
                                         <span>Download v{plugin.version} ({plugin.size_kb} KB)</span>
                                     </a>
                                 ) : (
-                                    <span className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800">
-                                        Package missing — publish a release or run scripts/build-wp-plugin.sh
+                                    <span className="inline-block rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800">
+                                        Package missing — publish a release
                                     </span>
                                 )}
-                                <span className="text-[11px] text-zinc-500">
-                                    Update API: <code className="font-mono">{plugin.update_endpoint}</code>
-                                </span>
                             </div>
                         </div>
 
-                        {plugin.sha256 && (
-                            <div className="mt-4 rounded-xl bg-zinc-50 px-4 py-2.5 text-xs text-zinc-600">
-                                <strong className="text-zinc-800">Active Release SHA-256:</strong>{' '}
-                                <code className="font-mono break-all">{plugin.sha256}</code>
-                            </div>
-                        )}
-
-                        {outdatedSites.length > 0 && (
-                            <div role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                                <div className="flex items-center gap-2 font-bold">
-                                    <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
-                                    <span>{outdatedSites.length} connected website(s) are running an older version than v{plugin.version}:</span>
+                        <div className="space-y-4 p-6">
+                            {/* Structured Endpoint & Checksum Metadata Cards */}
+                            <div className="grid gap-3 lg:grid-cols-2">
+                                <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5 text-xs">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">Update API Endpoint</p>
+                                        <code className="mt-0.5 block truncate font-mono text-[11px] font-medium text-zinc-800" title={plugin.update_endpoint}>
+                                            {plugin.update_endpoint}
+                                        </code>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => copyValue('update_api', plugin.update_endpoint)}
+                                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-100"
+                                    >
+                                        {copiedField === 'update_api' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                        <span>{copiedField === 'update_api' ? 'Copied' : 'Copy'}</span>
+                                    </button>
                                 </div>
-                                <ul className="mt-2 flex flex-wrap gap-2">
-                                    {outdatedSites.map((s) => (
-                                        <li key={s.id}>
-                                            <Link
-                                                href={`/websites/${s.id}`}
-                                                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-950 hover:bg-amber-100"
-                                            >
-                                                <span>{s.name}</span>
-                                                <span className="font-mono text-[11px] text-amber-700">v{s.plugin_version}</span>
-                                            </Link>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </div>
-                        )}
 
-                        <ol className="mt-5 grid gap-3 text-xs text-zinc-700 md:grid-cols-2">
-                            {[
-                                ['1. Register or Use API Key', 'Copy the One-Click Connection API Key from the Connection API Key tab, or add a site manually under Client Websites.'],
-                                ['2. Install Plugin', 'In WordPress Admin → Plugins → Add New → Upload Plugin, upload techvizo-rmb-connect.zip and activate.'],
-                                ['3. Pair & Verify', `Open Settings → OneAccess Connect, enter ${platformUrl} with your credentials or API Key, and click Connect.`],
-                                ['4. Auto-Updates', 'Whenever you publish a new release under Plugin Releases, connected WordPress sites receive native one-click update notices automatically.'],
-                            ].map(([title, body]) => (
-                                <li key={title} className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3.5">
-                                    <p className="font-bold text-zinc-900">{title}</p>
-                                    <p className="mt-1 leading-relaxed text-zinc-600">{body}</p>
-                                </li>
-                            ))}
-                        </ol>
+                                {plugin.sha256 && (
+                                    <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5 text-xs">
+                                        <div className="min-w-0 flex-1">
+                                            <p className="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase">Active Release SHA-256</p>
+                                            <code className="mt-0.5 block truncate font-mono text-[11px] font-medium text-zinc-800" title={plugin.sha256}>
+                                                {plugin.sha256}
+                                            </code>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => copyValue('sha256', plugin.sha256)}
+                                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-100"
+                                        >
+                                            {copiedField === 'sha256' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                            <span>{copiedField === 'sha256' ? 'Copied' : 'Copy'}</span>
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+
+                            {outdatedSites.length > 0 && (
+                                <div role="status" className="rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950">
+                                    <div className="flex items-center gap-2 font-semibold">
+                                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                                        <span>{outdatedSites.length} connected website(s) running an older version than v{plugin.version}:</span>
+                                    </div>
+                                    <ul className="mt-2.5 flex flex-wrap gap-2">
+                                        {outdatedSites.map((s) => (
+                                            <li key={s.id}>
+                                                <Link
+                                                    href={`/websites/${s.id}`}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-950 hover:bg-amber-100"
+                                                >
+                                                    <span>{s.name}</span>
+                                                    <span className="font-mono text-[11px] text-amber-700">v{s.plugin_version}</span>
+                                                </Link>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+
+                            <ol className="grid gap-3 text-xs text-zinc-700 md:grid-cols-2">
+                                {[
+                                    ['1. Register or Use API Key', 'Copy the One-Click Connection API Key from the Connection API Key tab, or add a site manually under Client Websites.'],
+                                    ['2. Install Plugin', 'In WordPress Admin → Plugins → Add New → Upload Plugin, upload techvizo-rmb-connect.zip and activate.'],
+                                    ['3. Pair & Verify', `Open Settings → OneAccess Connect, enter ${platformUrl} with your credentials or API Key, and click Connect.`],
+                                    ['4. Auto-Updates', 'Whenever you publish a new release under Plugin Releases, connected WordPress sites receive native one-click update notices automatically.'],
+                                ].map(([title, body]) => (
+                                    <li key={title} className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-3.5">
+                                        <p className="font-bold text-zinc-900">{title}</p>
+                                        <p className="mt-1 leading-relaxed text-zinc-600">{body}</p>
+                                    </li>
+                                ))}
+                            </ol>
+                        </div>
                     </section>
                 )}
 
@@ -244,11 +284,11 @@ export default function IntegrationsIndex({
                             <code className="break-all font-mono text-xs font-bold text-zinc-900">{registrationKey}</code>
                             <button
                                 type="button"
-                                onClick={copyRegKey}
+                                onClick={() => copyValue('reg_key', registrationKey)}
                                 className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800"
                             >
-                                {copiedRegKey ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                                <span>{copiedRegKey ? 'Copied' : 'Copy API Key'}</span>
+                                {copiedField === 'reg_key' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                                <span>{copiedField === 'reg_key' ? 'Copied' : 'Copy API Key'}</span>
                             </button>
                         </div>
                     </section>
@@ -305,8 +345,19 @@ export default function IntegrationsIndex({
                                         <div>{formatDateTime(rel.published_at)}</div>
                                         <div className="text-[11px]">by {rel.uploaded_by}</div>
                                     </td>
-                                    <td data-label="Changelog" className="px-4 py-3.5 max-w-xs text-xs whitespace-pre-line text-zinc-600">
-                                        {rel.changelog || '—'}
+                                    <td data-label="Changelog" className="px-4 py-3.5 whitespace-nowrap">
+                                        {rel.changelog ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setViewChangelogRelease(rel)}
+                                                className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-semibold text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950"
+                                            >
+                                                <FileText className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
+                                                <span>View Notes</span>
+                                            </button>
+                                        ) : (
+                                            <span className="text-xs text-zinc-400">—</span>
+                                        )}
                                     </td>
                                     <td data-label="Actions" className="px-4 py-3.5 text-right whitespace-nowrap">
                                         <div className="inline-flex items-center justify-end gap-1.5">
@@ -372,6 +423,24 @@ export default function IntegrationsIndex({
                                         Rejects website registration, health checks, and one-click token issuance for any non-HTTPS URL. Disable only for local staging tests.
                                     </span>
                                 </label>
+                            </div>
+
+                            <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-4">
+                                <ToggleSwitch
+                                    id="int-wp-user-lock"
+                                    checked={Boolean(form.data.wp_block_user_management)}
+                                    onChange={(next) => form.setData('wp_block_user_management', next)}
+                                    checkedLabel="Blocked"
+                                    uncheckedLabel="Allowed"
+                                    label="Global WordPress User Creation &amp; Edit Lock"
+                                    description="Blocks creating, editing, promoting, deleting, or customizing WordPress users inside connected WP Admin panels and WP REST API. Managed globally by Server Super Admin &amp; Server Admin (can be overridden per company in Company Settings)."
+                                    badge={
+                                        <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                            <UserX className="h-2.5 w-2.5" aria-hidden="true" />
+                                            WP User Lock
+                                        </span>
+                                    }
+                                />
                             </div>
 
                             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -586,6 +655,63 @@ export default function IntegrationsIndex({
                         </button>
                     </div>
                 </form>
+            </ModalDialog>
+
+            {/* Release Changelog Details Popup */}
+            <ModalDialog
+                open={Boolean(viewChangelogRelease)}
+                onClose={() => setViewChangelogRelease(null)}
+                title={viewChangelogRelease ? `Release Notes — v${viewChangelogRelease.version}` : 'Release Notes'}
+                description={
+                    viewChangelogRelease
+                        ? `WP ${viewChangelogRelease.requires_wp}–${viewChangelogRelease.tested_up_to} • PHP ${viewChangelogRelease.requires_php}+ • ${viewChangelogRelease.size_kb} KB`
+                        : ''
+                }
+                maxWidth="max-w-xl"
+            >
+                {viewChangelogRelease && (
+                    <div className="space-y-4 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <StatusBadge
+                                status={viewChangelogRelease.is_active ? 'active' : 'archived'}
+                                label={viewChangelogRelease.is_active ? 'Active Live' : 'Archived'}
+                            />
+                            <span className="text-zinc-500">
+                                Published {formatDateTime(viewChangelogRelease.published_at)} by {viewChangelogRelease.uploaded_by}
+                            </span>
+                            <span className="text-zinc-500">• {viewChangelogRelease.download_count} download(s)</span>
+                        </div>
+
+                        <div className="max-h-[45vh] overflow-y-auto whitespace-pre-line rounded-xl border border-zinc-200 bg-zinc-50 p-4 leading-relaxed text-zinc-800">
+                            {viewChangelogRelease.changelog}
+                        </div>
+
+                        {viewChangelogRelease.sha256 && (
+                            <div className="rounded-lg border border-zinc-200/80 bg-white px-3 py-2 text-[11px] text-zinc-500">
+                                <span className="font-semibold text-zinc-700">SHA-256: </span>
+                                <code className="break-all font-mono">{viewChangelogRelease.sha256}</code>
+                            </div>
+                        )}
+
+                        <div className="flex items-center justify-end gap-2 border-t border-zinc-100 pt-3">
+                            <a
+                                href={viewChangelogRelease.download_url}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50"
+                            >
+                                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Download v{viewChangelogRelease.version}</span>
+                            </a>
+                            <button
+                                type="button"
+                                autoFocus
+                                onClick={() => setViewChangelogRelease(null)}
+                                className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800"
+                            >
+                                Close
+                            </button>
+                        </div>
+                    </div>
+                )}
             </ModalDialog>
 
             {/* Rotate Agency API Key Modal */}

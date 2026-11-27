@@ -17,6 +17,12 @@ import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
+const ENV_STYLES = {
+    production: 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80',
+    staging: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200/80',
+    development: 'bg-sky-50 text-sky-800 ring-1 ring-sky-200/80',
+};
+
 export default function WebsitesIndex({
     websites,
     projects,
@@ -25,6 +31,7 @@ export default function WebsitesIndex({
     branches = [],
     allBranches = null,
     projectTiers = {},
+    environmentCounts = { all: 0, production: 0, staging: 0, development: 0 },
     filters = {},
     platforms,
 }) {
@@ -38,6 +45,7 @@ export default function WebsitesIndex({
         search: filters.search || '',
         status: filters.status || '',
         platform: filters.platform || '',
+        environment: filters.environment || '',
         project_id: filters.project_id || '',
         tier_priority: filters.tier_priority || '',
         company_id: filters.company_id || '',
@@ -50,8 +58,16 @@ export default function WebsitesIndex({
         f.project_id,
         f.tier_priority,
         f.platform,
+        f.environment,
         f.status,
     ].filter(Boolean).length;
+
+    const envTabs = [
+        { id: '', label: 'All Sites', count: environmentCounts.all ?? 0, dot: 'bg-zinc-400' },
+        { id: 'production', label: 'Production', count: environmentCounts.production ?? 0, dot: 'bg-emerald-500' },
+        { id: 'staging', label: 'Staging', count: environmentCounts.staging ?? 0, dot: 'bg-amber-500' },
+        { id: 'development', label: 'Development', count: environmentCounts.development ?? 0, dot: 'bg-sky-500' },
+    ];
 
     const form = useForm({
         name: '',
@@ -98,11 +114,13 @@ export default function WebsitesIndex({
         const initialCompany = f.company_id && f.company_id !== 'hq' ? String(f.company_id) : '';
         const initialBranch = f.branch_id && f.branch_id !== 'hq' ? String(f.branch_id) : '';
         const initialProject = f.project_id ? String(f.project_id) : '';
+        const initialEnv = ['production', 'staging', 'development'].includes(f.environment) ? f.environment : 'production';
         form.setData((prev) => ({
             ...prev,
             company_id: initialCompany,
             branch_id: initialBranch,
             project_id: initialProject,
+            environment: initialEnv,
         }));
         setShowCreate(true);
     };
@@ -159,6 +177,36 @@ export default function WebsitesIndex({
         >
             <Head title="Client Websites" />
 
+            {/* Top Environment Tabs (All | Production | Staging | Development) */}
+            <nav aria-label="Filter websites by environment" className="flex flex-wrap items-center gap-2">
+                {envTabs.map((tab) => {
+                    const active = (f.environment || '') === tab.id;
+                    return (
+                        <button
+                            key={tab.id || 'all'}
+                            type="button"
+                            aria-current={active ? 'page' : undefined}
+                            onClick={() => updateInstant({ environment: tab.id })}
+                            className={`inline-flex min-h-[38px] items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition ${
+                                active
+                                    ? 'border-zinc-950 bg-zinc-950 text-white shadow-2xs'
+                                    : 'border-zinc-200/80 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50'
+                            }`}
+                        >
+                            <span className={`h-2 w-2 rounded-full ${active ? 'bg-white' : tab.dot}`} aria-hidden="true" />
+                            <span>{tab.label}</span>
+                            <span
+                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+                                    active ? 'bg-white/20 text-white' : 'bg-zinc-100 text-zinc-600'
+                                }`}
+                            >
+                                {tab.count}
+                            </span>
+                        </button>
+                    );
+                })}
+            </nav>
+
             <search>
                 <form
                     onSubmit={handleFilter}
@@ -200,7 +248,7 @@ export default function WebsitesIndex({
                     {(f.search || activeFilterCount > 0) && (
                         <button
                             type="button"
-                            onClick={() => reset({ search: '', project_id: '', tier_priority: '', platform: '', status: '', company_id: '', branch_id: '' })}
+                            onClick={() => reset({ search: '', project_id: '', tier_priority: '', platform: '', environment: '', status: '', company_id: '', branch_id: '' })}
                             className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                         >
                             Reset
@@ -215,7 +263,7 @@ export default function WebsitesIndex({
                 title="Filter Client Websites"
                 activeCount={activeFilterCount}
                 isFiltering={isFiltering}
-                onReset={() => reset({ search: f.search, project_id: '', tier_priority: '', platform: '', status: '', company_id: '', branch_id: '' })}
+                onReset={() => reset({ search: f.search, project_id: '', tier_priority: '', platform: '', environment: '', status: '', company_id: '', branch_id: '' })}
             >
                 {user?.has_global_company_scope && (
                     <div className="space-y-1.5">
@@ -291,6 +339,23 @@ export default function WebsitesIndex({
                 </div>
 
                 <div className="space-y-1.5">
+                    <label htmlFor="ws-env" className="block text-xs font-semibold text-zinc-700">Environment</label>
+                    <SearchableSelect
+                        id="ws-env"
+                        name="environment"
+                        value={f.environment}
+                        onChange={(val) => updateInstant({ environment: val })}
+                        options={[
+                            { value: '', label: 'All Environments' },
+                            { value: 'production', label: 'Production' },
+                            { value: 'staging', label: 'Staging' },
+                            { value: 'development', label: 'Development' },
+                        ]}
+                        searchPlaceholder="Search environment…"
+                    />
+                </div>
+
+                <div className="space-y-1.5">
                     <label htmlFor="ws-status" className="block text-xs font-semibold text-zinc-700">Connection Status</label>
                     <SearchableSelect
                         id="ws-status"
@@ -351,7 +416,15 @@ export default function WebsitesIndex({
                                     </span>
                                 )}
                             </div>
-                            <div className="mt-1 text-slate-500 capitalize">{site.environment}</div>
+                            <div className="mt-1.5">
+                                <span
+                                    className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                                        ENV_STYLES[site.environment] || 'bg-zinc-100 text-zinc-700'
+                                    }`}
+                                >
+                                    {site.environment}
+                                </span>
+                            </div>
                         </td>
                         <td data-label="Status" className="px-4 py-3.5">
                             <StatusBadge status={site.connection_status} />
@@ -397,6 +470,7 @@ export default function WebsitesIndex({
                                     websiteName={site.name}
                                     websiteUrl={site.url}
                                     platformType={site.platform_type}
+                                    environment={site.environment}
                                     wpRole={site.wp_role}
                                     canWpLogin={site.can_login}
                                     canCpanelLogin={site.can_cpanel_login}

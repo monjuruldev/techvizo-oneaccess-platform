@@ -14,6 +14,13 @@ class OneAccess_SSO {
     public static $in_sso_login = false;
 
     /**
+     * Guard flag so OneAccess's own signed role provisioning / password rotation bypasses the WP User Lock.
+     *
+     * @var bool
+     */
+    public static $in_internal_user_op = false;
+
+    /**
      * Active ephemeral auth cookie TTL (seconds) during an SSO callback with Session Destroyer enabled.
      *
      * @var int|null
@@ -54,9 +61,188 @@ class OneAccess_SSO {
         // Block direct access to wp-login.php when enabled in OneAccess security policy
         add_action( 'login_init', array( $this, 'guard_wp_login_page' ), 1 );
 
+        // Block WordPress user creation, editing, deletion, and customization when locked by OneAccess global/company policy
+        add_filter( 'map_meta_cap', array( $this, 'guard_wp_user_capabilities' ), 999, 4 );
+        add_action( 'load-user-new.php', array( $this, 'guard_wp_user_admin_screens' ), 1 );
+        add_action( 'load-user-edit.php', array( $this, 'guard_wp_user_admin_screens' ), 1 );
+        add_action( 'load-profile.php', array( $this, 'guard_wp_user_admin_screens' ), 1 );
+        add_action( 'load-users.php', array( $this, 'guard_wp_users_list_mutations' ), 1 );
+        add_action( 'admin_menu', array( $this, 'hide_locked_wp_user_submenus' ), 999 );
+        add_filter( 'rest_pre_dispatch', array( $this, 'guard_wp_users_rest_api' ), 10, 3 );
+        add_filter( 'show_password_fields', array( $this, 'guard_wp_password_fields' ), 999 );
+
         // Block native WordPress password login & password reset for revoked/managed OneAccess accounts
         add_filter( 'authenticate', array( $this, 'guard_managed_account_login' ), 30, 3 );
         add_filter( 'allow_password_reset', array( $this, 'block_managed_password_reset' ), 10, 2 );
+    }
+
+    /**
+     * Returns true when WordPress user creation, editing, and customization is currently locked by OneAccess policy.
+     */
+    public static function is_wp_user_management_locked() {
+        if ( self::$in_internal_user_op || self::$in_sso_login ) {
+            return false;
+        }
+        if ( defined( 'ONEACCESS_BYPASS_USER_LOCK' ) && ONEACCESS_BYPASS_USER_LOCK ) {
+            return false;
+        }
+        if ( defined( 'WP_CLI' ) && WP_CLI ) {
+            return false;
+        }
+
+        $settings = OneAccess_Storage::get_settings();
+        if ( empty( $settings['connected'] ) ) {
+            return false;
+        }
+
+        $policy = OneAccess_Storage::get_security_policy();
+
+        return ! empty( $policy['block_wp_user_management'] );
+    }
+
+    /**
+     * Deny WordPress user creation, editing, role promotion, and deletion capabilities when locked by OneAccess.
+     *
+     * @param array<int, string> $caps
+     * @param string             $cap
+     * @param int                $user_id
+     * @param array<int, mixed>  $args
+     * @return array<int, string>
+     */
+    public function guard_wp_user_capabilities( $caps, $cap, $user_id, $args ) {
+        if ( ! self::is_wp_user_management_locked() ) {
+            return $caps;
+        }
+
+        $blocked_caps = array(
+            'create_users',
+            'add_users',
+            'edit_users',
+            'edit_user',
+            'delete_users',
+            'delete_user',
+            'promote_users',
+            'promote_user',
+            'remove_users',
+            'remove_user',
+        );
+
+        if ( in_array( (string) $cap, $blocked_caps, true ) ) {
+            return array( 'do_not_allow' );
+        }
+
+        return $caps;
+    }
+
+    /**
+     * Hide "Add New User" and "Profile" submenus when WP User Lock is active.
+     */
+    public function hide_locked_wp_user_submenus() {
+        if ( ! self::is_wp_user_management_locked() ) {
+            return;
+        }
+        remove_submenu_page( 'users.php', 'user-new.php' );
+        remove_submenu_page( 'users.php', 'profile.php' );
+    }
+
+    /**
+     * Block direct access to user-new.php, user-edit.php, and profile.php when WP User Lock is active.
+     */
+    public function guard_wp_user_admin_screens() {
+        if ( ! self::is_wp_user_management_locked() ) {
+            return;
+        }
+
+        $screen_file = isset( $GLOBALS['pagenow'] ) ? (string) $GLOBALS['pagenow'] : 'users';
+        OneAccess_Storage::log_event(
+            'security.wp_user_mgmt_blocked',
+            'blocked',
+            'Blocked WordPress user customization screen (' . $screen_file . ') by OneAccess global policy.',
+            array( 'wp_user_id' => get_current_user_id() )
+        );
+
+        wp_die(
+            '<h1>WordPress User Management Locked</h1><p>Creating, editing, deleting, or customizing WordPress users is disabled on this website by <strong>Techvizo/RMB OneAccess</strong> security policy.</p><p>User access and roles are managed centrally from the OneAccess platform by a Server Super Admin or Admin.</p><p><a href="' . esc_url( admin_url() ) . '" class="button button-primary">Return to Dashboard</a></p>',
+            'WordPress User Management Locked',
+            array( 'response' => 403 )
+        );
+    }
+
+    /**
+     * Allow read-only viewing of users.php while blocking any POST/bulk delete/role-change mutations.
+     */
+    public function guard_wp_users_list_mutations() {
+        if ( ! self::is_wp_user_management_locked() ) {
+            return;
+        }
+
+        $method = strtoupper( $_SERVER['REQUEST_METHOD'] ?? 'GET' );
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $action  = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $action2 = isset( $_REQUEST['action2'] ) ? sanitize_key( wp_unslash( $_REQUEST['action2'] ) ) : '';
+        $mutating_actions = array( 'delete', 'dodelete', 'remove', 'doremove', 'promote', 'resetpassword', 'adduser', 'createuser' );
+
+        if ( $method === 'POST' || in_array( $action, $mutating_actions, true ) || in_array( $action2, $mutating_actions, true ) ) {
+            OneAccess_Storage::log_event(
+                'security.wp_user_mgmt_blocked',
+                'blocked',
+                'Blocked WordPress user mutation on users.php (method=' . $method . ', action=' . ( $action ?: $action2 ?: 'post' ) . ').',
+                array( 'wp_user_id' => get_current_user_id() )
+            );
+
+            wp_die(
+                '<h1>WordPress User Management Locked</h1><p>Modifying, promoting, or deleting WordPress users is blocked by <strong>Techvizo/RMB OneAccess</strong> global policy.</p><p><a href="' . esc_url( admin_url( 'users.php' ) ) . '" class="button">Back to Users</a></p>',
+                'WordPress User Management Locked',
+                array( 'response' => 403 )
+            );
+        }
+    }
+
+    /**
+     * Block write operations on the WordPress core REST API /wp/v2/users endpoints while WP User Lock is active.
+     *
+     * @param mixed           $result
+     * @param WP_REST_Server  $server
+     * @param WP_REST_Request $request
+     * @return mixed
+     */
+    public function guard_wp_users_rest_api( $result, $server, $request ) {
+        if ( ! self::is_wp_user_management_locked() ) {
+            return $result;
+        }
+
+        if ( $request instanceof WP_REST_Request ) {
+            $route  = (string) $request->get_route();
+            $method = strtoupper( (string) $request->get_method() );
+            if ( strpos( $route, '/wp/v2/users' ) === 0 && ! in_array( $method, array( 'GET', 'HEAD', 'OPTIONS' ), true ) ) {
+                OneAccess_Storage::log_event(
+                    'security.wp_user_mgmt_blocked',
+                    'blocked',
+                    'Blocked WP REST API user mutation (' . $method . ' ' . $route . ') by OneAccess policy.',
+                    array( 'wp_user_id' => get_current_user_id() )
+                );
+
+                return new WP_Error(
+                    'oneaccess_wp_user_mgmt_locked',
+                    'WordPress user creation, editing, and deletion are locked by Techvizo/RMB OneAccess security policy.',
+                    array( 'status' => 403 )
+                );
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Hide password change fields when WP User Lock is active.
+     */
+    public function guard_wp_password_fields( $show ) {
+        if ( self::is_wp_user_management_locked() ) {
+            return false;
+        }
+
+        return $show;
     }
 
     /**
@@ -427,6 +613,16 @@ class OneAccess_SSO {
      * @return array{user: WP_User, created: bool}|WP_Error
      */
     public static function provision_managed_user( array $payload, $wp_role, array $settings ) {
+        $prev_op                   = self::$in_internal_user_op;
+        self::$in_internal_user_op = true;
+        try {
+            return self::do_provision_managed_user( $payload, $wp_role, $settings );
+        } finally {
+            self::$in_internal_user_op = $prev_op;
+        }
+    }
+
+    private static function do_provision_managed_user( array $payload, $wp_role, array $settings ) {
         $role          = sanitize_key( (string) $wp_role );
         $allowed_roles = is_array( $settings['allowed_roles'] )
             ? $settings['allowed_roles']

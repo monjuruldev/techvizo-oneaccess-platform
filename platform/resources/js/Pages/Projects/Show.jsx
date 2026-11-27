@@ -261,6 +261,7 @@ export default function ProjectsShow({ project, employees, companies = [], branc
                                         websiteName={site.name}
                                         websiteUrl={site.url}
                                         platformType={site.platform_type}
+                                        environment={site.environment}
                                         wpRole={site.wp_role}
                                         canWpLogin={site.can_login}
                                         canCpanelLogin={site.can_cpanel_login}

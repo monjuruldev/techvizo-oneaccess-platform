@@ -46,6 +46,7 @@ class Company extends Model
         'wp_block_login_title',
         'wp_block_login_message',
         'wp_block_login_platform_url',
+        'wp_block_user_management',
         'suspended_at',
         'created_by',
     ];
@@ -68,6 +69,7 @@ class Company extends Model
             'wp_session_destroy_after_login' => 'boolean',
             'wp_session_ttl_minutes' => 'integer',
             'wp_block_login_page' => 'boolean',
+            'wp_block_user_management' => 'boolean',
             'suspended_at' => 'datetime',
         ];
     }

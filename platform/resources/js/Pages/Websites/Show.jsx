@@ -276,6 +276,7 @@ export default function WebsitesShow({ website, permissions, employees, projects
                         websiteName={website.name}
                         websiteUrl={website.url}
                         platformType={website.platform_type}
+                        environment={website.environment}
                         wpRole={website.wp_role}
                         canWpLogin={website.can_login}
                         canCpanelLogin={website.can_cpanel_login}

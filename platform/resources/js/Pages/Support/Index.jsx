@@ -202,11 +202,11 @@ export default function SupportIndex({
             actions={
                 <div className="flex flex-wrap items-center gap-2">
                     <Link
-                        href="/wp-plugin"
+                        href={canManageTickets ? '/integrations' : '/wp-plugin'}
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                     >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>WP Plugin</span>
+                        <span>{canManageTickets ? 'Integrations' : 'WP Plugin'}</span>
                     </Link>
                     <button
                         type="button"

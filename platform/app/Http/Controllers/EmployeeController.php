@@ -30,14 +30,8 @@ class EmployeeController extends Controller
 
     private function userManagementBlockedMessage(User $actor): ?string
     {
-        if ($actor->isSuperAdmin() && SystemSetting::getBool('block_user_mgmt_super_admin', true)) {
-            return 'User creation & editing is blocked for Super Administrators by Server Security Policy. Toggle it in System Settings to unlock.';
-        }
-
-        if ($actor->role === User::ROLE_ADMIN && SystemSetting::getBool('block_user_mgmt_admin', true)) {
-            return 'User creation & editing is blocked for Administrators by Server Security Policy.';
-        }
-
+        // OneAccess Employee/User management is governed by Role Permissions (employees.manage),
+        // NOT by the WordPress User Lock setting (which locks user creation/editing inside WordPress Admin).
         return null;
     }
 
@@ -46,15 +40,11 @@ class EmployeeController extends Controller
      */
     private function userManagementPolicyFor(User $actor): array
     {
-        $blockAdmin = SystemSetting::getBool('block_user_mgmt_admin', true);
-        $blockSuperAdmin = SystemSetting::getBool('block_user_mgmt_super_admin', true);
-        $message = $this->userManagementBlockedMessage($actor);
-
         return [
-            'blocked' => $message !== null,
-            'block_admin' => $blockAdmin,
-            'block_super_admin' => $blockSuperAdmin,
-            'message' => $message,
+            'blocked' => false,
+            'block_admin' => false,
+            'block_super_admin' => false,
+            'message' => null,
         ];
     }
 

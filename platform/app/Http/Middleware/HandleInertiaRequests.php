@@ -248,6 +248,7 @@ class HandleInertiaRequests extends Middleware
                     'can_manage_settings' => $user->isSuperAdmin(),
                     'can_manage_roles' => $user->isSuperAdmin(),
                     'is_super_admin' => $user->isSuperAdmin(),
+                    'is_server_admin' => $user->isServerAdmin(),
                 ] : null,
             ],
             'alerts' => [

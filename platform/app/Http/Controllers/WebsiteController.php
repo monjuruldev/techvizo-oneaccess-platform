@@ -39,6 +39,7 @@ class WebsiteController extends Controller
         $search = trim((string) $request->query('search', ''));
         $status = (string) $request->query('status', '');
         $platform = (string) $request->query('platform', '');
+        $environment = (string) $request->query('environment', '');
         $projectId = (string) $request->query('project_id', '');
         $tierPriority = (string) $request->query('tier_priority', '');
         $companyId = $user->hasGlobalCompanyScope() ? (string) $request->query('company_id', '') : '';
@@ -95,6 +96,22 @@ class WebsiteController extends Controller
                     });
                 }
             });
+        }
+
+        $envRawCounts = (clone $query)
+            ->selectRaw('environment, COUNT(*) as total')
+            ->groupBy('environment')
+            ->pluck('total', 'environment');
+
+        $environmentCounts = [
+            'all' => (int) $envRawCounts->sum(),
+            'production' => (int) ($envRawCounts['production'] ?? 0),
+            'staging' => (int) ($envRawCounts['staging'] ?? 0),
+            'development' => (int) ($envRawCounts['development'] ?? 0),
+        ];
+
+        if ($environment !== '' && in_array($environment, ['production', 'staging', 'development'], true)) {
+            $query->where('websites.environment', $environment);
         }
 
         $permissionsMap = $user->activeWebsitePermissions()->get()->keyBy('website_id');
@@ -184,10 +201,12 @@ class WebsiteController extends Controller
             'branches' => $branches,
             'allBranches' => $allBranches,
             'projectTiers' => config('oneaccess.project_tiers'),
+            'environmentCounts' => $environmentCounts,
             'filters' => [
                 'search' => $search,
                 'status' => $status,
                 'platform' => $platform,
+                'environment' => $environment,
                 'project_id' => $projectId,
                 'tier_priority' => $tierPriority,
                 'company_id' => $companyId,

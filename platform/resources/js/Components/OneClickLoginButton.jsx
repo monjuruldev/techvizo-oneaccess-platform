@@ -37,6 +37,12 @@ const CPANEL_MODE_LABELS = {
     url_only: 'Portal Link',
 };
 
+const ENV_BADGE_STYLES = {
+    production: 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200',
+    staging: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
+    development: 'bg-sky-50 text-sky-800 ring-1 ring-sky-200',
+};
+
 /**
  * Login launcher trigger that opens an accessible modal popup displaying all available
  * login options for a website (WordPress Admin SSO, cPanel Hosting Login, etc.) with icons.
@@ -46,6 +52,7 @@ export default function OneClickLoginButton({
     websiteName,
     websiteUrl = '',
     platformType = 'wordpress',
+    environment = '',
     wpRole = null,
     disabled = false,
     canWpLogin = undefined,
@@ -133,6 +140,18 @@ export default function OneClickLoginButton({
                     maxWidth="max-w-md"
                 >
                     <div className="space-y-3">
+                        {environment && (
+                            <div className="flex items-center justify-between rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2 text-xs">
+                                <span className="font-medium text-zinc-500">Target Environment</span>
+                                <span
+                                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
+                                        ENV_BADGE_STYLES[environment] || 'bg-zinc-100 text-zinc-700'
+                                    }`}
+                                >
+                                    {environment}
+                                </span>
+                            </div>
+                        )}
                         {/* 1. WordPress Admin SSO Login Button */}
                         {wpAvailable ? (
                             <form

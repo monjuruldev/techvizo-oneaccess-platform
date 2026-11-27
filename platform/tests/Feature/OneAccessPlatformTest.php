@@ -1296,14 +1296,17 @@ class OneAccessPlatformTest extends TestCase
         ])->assertRedirect(route('dashboard'));
     }
 
-    public function test_admin_and_super_admin_user_creation_and_edit_are_blocked_by_default_until_unlocked(): void
+    public function test_oneaccess_admins_can_manage_employees_while_wp_user_lock_is_enforced_globally_and_per_company(): void
     {
         $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
         $admin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
         $target = $this->createUser(User::ROLE_DEVELOPER);
+        $company = Company::query()->create(['name' => 'WP Lock Co', 'code' => 'WPLCK', 'status' => Company::STATUS_ACTIVE]);
+        $master = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $company->id, 'two_factor_email_enabled' => true]);
+        $site = $this->createWebsite(['company_id' => $company->id]);
 
         $newUserPayload = [
-            'name' => 'Blocked Candidate',
+            'name' => 'Allowed Candidate',
             'email' => 'candidate_'.uniqid().'@techvizo.com',
             'role' => User::ROLE_DEVELOPER,
             'password' => 'StrongPass123!',
@@ -1315,45 +1318,67 @@ class OneAccessPlatformTest extends TestCase
             'role' => User::ROLE_DEVELOPER,
         ];
 
-        // 1. Default policy blocks BOTH Admin and Super Admin from creating or editing users
+        // 1. OneAccess Super Admin and Server Admin are NEVER blocked from creating or editing OneAccess employees
         $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
-            ->post('/employees', $newUserPayload)->assertForbidden();
+            ->post('/employees', $newUserPayload)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('users', ['email' => $newUserPayload['email']]);
+
         $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
-            ->put("/employees/{$target->id}", $updatePayload)->assertForbidden();
+            ->put("/employees/{$target->id}", $updatePayload)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('Updated Name', $target->fresh()->name);
 
+        $adminCreatedEmail = 'candidate_admin_'.uniqid().'@techvizo.com';
         $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
-            ->post('/employees', $newUserPayload)->assertForbidden();
-        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
-            ->put("/employees/{$target->id}", $updatePayload)->assertForbidden();
+            ->post('/employees', [
+                'name' => 'Admin Created Candidate',
+                'email' => $adminCreatedEmail,
+                'role' => User::ROLE_DEVELOPER,
+                'password' => 'StrongPass123!',
+                'password_confirmation' => 'StrongPass123!',
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('users', ['email' => $adminCreatedEmail]);
 
-        // 2. Super Admin unlocks Super Admin management while keeping Admin blocked
+        // 2. WordPress User Management Lock defaults to TRUE globally in synced plugin payload
+        $policyService = app(\App\Services\WpSecurityPolicyService::class);
+        $this->assertTrue($policyService->toPluginPayload($site->fresh())['block_wp_user_management']);
+
+        // 3. Super Admin can toggle global wp_block_user_management OFF via /settings
         $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
             ->put('/settings', [
                 'platform_name' => 'Techvizo/RMB OneAccess',
                 'organisation_name' => 'Techvizo/RMB',
                 'enforce_2fa_all' => false,
                 'enforce_2fa_admins' => true,
-                'block_user_mgmt_admin' => true,
-                'block_user_mgmt_super_admin' => false,
+                'wp_block_user_management' => false,
                 'audit_retention_days' => 365,
             ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertFalse($policyService->toPluginPayload($site->fresh())['block_wp_user_management']);
 
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
-            ->post('/employees', $newUserPayload)->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('users', ['email' => $newUserPayload['email']]);
-        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
-            ->put("/employees/{$target->id}", $updatePayload)->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertSame('Updated Name', $target->fresh()->name);
-
-        // Regular Admin remains blocked until Super Admin unlocks block_user_mgmt_admin
+        // 4. Server Admin can toggle global wp_block_user_management back ON via /integrations
         $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
-            ->post('/employees', [
-                'name' => 'Second Candidate',
-                'email' => 'candidate2_'.uniqid().'@techvizo.com',
-                'role' => User::ROLE_DEVELOPER,
-                'password' => 'StrongPass123!',
-                'password_confirmation' => 'StrongPass123!',
-            ])->assertForbidden();
+            ->put('/integrations', [
+                'require_https' => true,
+                'token_ttl_seconds' => 60,
+                'clock_skew_seconds' => 30,
+                'http_timeout_seconds' => 15,
+                'rate_limit_login_per_min' => 30,
+                'health_check_interval_mins' => 15,
+                'wp_block_user_management' => true,
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertTrue($policyService->toPluginPayload($site->fresh())['block_wp_user_management']);
+
+        // 5. Company Master Admin can override wp_block_user_management per company
+        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/company-settings', [
+                'wp_policy_override' => true,
+                'wp_password_rotation_enabled' => false,
+                'wp_password_rotation_roles' => ['administrator'],
+                'wp_password_rotation_interval_minutes' => 1440,
+                'wp_session_destroy_after_login' => false,
+                'wp_session_ttl_minutes' => 60,
+                'wp_block_user_management' => false,
+            ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertFalse($policyService->toPluginPayload($site->fresh())['block_wp_user_management']);
     }
 
     public function test_wp_user_sync_default_user_login_and_permission_and_access_request_mapping(): void
@@ -1443,8 +1468,8 @@ class OneAccessPlatformTest extends TestCase
         $session->get('/settings')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
             ->component('SystemSettings/Index')
             ->where('settings.two_factor_server_enabled', true)
-            ->where('settings.block_user_mgmt_admin', true)
-            ->where('settings.block_user_mgmt_super_admin', true)
+            ->where('settings.wp_block_user_management', true)
+            ->where('settings.audit_auto_clear_enabled', false)
             ->has('github.repo')
             ->has('github.branch')
             ->has('github.webhook_url')
@@ -1460,7 +1485,7 @@ class OneAccessPlatformTest extends TestCase
 
         $session->get('/employees')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
             ->component('Employees/Index')
-            ->where('userManagementPolicy.blocked', true)
+            ->where('userManagementPolicy.blocked', false)
         );
 
         $session->get("/websites/{$site->id}")->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
@@ -4719,5 +4744,190 @@ class OneAccessPlatformTest extends TestCase
                 'project_role' => 'member',
             ])
             ->assertForbidden();
+    }
+
+    public function test_websites_index_supports_environment_tabs_filtering_and_live_counts(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+
+        $prod1 = $this->createWebsite(['name' => 'Alpha Prod', 'environment' => 'production']);
+        $prod2 = $this->createWebsite(['name' => 'Beta Prod', 'environment' => 'production']);
+        $staging = $this->createWebsite(['name' => 'Alpha Staging', 'environment' => 'staging']);
+        $dev = $this->createWebsite(['name' => 'Alpha Dev', 'environment' => 'development']);
+
+        // Unfiltered view returns all 4 websites and accurate counts across all tabs
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/websites')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Websites/Index')
+                ->where('environmentCounts.all', 4)
+                ->where('environmentCounts.production', 2)
+                ->where('environmentCounts.staging', 1)
+                ->where('environmentCounts.development', 1)
+                ->has('websites.data', 4)
+            );
+
+        // Filtering by staging returns only staging site while preserving all environment tab counts
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/websites?environment=staging')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Websites/Index')
+                ->where('filters.environment', 'staging')
+                ->where('environmentCounts.all', 4)
+                ->where('environmentCounts.production', 2)
+                ->where('environmentCounts.staging', 1)
+                ->where('environmentCounts.development', 1)
+                ->has('websites.data', 1)
+                ->where('websites.data.0.id', $staging->id)
+            );
+
+        // Filtering by development returns only development site
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/websites?environment=development')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Websites/Index')
+                ->where('filters.environment', 'development')
+                ->has('websites.data', 1)
+                ->where('websites.data.0.id', $dev->id)
+            );
+
+        $this->assertNotSame($prod1->id, $prod2->id);
+    }
+
+    public function test_wp_plugin_page_redirects_server_admins_and_scopes_connection_keys(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $admin = $this->createUser(User::ROLE_ADMIN, ['two_factor_email_enabled' => true]);
+
+        $company = Company::query()->create(['name' => 'Key Scope Co', 'code' => 'KSCO', 'status' => Company::STATUS_ACTIVE]);
+        $branch = Branch::query()->create(['company_id' => $company->id, 'name' => 'West Wing', 'code' => 'KS-W', 'status' => Branch::STATUS_ACTIVE]);
+
+        $master = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $company->id, 'two_factor_email_enabled' => true]);
+        $employee = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id, 'branch_id' => $branch->id]);
+
+        // Server Super Admin and Server Admin are redirected from /wp-plugin to /integrations
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/wp-plugin')
+            ->assertRedirect(route('integrations.index'));
+
+        $this->actingAs($admin)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/wp-plugin')
+            ->assertRedirect(route('integrations.index'));
+
+        // Company Master Admin sees /wp-plugin with both Company and Branch connection keys
+        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/wp-plugin')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('WpPlugin/Index')
+                ->has('connectionKeys', 2)
+                ->where('connectionKeys.0.type', 'company')
+                ->where('connectionKeys.1.type', 'branch')
+            );
+
+        // Regular Employee can access /wp-plugin to download, but sees 0 workspace connection keys
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/wp-plugin')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('WpPlugin/Index')
+                ->has('connectionKeys', 0)
+            );
+    }
+
+    public function test_wp_shield_extended_timer_presets_up_to_six_months_and_custom(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $company = Company::query()->create(['name' => 'Long Timer Co', 'code' => 'LTCO', 'status' => Company::STATUS_ACTIVE]);
+        $master = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $company->id, 'two_factor_email_enabled' => true]);
+        $site = $this->createWebsite(['company_id' => $company->id]);
+
+        // Global: set 6 months (259200 min) rotation and 1 month (43200 min) session TTL
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/settings', [
+                'platform_name' => 'Techvizo/RMB OneAccess',
+                'organisation_name' => 'Techvizo/RMB',
+                'enforce_2fa_all' => false,
+                'enforce_2fa_admins' => true,
+                'wp_password_rotation_enabled' => true,
+                'wp_password_rotation_roles' => ['administrator', 'editor'],
+                'wp_password_rotation_interval_minutes' => 259200,
+                'wp_session_destroy_after_login' => true,
+                'wp_session_ttl_minutes' => 43200,
+                'audit_retention_days' => 90,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $policyService = app(WpSecurityPolicyService::class);
+        $payload = $policyService->toPluginPayload($site->fresh());
+        $this->assertSame(259200, $payload['password_rotation_interval_minutes']);
+        $this->assertSame(43200, $payload['session_ttl_minutes']);
+
+        // Company override: 3 months (129600 min) rotation and 15 days (21600 min) session TTL
+        $this->actingAs($master)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/company-settings', [
+                'wp_policy_override' => true,
+                'wp_password_rotation_enabled' => true,
+                'wp_password_rotation_roles' => ['administrator', 'editor'],
+                'wp_password_rotation_interval_minutes' => 129600,
+                'wp_session_destroy_after_login' => true,
+                'wp_session_ttl_minutes' => 21600,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $companyPayload = $policyService->toPluginPayload($site->fresh());
+        $this->assertSame(129600, $companyPayload['password_rotation_interval_minutes']);
+        $this->assertSame(21600, $companyPayload['session_ttl_minutes']);
+    }
+
+    public function test_auto_log_clear_prunes_only_logs_older_than_selected_interval(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+
+        // Configure auto-clear to 15 days via System Settings
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put('/settings', [
+                'platform_name' => 'Techvizo/RMB OneAccess',
+                'organisation_name' => 'Techvizo/RMB',
+                'enforce_2fa_all' => false,
+                'enforce_2fa_admins' => true,
+                'audit_auto_clear_enabled' => true,
+                'audit_retention_days' => 15,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $oldLog = ActivityLog::query()->create([
+            'actor_id' => $superAdmin->id,
+            'category' => 'security',
+            'event' => 'old.test.event',
+            'severity' => 'info',
+            'status' => 'success',
+            'message' => 'Old event older than 15 days',
+            'created_at' => now()->subDays(20),
+        ]);
+
+        $freshLog = ActivityLog::query()->create([
+            'actor_id' => $superAdmin->id,
+            'category' => 'security',
+            'event' => 'fresh.test.event',
+            'severity' => 'info',
+            'status' => 'success',
+            'message' => 'Recent event within 15 days',
+            'created_at' => now()->subDays(2),
+        ]);
+
+        // Run the Artisan prune command
+        $this->artisan('oneaccess:prune-logs', ['--force' => true])
+            ->assertSuccessful();
+
+        $this->assertDatabaseMissing('activity_logs', ['id' => $oldLog->id]);
+        $this->assertDatabaseHas('activity_logs', ['id' => $freshLog->id]);
+        $this->assertNotEmpty(SystemSetting::getValue('audit_last_auto_cleared_at'));
     }
 }

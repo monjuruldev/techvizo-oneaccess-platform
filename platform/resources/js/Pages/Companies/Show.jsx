@@ -149,6 +149,7 @@ export default function CompaniesShow({
         wp_block_login_title: wpSecurityPolicy?.wp_block_login_title || '',
         wp_block_login_message: wpSecurityPolicy?.wp_block_login_message || '',
         wp_block_login_platform_url: wpSecurityPolicy?.wp_block_login_platform_url || '',
+        wp_block_user_management: Boolean(wpSecurityPolicy?.wp_block_user_management ?? true),
     });
 
     const handleSaveWpSecurity = (e) => {
@@ -718,6 +719,7 @@ export default function CompaniesShow({
                                             websiteName={site.name}
                                             websiteUrl={site.url}
                                             platformType={site.platform_type}
+                                            environment={site.environment}
                                             wpRole={site.wp_role}
                                             canWpLogin={site.can_login}
                                             canCpanelLogin={site.can_cpanel_login}

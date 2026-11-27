@@ -97,7 +97,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
         {
             heading: 'Configuration',
             items: [
-                { label: 'WP Plugin', href: '/wp-plugin', icon: Download, show: true },
+                { label: 'WP Plugin', href: '/wp-plugin', icon: Download, show: !user?.is_server_admin },
                 {
                     label: 'Support & Feedback',
                     href: '/support',

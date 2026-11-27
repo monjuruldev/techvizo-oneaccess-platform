@@ -1,42 +1,174 @@
-import { Check, Clock, ExternalLink, KeyRound, Lock, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Clock, ExternalLink, KeyRound, Lock, RefreshCw, ShieldAlert, ShieldCheck, SlidersHorizontal, UserX } from 'lucide-react';
 import ToggleSwitch from '@/Components/ToggleSwitch';
 
-const ROTATION_PRESETS = [
-    { minutes: 15, label: '15 min' },
-    { minutes: 30, label: '30 min' },
-    { minutes: 60, label: '1 hour' },
-    { minutes: 120, label: '2 hours' },
-    { minutes: 240, label: '4 hours' },
-    { minutes: 360, label: '6 hours' },
-    { minutes: 720, label: '12 hours' },
-    { minutes: 1440, label: '24 hours' },
+const DURATION_PRESETS = [
+    { minutes: 60, label: '1 hr' },
+    { minutes: 300, label: '5 hrs' },
+    { minutes: 720, label: '12 hr' },
+    { minutes: 1440, label: '1 day' },
+    { minutes: 10080, label: '7 day' },
+    { minutes: 21600, label: '15 day' },
+    { minutes: 43200, label: '1 month' },
+    { minutes: 129600, label: '3 month' },
+    { minutes: 259200, label: '6 month' },
 ];
 
-const SESSION_PRESETS = [
-    { minutes: 15, label: '15 min' },
-    { minutes: 30, label: '30 min' },
-    { minutes: 60, label: '1 hour' },
-    { minutes: 120, label: '2 hours' },
-    { minutes: 240, label: '4 hours' },
-    { minutes: 480, label: '8 hours' },
-];
+const UNIT_MULTIPLIERS = {
+    minutes: 1,
+    hours: 60,
+    days: 1440,
+    months: 43200,
+};
+
+function decomposeMinutes(totalMinutes) {
+    const mins = Math.max(5, Number(totalMinutes) || 60);
+    if (mins % 43200 === 0) return { amount: mins / 43200, unit: 'months' };
+    if (mins % 1440 === 0) return { amount: mins / 1440, unit: 'days' };
+    if (mins % 60 === 0) return { amount: mins / 60, unit: 'hours' };
+    return { amount: mins, unit: 'minutes' };
+}
 
 export function formatMinutesLabel(minutes) {
     const mins = Number(minutes) || 60;
     if (mins < 60) return `${mins} min`;
+    if (mins % 43200 === 0) {
+        const months = mins / 43200;
+        return months === 1 ? '1 month' : `${months} months`;
+    }
+    if (mins % 1440 === 0) {
+        const days = mins / 1440;
+        return days === 1 ? '1 day' : `${days} days`;
+    }
     if (mins % 60 === 0) {
         const hrs = mins / 60;
-        return hrs === 1 ? '1 hour' : `${hrs} hours`;
+        return hrs === 1 ? '1 hr' : `${hrs} hrs`;
     }
     const hrs = Math.floor(mins / 60);
     const rem = mins % 60;
     return `${hrs}h ${rem}m`;
 }
 
+function DurationPillPicker({
+    id,
+    value,
+    minMinutes = 15,
+    maxMinutes = 525600,
+    tone = 'sky',
+    readOnly = false,
+    onChange,
+}) {
+    const numValue = Number(value) || 60;
+    const isPreset = DURATION_PRESETS.some((p) => p.minutes === numValue);
+    const [customOpen, setCustomOpen] = useState(!isPreset);
+    const initialDecomposed = decomposeMinutes(numValue);
+    const [customUnit, setCustomUnit] = useState(initialDecomposed.unit);
+
+    const activeToneClass =
+        tone === 'rose'
+            ? 'border-rose-600 bg-rose-600 text-white'
+            : 'border-sky-600 bg-sky-600 text-white';
+
+    const showCustom = customOpen || !isPreset;
+    const currentAmount = Math.max(1, Math.round(numValue / (UNIT_MULTIPLIERS[customUnit] || 1)));
+
+    const applyCustom = (nextAmount, nextUnit) => {
+        const mult = UNIT_MULTIPLIERS[nextUnit] || 1;
+        const rawMins = Math.round((Number(nextAmount) || 1) * mult);
+        const clamped = Math.max(minMinutes, Math.min(maxMinutes, rawMins));
+        onChange(clamped);
+    };
+
+    return (
+        <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+                {DURATION_PRESETS.map((preset) => {
+                    const active = !customOpen && numValue === preset.minutes;
+                    return (
+                        <button
+                            key={preset.minutes}
+                            type="button"
+                            disabled={readOnly}
+                            aria-pressed={active}
+                            onClick={() => {
+                                setCustomOpen(false);
+                                onChange(preset.minutes);
+                            }}
+                            className={`min-h-[30px] rounded-lg border px-2.5 text-[11px] font-semibold transition ${
+                                active
+                                    ? activeToneClass
+                                    : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50'
+                            }`}
+                        >
+                            {preset.label}
+                        </button>
+                    );
+                })}
+
+                <button
+                    type="button"
+                    disabled={readOnly}
+                    aria-pressed={showCustom}
+                    onClick={() => {
+                        const dec = decomposeMinutes(numValue);
+                        setCustomUnit(dec.unit);
+                        setCustomOpen(true);
+                    }}
+                    className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition ${
+                        showCustom
+                            ? activeToneClass
+                            : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50'
+                    }`}
+                >
+                    <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                    <span>Custom</span>
+                </button>
+            </div>
+
+            {showCustom && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200/80 bg-white p-2.5">
+                    <label htmlFor={id} className="text-[11px] font-semibold text-zinc-600">
+                        Custom interval:
+                    </label>
+                    <input
+                        id={id}
+                        type="number"
+                        min={1}
+                        max={Math.floor(maxMinutes / (UNIT_MULTIPLIERS[customUnit] || 1))}
+                        disabled={readOnly}
+                        value={currentAmount}
+                        onChange={(e) => applyCustom(e.target.value, customUnit)}
+                        className="min-h-[32px] w-24 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 tabular-nums"
+                    />
+                    <select
+                        aria-label="Custom duration unit"
+                        disabled={readOnly}
+                        value={customUnit}
+                        onChange={(e) => {
+                            const nextUnit = e.target.value;
+                            setCustomUnit(nextUnit);
+                            applyCustom(currentAmount, nextUnit);
+                        }}
+                        className="min-h-[32px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800"
+                    >
+                        <option value="minutes">Minutes</option>
+                        <option value="hours">Hours</option>
+                        <option value="days">Days</option>
+                        <option value="months">Months (30d)</option>
+                    </select>
+                    <span className="text-[11px] text-zinc-400 tabular-nums">
+                        ({numValue.toLocaleString()} min • max 365 days)
+                    </span>
+                </div>
+            )}
+        </div>
+    );
+}
+
 export default function WpSecurityPolicyCard({
     idPrefix = 'wp-sec',
-    title = 'WordPress Password Rotation & Ephemeral Login Sessions',
-    subtitle = 'Automatically rotate WordPress account passwords on a schedule and destroy temporary login credentials & WP sessions after login/logout.',
+    title = 'WordPress Security Shield',
+    subtitle = 'Control WordPress user locks, scheduled password rotation, ephemeral sessions, and direct wp-login.php protection.',
     data,
     setData,
     errors = {},
@@ -52,6 +184,7 @@ export default function WpSecurityPolicyCard({
     const rotationEnabled = Boolean(data.wp_password_rotation_enabled);
     const sessionDestroyEnabled = Boolean(data.wp_session_destroy_after_login);
     const blockLoginEnabled = Boolean(data.wp_block_login_page);
+    const blockWpUserMgmtEnabled = Boolean(data.wp_block_user_management ?? true);
 
     const toggleRole = (slug) => {
         if (readOnly) return;
@@ -73,15 +206,17 @@ export default function WpSecurityPolicyCard({
         setData('wp_password_rotation_roles', core);
     };
 
+    const anyActive = rotationEnabled || sessionDestroyEnabled || blockLoginEnabled || blockWpUserMgmtEnabled;
+
     const activeBadgeLabel = isCompanyOverride && !overrideEnabled
         ? 'Inheriting Global Policy'
-        : rotationEnabled || sessionDestroyEnabled || blockLoginEnabled
+        : anyActive
           ? 'Protection Active'
           : 'Disabled';
 
     const activeBadgeTone = isCompanyOverride && !overrideEnabled
         ? 'bg-sky-50 text-sky-700 ring-sky-200'
-        : rotationEnabled || sessionDestroyEnabled || blockLoginEnabled
+        : anyActive
           ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
           : 'bg-zinc-100 text-zinc-600 ring-zinc-200';
 
@@ -113,7 +248,7 @@ export default function WpSecurityPolicyCard({
                             disabled={readOnly}
                             onChange={(next) => setData('wp_policy_override', next)}
                             label="Override Global WordPress Security Settings"
-                            description="When Off, all websites in this company automatically inherit the server-wide Global Settings. Turn On to define custom password rotation, roles, duration, and session destruction rules for this company."
+                            description="When Off, all websites in this company automatically inherit the server-wide Global Settings. Turn On to define custom password rotation, session duration, wp-login.php shield, and WP user lock rules for this company."
                             badge={
                                 <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
                                     Company Override
@@ -153,12 +288,20 @@ export default function WpSecurityPolicyCard({
                                                 : 'OFF (Standard WP session)'}
                                         </p>
                                     </div>
-                                    <div className="rounded-lg border border-sky-200/70 bg-white/80 p-2.5 sm:col-span-2">
+                                    <div className="rounded-lg border border-sky-200/70 bg-white/80 p-2.5">
                                         <p className="text-[11px] font-semibold text-zinc-600">WP Login Page Block (`wp-login.php`)</p>
                                         <p className="mt-0.5 font-semibold text-zinc-950">
                                             {globalPolicy.wp_block_login_page
-                                                ? `ON — "${globalPolicy.wp_block_login_title || 'Direct WordPress Login Disabled'}" (Platform link: ${globalPolicy.wp_block_login_platform_url || 'Default portal URL'})`
+                                                ? `ON — "${globalPolicy.wp_block_login_title || 'Direct WordPress Login Disabled'}"`
                                                 : 'OFF (Direct wp-login.php allowed)'}
+                                        </p>
+                                    </div>
+                                    <div className="rounded-lg border border-sky-200/70 bg-white/80 p-2.5">
+                                        <p className="text-[11px] font-semibold text-zinc-600">WordPress User Creation &amp; Editing</p>
+                                        <p className="mt-0.5 font-semibold text-zinc-950">
+                                            {globalPolicy.wp_block_user_management !== false
+                                                ? 'BLOCKED — WP users cannot be customized locally'
+                                                : 'ALLOWED'}
                                         </p>
                                     </div>
                                 </div>
@@ -259,52 +402,25 @@ export default function WpSecurityPolicyCard({
                                     {/* Password Rotation Duration */}
                                     <div className="space-y-2 border-t border-zinc-200/70 pt-3.5">
                                         <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <label
-                                                htmlFor={`${idPrefix}-rotate-interval`}
-                                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-800"
-                                            >
+                                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
                                                 <Clock className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
-                                                <span>Password Rotation Duration</span>
-                                            </label>
+                                                <span>Password Rotation Interval</span>
+                                            </span>
                                             <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-700 ring-1 ring-zinc-200">
                                                 Every {formatMinutesLabel(data.wp_password_rotation_interval_minutes)}
                                             </span>
                                         </div>
 
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                            {ROTATION_PRESETS.map((preset) => {
-                                                const active = Number(data.wp_password_rotation_interval_minutes) === preset.minutes;
-                                                return (
-                                                    <button
-                                                        key={preset.minutes}
-                                                        type="button"
-                                                        disabled={readOnly}
-                                                        aria-pressed={active}
-                                                        onClick={() => setData('wp_password_rotation_interval_minutes', preset.minutes)}
-                                                        className={`min-h-[30px] rounded-lg border px-2.5 text-[11px] font-semibold transition ${
-                                                            active
-                                                                ? 'border-sky-600 bg-sky-600 text-white'
-                                                                : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50'
-                                                        }`}
-                                                    >
-                                                        {preset.label}
-                                                    </button>
-                                                );
-                                            })}
-                                            <div className="ml-auto flex items-center gap-1.5">
-                                                <input
-                                                    id={`${idPrefix}-rotate-interval`}
-                                                    type="number"
-                                                    min={15}
-                                                    max={10080}
-                                                    disabled={readOnly}
-                                                    value={data.wp_password_rotation_interval_minutes}
-                                                    onChange={(e) => setData('wp_password_rotation_interval_minutes', Number(e.target.value) || 60)}
-                                                    className="min-h-[32px] w-24 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 tabular-nums"
-                                                />
-                                                <span className="text-[11px] text-zinc-500">minutes</span>
-                                            </div>
-                                        </div>
+                                        <DurationPillPicker
+                                            id={`${idPrefix}-rotate-interval`}
+                                            value={data.wp_password_rotation_interval_minutes}
+                                            minMinutes={15}
+                                            maxMinutes={525600}
+                                            tone="sky"
+                                            readOnly={readOnly}
+                                            onChange={(mins) => setData('wp_password_rotation_interval_minutes', mins)}
+                                        />
+
                                         {errors.wp_password_rotation_interval_minutes && (
                                             <p role="alert" className="text-xs font-medium text-rose-600">
                                                 {errors.wp_password_rotation_interval_minutes}
@@ -335,52 +451,24 @@ export default function WpSecurityPolicyCard({
                             {sessionDestroyEnabled && (
                                 <div className="space-y-2 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <label
-                                            htmlFor={`${idPrefix}-session-ttl`}
-                                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-800"
-                                        >
+                                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
                                             <Clock className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
                                             <span>Auto-Destroy WP Login Session After</span>
-                                        </label>
+                                        </span>
                                         <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-zinc-700 ring-1 ring-zinc-200">
                                             {formatMinutesLabel(data.wp_session_ttl_minutes)} max
                                         </span>
                                     </div>
 
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        {SESSION_PRESETS.map((preset) => {
-                                            const active = Number(data.wp_session_ttl_minutes) === preset.minutes;
-                                            return (
-                                                <button
-                                                    key={preset.minutes}
-                                                    type="button"
-                                                    disabled={readOnly}
-                                                    aria-pressed={active}
-                                                    onClick={() => setData('wp_session_ttl_minutes', preset.minutes)}
-                                                    className={`min-h-[30px] rounded-lg border px-2.5 text-[11px] font-semibold transition ${
-                                                        active
-                                                            ? 'border-rose-600 bg-rose-600 text-white'
-                                                            : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50'
-                                                    }`}
-                                                >
-                                                    {preset.label}
-                                                </button>
-                                            );
-                                        })}
-                                        <div className="ml-auto flex items-center gap-1.5">
-                                            <input
-                                                id={`${idPrefix}-session-ttl`}
-                                                type="number"
-                                                min={5}
-                                                max={1440}
-                                                disabled={readOnly}
-                                                value={data.wp_session_ttl_minutes}
-                                                onChange={(e) => setData('wp_session_ttl_minutes', Number(e.target.value) || 60)}
-                                                className="min-h-[32px] w-24 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-900 tabular-nums"
-                                            />
-                                            <span className="text-[11px] text-zinc-500">minutes</span>
-                                        </div>
-                                    </div>
+                                    <DurationPillPicker
+                                        id={`${idPrefix}-session-ttl`}
+                                        value={data.wp_session_ttl_minutes}
+                                        minMinutes={5}
+                                        maxMinutes={525600}
+                                        tone="rose"
+                                        readOnly={readOnly}
+                                        onChange={(mins) => setData('wp_session_ttl_minutes', mins)}
+                                    />
 
                                     {errors.wp_session_ttl_minutes && (
                                         <p role="alert" className="text-xs font-medium text-rose-600">
@@ -523,6 +611,35 @@ export default function WpSecurityPolicyCard({
                                         in <code className="font-mono text-[10px]">wp-config.php</code>.
                                     </p>
                                 </div>
+                            )}
+                        </div>
+
+                        {/* 4. Block WordPress User Creation, Editing & Customization (WP Admin + WP REST API) */}
+                        <div className="py-5 space-y-3">
+                            <ToggleSwitch
+                                id={`${idPrefix}-block-wp-users`}
+                                checked={blockWpUserMgmtEnabled}
+                                disabled={readOnly}
+                                onChange={(next) => setData('wp_block_user_management', next)}
+                                checkedLabel="Blocked"
+                                uncheckedLabel="Allowed"
+                                label="Block WordPress User Creation, Editing & Customization"
+                                description="Locks WordPress user management on connected sites so logged-in WP users cannot add new users, edit profiles, change passwords/roles, or delete accounts inside WP Admin (users.php, user-new.php, user-edit.php, profile.php) or /wp/v2/users REST API. Managed centrally by OneAccess (requires Techvizo/RMB Connect v1.2.5+)."
+                                badge={
+                                    <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                        <UserX className="h-2.5 w-2.5" aria-hidden="true" />
+                                        WP User Lock
+                                    </span>
+                                }
+                            />
+                            {blockWpUserMgmtEnabled && (
+                                <p className="rounded-xl border border-amber-200/70 bg-amber-50/50 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-950">
+                                    OneAccess&apos;s own role account provisioning and scheduled password rotation continue to operate securely. Emergency server bypass:{' '}
+                                    <code className="rounded bg-white px-1 py-0.5 font-mono text-[10px] ring-1 ring-amber-200">
+                                        define(&apos;ONEACCESS_BYPASS_USER_LOCK&apos;, true);
+                                    </code>{' '}
+                                    in <code className="font-mono text-[10px]">wp-config.php</code>.
+                                </p>
                             )}
                         </div>
                     </>

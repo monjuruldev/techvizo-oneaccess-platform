@@ -26,6 +26,7 @@ export default function CompanySettingsPage({
         wp_block_login_title: wpSecurityPolicy?.wp_block_login_title || '',
         wp_block_login_message: wpSecurityPolicy?.wp_block_login_message || '',
         wp_block_login_platform_url: wpSecurityPolicy?.wp_block_login_platform_url || '',
+        wp_block_user_management: Boolean(wpSecurityPolicy?.wp_block_user_management ?? true),
     });
 
     const handleSubmit = (e) => {
@@ -139,6 +140,14 @@ export default function CompanySettingsPage({
                                     <dt className="text-[11px] font-medium text-zinc-500">Direct wp-login.php Block</dt>
                                     <dd className="mt-1 font-semibold text-zinc-950">
                                         {effective.wp_block_login_page ? 'Blocked (OneAccess SSO Only)' : 'Allowed'}
+                                    </dd>
+                                </div>
+                                <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4 sm:col-span-3">
+                                    <dt className="text-[11px] font-medium text-zinc-500">WordPress User Creation &amp; Editing</dt>
+                                    <dd className="mt-1 font-semibold text-zinc-950">
+                                        {effective.wp_block_user_management !== false
+                                            ? 'Blocked — WordPress users cannot be created or customized inside WP Admin'
+                                            : 'Allowed'}
                                     </dd>
                                 </div>
                             </dl>
