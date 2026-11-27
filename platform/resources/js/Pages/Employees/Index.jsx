@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Ban, Loader2, Lock, Search, ShieldCheck, Trash2, UserCheck, UserPlus } from 'lucide-react';
+import { Ban, Eye, Loader2, Lock, Search, ShieldCheck, Trash2, UserCheck, UserPlus } from 'lucide-react';
+import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
@@ -278,45 +279,37 @@ export default function EmployeesIndex({
                             {formatDateTime(emp.last_login_at)}
                         </td>
                         <td data-label="Actions" className="px-4 py-3.5 text-right whitespace-nowrap">
-                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                                <Link
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                                <ActionIconButton
+                                    icon={Eye}
+                                    label={`Manage ${emp.name}`}
                                     href={`/employees/${emp.id}`}
-                                    className="inline-flex min-h-[34px] items-center rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                                >
-                                    Manage
-                                </Link>
+                                    variant="neutral"
+                                />
                                 {emp.can_manage && (
                                     emp.is_active ? (
-                                        <button
-                                            type="button"
+                                        <ActionIconButton
+                                            icon={Ban}
+                                            label={`Suspend ${emp.name}`}
                                             onClick={() => setSuspendTarget(emp)}
-                                            title="Suspend user"
-                                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
-                                        >
-                                            <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                                            <span>Suspend</span>
-                                        </button>
+                                            variant="warning"
+                                        />
                                     ) : (
-                                        <button
-                                            type="button"
+                                        <ActionIconButton
+                                            icon={UserCheck}
+                                            label={`Unsuspend / Reactivate ${emp.name}`}
                                             onClick={() => router.post(`/employees/${emp.id}/activate`, {}, { preserveScroll: true })}
-                                            title="Unsuspend / Reactivate user"
-                                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                                        >
-                                            <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                                            <span>Unsuspend</span>
-                                        </button>
+                                            variant="success"
+                                        />
                                     )
                                 )}
                                 {emp.can_manage && (
-                                    <button
-                                        type="button"
+                                    <ActionIconButton
+                                        icon={Trash2}
+                                        label={`Delete ${emp.name}`}
                                         onClick={() => setDeleteTarget(emp)}
-                                        title="Permanently delete user"
-                                        className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                                    >
-                                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                    </button>
+                                        variant="danger"
+                                    />
                                 )}
                             </div>
                         </td>

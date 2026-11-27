@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { FolderPlus, Loader2, Search } from 'lucide-react';
+import { Eye, FolderPlus, Loader2, Search } from 'lucide-react';
+import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
@@ -179,9 +180,12 @@ export default function ProjectsIndex({ projects, branches = [], projectTiers = 
                         <td data-label="Team" className="px-4 py-3.5 text-xs font-semibold text-slate-700">{project.users_count}</td>
                         <td data-label="Created" className="px-4 py-3.5 text-xs text-slate-500 whitespace-nowrap">{formatDateTime(project.created_at)}</td>
                         <td data-label="Actions" className="px-4 py-3.5 text-right">
-                            <Link href={`/projects/${project.id}`} className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100">
-                                Manage
-                            </Link>
+                            <ActionIconButton
+                                icon={Eye}
+                                label={`Manage ${project.name}`}
+                                href={`/projects/${project.id}`}
+                                variant="neutral"
+                            />
                         </td>
                     </tr>
                 ))}

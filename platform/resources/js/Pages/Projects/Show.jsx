@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { ArrowLeft, Trash2, UserPlus } from 'lucide-react';
+import { ArrowLeft, Trash2, UserMinus, UserPlus } from 'lucide-react';
+import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge from '@/Components/BranchBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
@@ -224,14 +225,13 @@ export default function ProjectsShow({ project, employees, branches = [], projec
                                     {m.project_role === 'manager' ? 'Project Manager' : 'Member'}
                                 </span>
                             </td>
-                            <td data-label="Actions" className="px-4 py-3">
-                                <button
-                                    type="button"
+                            <td data-label="Actions" className="px-4 py-3 text-right">
+                                <ActionIconButton
+                                    icon={UserMinus}
+                                    label={`Remove ${m.name} from project`}
                                     onClick={() => router.delete(`/projects/${project.id}/members/${m.id}`)}
-                                    className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                                >
-                                    Remove
-                                </button>
+                                    variant="danger"
+                                />
                             </td>
                         </tr>
                     ))}

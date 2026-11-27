@@ -18,6 +18,7 @@ import {
     UserPlus,
     Users,
 } from 'lucide-react';
+import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge from '@/Components/BranchBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
@@ -677,16 +678,14 @@ export default function WebsitesShow({ website, permissions, employees, projects
                                 <td data-label="Expires" className="px-4 py-2.5 text-xs text-zinc-500">
                                     {perm.expires_at ? formatDateTime(perm.expires_at) : 'No expiry'}
                                 </td>
-                                <td data-label="Actions" className="px-4 py-2.5">
+                                <td data-label="Actions" className="px-4 py-2.5 text-right">
                                     {website.can_manage && perm.is_active && (
-                                        <button
-                                            type="button"
+                                        <ActionIconButton
+                                            icon={ShieldOff}
+                                            label={`Revoke access for ${perm.user?.name || 'user'}`}
                                             onClick={() => router.post(`/permissions/${perm.id}/revoke`)}
-                                            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                                        >
-                                            <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
-                                            <span>Revoke</span>
-                                        </button>
+                                            variant="danger"
+                                        />
                                     )}
                                 </td>
                             </tr>

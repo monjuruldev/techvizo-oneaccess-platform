@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { KeyRound, Loader2, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { Eye, KeyRound, Loader2, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
@@ -272,30 +273,27 @@ export default function WebsitesIndex({ websites, projects, branches = [], proje
                             {site.assigned_employees_count} user(s)
                         </td>
                         <td data-label="Actions" className="px-4 py-3.5 whitespace-nowrap">
-                            <div className="flex flex-wrap items-center justify-end gap-2">
+                            <div className="flex items-center justify-end gap-1.5">
                                 <OneClickLoginButton
                                     websiteId={site.id}
                                     websiteName={site.name}
                                     disabled={!site.can_login}
-                                    compact
+                                    iconOnly
                                 />
                                 {site.can_manage && (
-                                    <button
-                                        type="button"
+                                    <ActionIconButton
+                                        icon={RefreshCw}
+                                        label="Run Health Check & Sync"
                                         onClick={() => router.post(`/websites/${site.id}/health-check`)}
-                                        title="Run connection health check"
-                                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                                    >
-                                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                                        <span>Check</span>
-                                    </button>
+                                        variant="neutral"
+                                    />
                                 )}
-                                <Link
+                                <ActionIconButton
+                                    icon={Eye}
+                                    label={`View ${site.name} Details`}
                                     href={`/websites/${site.id}`}
-                                    className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                                >
-                                    Details
-                                </Link>
+                                    variant="neutral"
+                                />
                             </div>
                         </td>
                     </tr>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Clock, KeyRound, Loader2, Plus, Search, ShieldOff } from 'lucide-react';
+import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import ModalDialog from '@/Components/ModalDialog';
@@ -259,14 +260,12 @@ export default function PermissionsIndex({ permissions, websites, projects, empl
                         <td data-label="Granted By" className="px-4 py-3 text-xs text-slate-600">{perm.granted_by || '—'}</td>
                         <td data-label="Actions" className="px-4 py-3 text-right">
                             {perm.is_active && (
-                                <button
-                                    type="button"
+                                <ActionIconButton
+                                    icon={ShieldOff}
+                                    label={`Revoke ${perm.user?.name || 'user'} access`}
                                     onClick={() => router.post(`/permissions/${perm.id}/revoke`)}
-                                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                                >
-                                    <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>Revoke</span>
-                                </button>
+                                    variant="danger"
+                                />
                             )}
                         </td>
                     </tr>

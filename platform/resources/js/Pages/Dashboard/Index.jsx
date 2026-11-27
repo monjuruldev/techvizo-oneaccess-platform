@@ -19,6 +19,7 @@ import {
     ShieldAlert,
     Users,
 } from 'lucide-react';
+import ActionIconButton from '@/Components/ActionIconButton';
 import ActivityLogModal from '@/Components/ActivityLogModal';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
@@ -387,21 +388,21 @@ export default function DashboardIndex({ stats, websites, recentActivities, bran
                                             </div>
                                         </div>
 
-                                        <div className="flex flex-wrap items-center gap-2.5">
+                                        <div className="flex items-center gap-2">
                                             <span className="rounded-lg bg-zinc-100 px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-700">
                                                 {site.wp_role || '—'}
                                             </span>
-                                            <Link
+                                            <ActionIconButton
+                                                icon={Eye}
+                                                label={`View ${site.name} Details`}
                                                 href={`/websites/${site.id}`}
-                                                className="inline-flex min-h-[34px] items-center rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-                                            >
-                                                Details
-                                            </Link>
+                                                variant="neutral"
+                                            />
                                             <OneClickLoginButton
                                                 websiteId={site.id}
                                                 websiteName={site.name}
                                                 disabled={!site.can_login}
-                                                compact
+                                                iconOnly
                                             />
                                         </div>
                                     </div>

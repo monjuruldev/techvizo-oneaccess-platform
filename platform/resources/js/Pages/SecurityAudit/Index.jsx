@@ -1,5 +1,6 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Loader2, LogOut, RefreshCw, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
+import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import Pagination from '@/Components/Pagination';
@@ -188,16 +189,14 @@ export default function SecurityAuditIndex({ metrics, securityEvents, revocation
                             <td data-label="Details" className="px-4 py-3 text-xs text-slate-600">
                                 {task.completed_at ? formatDateTime(task.completed_at) : task.last_error || 'Scheduled'}
                             </td>
-                            <td data-label="Action" className="px-4 py-3">
+                            <td data-label="Action" className="px-4 py-3 text-right">
                                 {task.status !== 'completed' && (
-                                    <button
-                                        type="button"
+                                    <ActionIconButton
+                                        icon={RefreshCw}
+                                        label="Retry Remote WP Revocation"
                                         onClick={() => router.post(`/security-audit/revocations/${task.id}/retry`)}
-                                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-sky-300 bg-sky-50 px-2.5 text-xs font-semibold text-sky-800 hover:bg-sky-100"
-                                    >
-                                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                                        <span>Retry Now</span>
-                                    </button>
+                                        variant="info"
+                                    />
                                 )}
                             </td>
                         </tr>
@@ -227,18 +226,16 @@ export default function SecurityAuditIndex({ metrics, securityEvents, revocation
                                 {sess.user_agent || '—'}
                             </td>
                             <td data-label="Last Activity" className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">{formatDateTime(sess.last_activity)}</td>
-                            <td data-label="Action" className="px-4 py-3">
+                            <td data-label="Action" className="px-4 py-3 text-right">
                                 {sess.is_current ? (
-                                    <span className="text-xs font-semibold text-emerald-700">Current Session</span>
+                                    <span className="text-xs font-semibold text-emerald-700">Current</span>
                                 ) : (
-                                    <button
-                                        type="button"
+                                    <ActionIconButton
+                                        icon={LogOut}
+                                        label={`Force Logout ${sess.user?.name || 'session'}`}
                                         onClick={() => router.delete(`/security-audit/sessions/${sess.id}`)}
-                                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                                    >
-                                        <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                                        <span>Force Logout</span>
-                                    </button>
+                                        variant="danger"
+                                    />
                                 )}
                             </td>
                         </tr>

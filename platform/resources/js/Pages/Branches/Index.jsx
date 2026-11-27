@@ -17,6 +17,7 @@ import {
     Trash2,
     Users,
 } from 'lucide-react';
+import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
@@ -332,32 +333,18 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
                                         <code className="max-w-[140px] truncate rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 font-mono text-[11px] text-zinc-700">
                                             {branch.api_key}
                                         </code>
-                                        <button
-                                            type="button"
+                                        <ActionIconButton
+                                            icon={copiedId === branch.id ? Check : Copy}
+                                            label={copiedId === branch.id ? 'Copied Branch API Key' : 'Copy Branch WP API Key'}
                                             onClick={() => copyApiKey(branch)}
-                                            title="Copy Branch WordPress Auto-Connect API Key"
-                                            className="inline-flex h-7 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-100"
-                                        >
-                                            {copiedId === branch.id ? (
-                                                <>
-                                                    <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                                                    <span className="text-emerald-700">Copied</span>
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                                                    <span>Copy</span>
-                                                </>
-                                            )}
-                                        </button>
-                                        <button
-                                            type="button"
+                                            variant={copiedId === branch.id ? 'success' : 'neutral'}
+                                        />
+                                        <ActionIconButton
+                                            icon={RefreshCw}
+                                            label={`Rotate API Key for ${branch.name}`}
                                             onClick={() => setRotatingBranch(branch)}
-                                            title="Rotate Branch API Key"
-                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
-                                        >
-                                            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                                        </button>
+                                            variant="warning"
+                                        />
                                     </div>
                                 ) : (
                                     <span className="text-xs text-zinc-400">—</span>
@@ -370,24 +357,20 @@ export default function BranchesIndex({ branches, canManageBranches = false, fil
                         </td>
 
                         {canManageBranches && (
-                            <td data-label="Actions" className="px-4 py-3.5 align-top">
-                                <div className="flex items-center gap-1.5">
-                                    <button
-                                        type="button"
+                            <td data-label="Actions" className="px-4 py-3.5 align-top text-right whitespace-nowrap">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                    <ActionIconButton
+                                        icon={Edit3}
+                                        label={`Edit ${branch.name}`}
                                         onClick={() => openEdit(branch)}
-                                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50"
-                                    >
-                                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                                        <span>Edit</span>
-                                    </button>
-                                    <button
-                                        type="button"
+                                        variant="neutral"
+                                    />
+                                    <ActionIconButton
+                                        icon={Trash2}
+                                        label={`Delete ${branch.name}`}
                                         onClick={() => setDeletingBranch(branch)}
-                                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-                                        title="Delete branch"
-                                    >
-                                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                    </button>
+                                        variant="danger"
+                                    />
                                 </div>
                             </td>
                         )}

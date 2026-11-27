@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { CheckCircle2, Clock, Globe, KeyRound, Loader2, Search, Send, ShieldCheck, XCircle } from 'lucide-react';
+import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import ClientPaginationBar, { useClientPagination } from '@/Components/ClientPagination';
@@ -320,23 +321,19 @@ export default function AccessRequestsIndex({
                                 </td>
                                 <td data-label="Actions" className="px-4 py-3 text-right whitespace-nowrap">
                                     {req.status === 'pending' ? (
-                                        <div className="flex items-center justify-end gap-1.5">
-                                            <button
-                                                type="button"
+                                        <div className="inline-flex items-center justify-end gap-1.5">
+                                            <ActionIconButton
+                                                icon={CheckCircle2}
+                                                label="Approve Access Request"
                                                 onClick={() => openApproveModal(req)}
-                                                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
-                                            >
-                                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                                <span>Approve</span>
-                                            </button>
-                                            <button
-                                                type="button"
+                                                variant="successSolid"
+                                            />
+                                            <ActionIconButton
+                                                icon={XCircle}
+                                                label="Reject Access Request"
                                                 onClick={() => openRejectModal(req)}
-                                                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                                            >
-                                                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                                <span>Reject</span>
-                                            </button>
+                                                variant="danger"
+                                            />
                                         </div>
                                     ) : (
                                         <span className="text-xs text-slate-400">
@@ -493,13 +490,12 @@ export default function AccessRequestsIndex({
                                     </td>
                                     <td data-label="Actions" className="px-4 py-3 text-right">
                                         {req.status === 'pending' && (
-                                            <button
-                                                type="button"
+                                            <ActionIconButton
+                                                icon={XCircle}
+                                                label="Cancel Pending Request"
                                                 onClick={() => router.post(`/access-requests/${req.id}/cancel`)}
-                                                className="inline-flex min-h-[32px] items-center rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                                            >
-                                                Cancel
-                                            </button>
+                                                variant="neutral"
+                                            />
                                         )}
                                     </td>
                                 </tr>
