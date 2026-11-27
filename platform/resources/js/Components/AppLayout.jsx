@@ -344,11 +344,11 @@ export default function AppLayout({ title, subtitle, actions, children }) {
             {/* Collapsible Minimalist Desktop Left Sidebar */}
             <aside
                 aria-label="Sidebar navigation"
-                className={`relative hidden shrink-0 flex-col border-r border-zinc-200/80 bg-white transition-[width] duration-200 ease-in-out lg:sticky lg:top-0 lg:flex lg:h-screen ${
+                className={`relative z-30 hidden shrink-0 flex-col border-r border-zinc-200/80 bg-white transition-[width] duration-200 ease-in-out lg:sticky lg:top-0 lg:flex lg:h-screen ${
                     sidebarCollapsed ? 'w-[72px]' : 'w-64'
                 }`}
             >
-                {/* Edge Collapse / Expand Toggle Button */}
+                {/* Edge Collapse / Expand Toggle Button (anchored cleanly on header divider intersection) */}
                 <button
                     type="button"
                     onClick={toggleSidebar}
@@ -358,7 +358,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                     onBlur={hideTooltip}
                     aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                     aria-expanded={!sidebarCollapsed}
-                    className="absolute top-6 -right-3 z-30 flex h-6 w-6 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500 shadow-xs transition hover:border-zinc-400 hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-950"
+                    className="absolute top-[60px] -right-3 z-40 flex h-6 w-6 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500 shadow-sm transition hover:border-zinc-400 hover:bg-zinc-50 hover:text-zinc-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-1"
                 >
                     {sidebarCollapsed ? (
                         <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
