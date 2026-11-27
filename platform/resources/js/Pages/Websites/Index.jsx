@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Eye, KeyRound, Loader2, Plus, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { Eye, KeyRound, Loader2, Plus, RefreshCw, Search, ShieldCheck, Upload } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
+import CsvImportModal from '@/Components/CsvImportModal';
 import ModalDialog from '@/Components/ModalDialog';
 import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import Pagination from '@/Components/Pagination';
@@ -28,6 +29,7 @@ export default function WebsitesIndex({
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
+    const [showCsvImport, setShowCsvImport] = useState(false);
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/websites', {
         search: filters.search || '',
@@ -104,14 +106,24 @@ export default function WebsitesIndex({
             subtitle="Register WordPress & WooCommerce client sites, monitor connection health, and launch one-click admin sessions."
             actions={
                 user?.can_manage_websites ? (
-                    <button
-                        type="button"
-                        onClick={openCreateModal}
-                        className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
-                    >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        <span>Add Client Website</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setShowCsvImport(true)}
+                            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 text-sm font-semibold text-zinc-700 shadow-2xs hover:bg-zinc-50"
+                        >
+                            <Upload className="h-4 w-4" aria-hidden="true" />
+                            <span>CSV Import</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={openCreateModal}
+                            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
+                        >
+                            <Plus className="h-4 w-4" aria-hidden="true" />
+                            <span>Add Client Website</span>
+                        </button>
+                    </div>
                 ) : (
                     <Link
                         href="/access-requests"
@@ -600,6 +612,16 @@ export default function WebsitesIndex({
                     </div>
                 </form>
             </ModalDialog>
+
+            {user?.can_manage_websites && (
+                <CsvImportModal
+                    open={showCsvImport}
+                    onClose={() => setShowCsvImport(false)}
+                    resource="websites"
+                    defaultCompanyId={f.company_id}
+                    defaultBranchId={f.branch_id}
+                />
+            )}
         </AppLayout>
     );
 }

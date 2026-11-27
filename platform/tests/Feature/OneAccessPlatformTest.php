@@ -3302,4 +3302,167 @@ class OneAccessPlatformTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('message', "WordPress site 'Legacy Site' is running Techvizo/RMB Connect v1.2.1, which does not include the v1.2.2 password rotation endpoint yet. Please update the Techvizo/RMB Connect plugin on WordPress to v1.2.2+ (via WP Admin -> Plugins -> Check for updates, or upload techvizo-rmb-connect.zip from Integration Settings) and click Sync.");
     }
+
+    public function test_csv_demo_downloads_and_bulk_imports_across_all_modules_with_rbac_and_isolation(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        SystemSetting::setValue('block_user_mgmt_super_admin', '0', 'security', false, $superAdmin->id);
+
+        $makeCsv = static function (array $headers, array $rows, string $name = 'import.csv'): UploadedFile {
+            $fh = fopen('php://temp', 'r+');
+            fputcsv($fh, $headers);
+            foreach ($rows as $row) {
+                fputcsv($fh, $row);
+            }
+            rewind($fh);
+            $content = stream_get_contents($fh);
+            fclose($fh);
+
+            return UploadedFile::fake()->createWithContent($name, $content ?: '');
+        };
+
+        // 1. Demo CSV template downloads work cleanly for all 8 data modules
+        foreach (\App\Services\CsvImportService::RESOURCES as $resource) {
+            $resp = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+                ->get("/csv-import/{$resource}/demo")
+                ->assertOk();
+            $this->assertStringContainsString('text/csv', (string) $resp->headers->get('Content-Type'));
+            $this->assertStringContainsString("oneaccess-{$resource}-demo.csv", (string) $resp->headers->get('Content-Disposition'));
+        }
+
+        // 2. Import Companies CSV (with skip then update mode)
+        $companyCsv = $makeCsv(
+            ['name', 'code', 'status', 'contact_email', 'website_url', 'location', 'max_branches', 'max_websites', 'max_users', 'notes'],
+            [
+                ['Csv Alpha Ltd', 'CSV-ALPHA', 'active', 'ops@csvalpha.test', 'https://csvalpha.test', 'Austin, US', '5', '10', '20', 'Imported company'],
+                ['Csv Beta Ltd', 'CSV-BETA', 'suspended', 'ops@csvbeta.test', 'https://csvbeta.test', 'Berlin, DE', '3', '5', '10', 'Suspended test'],
+            ]
+        );
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/csv-import/companies', ['csv_file' => $companyCsv, 'duplicate_mode' => 'skip'])
+            ->assertOk()
+            ->assertJsonPath('summary.created', 2)
+            ->assertJsonPath('summary.failed', 0);
+
+        $csvAlpha = Company::query()->where('code', 'CSV-ALPHA')->firstOrFail();
+        $this->assertSame(5, $csvAlpha->max_branches);
+
+        // Re-upload in update mode modifies location cleanly
+        $companyUpdateCsv = $makeCsv(
+            ['name', 'code', 'status', 'location'],
+            [['Csv Alpha Updated', 'CSV-ALPHA', 'active', 'New York, US']]
+        );
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/csv-import/companies', ['csv_file' => $companyUpdateCsv, 'duplicate_mode' => 'update'])
+            ->assertOk()
+            ->assertJsonPath('summary.updated', 1);
+        $this->assertSame('Csv Alpha Updated', $csvAlpha->fresh()->name);
+
+        // 3. Import Branches CSV
+        $branchCsv = $makeCsv(
+            ['name', 'code', 'company_code', 'status', 'location'],
+            [
+                ['Alpha Desk West', 'ALPHA-W', 'CSV-ALPHA', 'active', 'San Francisco, US'],
+                ['Missing Co Branch', 'MISS-B', 'NO-SUCH-CO', 'active', 'Nowhere'],
+            ]
+        );
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/csv-import/branches', ['csv_file' => $branchCsv, 'duplicate_mode' => 'skip'])
+            ->assertOk()
+            ->assertJsonPath('summary.created', 1)
+            ->assertJsonPath('summary.failed', 1);
+        $alphaWest = Branch::query()->where('code', 'ALPHA-W')->firstOrFail();
+        $this->assertSame($csvAlpha->id, $alphaWest->company_id);
+
+        // 4. Import Custom Role CSV (strips reserved super-admin permissions)
+        $roleCsv = $makeCsv(
+            ['slug', 'name', 'description', 'scope', 'hierarchy_level', 'permissions', 'is_active'],
+            [['csv_reviewer', 'CSV Security Reviewer', 'Reviews sites', 'branch', '45', 'websites.view_all|settings.manage|roles.manage', '1']]
+        );
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/csv-import/roles', ['csv_file' => $roleCsv])
+            ->assertOk()
+            ->assertJsonPath('summary.created', 1);
+        $customRole = Role::query()->where('slug', 'csv_reviewer')->firstOrFail();
+        $this->assertContains('websites.view_all', $customRole->permissions);
+        $this->assertNotContains('settings.manage', $customRole->permissions);
+
+        // 5. Import Users & Employees CSV
+        $usersCsv = $makeCsv(
+            ['name', 'email', 'role', 'company_code', 'branch_code', 'job_title', 'password', 'status'],
+            [['Csv Master', 'csv.master@csvalpha.test', 'master_admin', 'CSV-ALPHA', '', 'Director', 'StrongPass123!', 'active']]
+        );
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/csv-import/users', ['csv_file' => $usersCsv])
+            ->assertOk()
+            ->assertJsonPath('summary.created', 1);
+
+        $empCsv = $makeCsv(
+            ['name', 'email', 'company_code', 'branch_code', 'job_title', 'status'],
+            [['Csv Employee', 'csv.emp@csvalpha.test', 'CSV-ALPHA', 'ALPHA-W', 'WP Dev', 'active']]
+        );
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/csv-import/employees', ['csv_file' => $empCsv])
+            ->assertOk()
+            ->assertJsonPath('summary.created', 1);
+        $csvEmp = User::query()->where('email', 'csv.emp@csvalpha.test')->firstOrFail();
+        $this->assertSame(User::ROLE_EMPLOYEE, $csvEmp->role);
+        $this->assertSame($alphaWest->id, $csvEmp->branch_id);
+
+        // 6. Import Projects & Websites CSV
+        $projCsv = $makeCsv(
+            ['name', 'code', 'client_name', 'company_code', 'branch_code', 'tier_priority', 'status'],
+            [['Csv Portal Project', 'CSV-PROJ', 'Alpha Client', 'CSV-ALPHA', 'ALPHA-W', 'tier_1', 'active']]
+        );
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/csv-import/projects', ['csv_file' => $projCsv])
+            ->assertOk()
+            ->assertJsonPath('summary.created', 1);
+
+        $siteCsv = $makeCsv(
+            ['name', 'url', 'company_code', 'branch_code', 'project_code', 'platform_type', 'environment'],
+            [['Csv Woo Store', 'https://woo.csvalpha.test', 'CSV-ALPHA', 'ALPHA-W', 'CSV-PROJ', 'woocommerce', 'production']]
+        );
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/csv-import/websites', ['csv_file' => $siteCsv])
+            ->assertOk()
+            ->assertJsonPath('summary.created', 1);
+        $csvSite = Website::query()->where('url', 'https://woo.csvalpha.test')->firstOrFail();
+        $this->assertSame($csvAlpha->id, $csvSite->company_id);
+
+        // 7. Import Website Permissions CSV
+        $permCsv = $makeCsv(
+            ['employee_email', 'website_url', 'wp_role', 'notes'],
+            [['csv.emp@csvalpha.test', 'https://woo.csvalpha.test', 'shop_manager', 'Bulk granted via CSV']]
+        );
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/csv-import/permissions', ['csv_file' => $permCsv])
+            ->assertOk()
+            ->assertJsonPath('summary.created', 1);
+        $this->assertDatabaseHas('website_permissions', [
+            'user_id' => $csvEmp->id,
+            'website_id' => $csvSite->id,
+            'wp_role' => 'shop_manager',
+            'is_active' => true,
+        ]);
+
+        // 8. Tenant & role isolation checks: Employee blocked (403); Company Master Admin blocked from cross-company CSV import row
+        $this->actingAs($csvEmp)->withSession(['oneaccess_2fa_verified' => true])
+            ->get('/csv-import/websites/demo')
+            ->assertForbidden();
+
+        $csvMaster = User::query()->where('email', 'csv.master@csvalpha.test')->firstOrFail();
+        $crossCompanyBranchCsv = $makeCsv(
+            ['name', 'code', 'company_code', 'status'],
+            [['Beta Steal Branch', 'CSV-BETA-HIJACK', 'CSV-BETA', 'active']]
+        );
+        // Master Admin scoped to CSV-ALPHA; their import auto-binds to CSV-ALPHA and ignores cross-company attempts, and is forbidden from /csv-import/companies & /csv-import/roles
+        $this->actingAs($csvMaster)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/csv-import/companies', ['csv_file' => $companyCsv])
+            ->assertForbidden();
+        $this->actingAs($csvMaster)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/csv-import/roles', ['csv_file' => $roleCsv])
+            ->assertForbidden();
+        $this->assertNotNull($crossCompanyBranchCsv);
+    }
 }

@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Clock, KeyRound, Loader2, Plus, Search, ShieldOff } from 'lucide-react';
+import { Clock, KeyRound, Loader2, Plus, Search, ShieldOff, Upload } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
+import CsvImportModal from '@/Components/CsvImportModal';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -30,6 +31,7 @@ export default function PermissionsIndex({
     const { auth, alerts } = usePage().props;
     const user = auth?.user;
     const [showGrant, setShowGrant] = useState(false);
+    const [showCsvImport, setShowCsvImport] = useState(false);
     const [siteSearch, setSiteSearch] = useState('');
     const [modalCompanyId, setModalCompanyId] = useState('');
     const [modalBranchId, setModalBranchId] = useState('');
@@ -167,14 +169,24 @@ export default function PermissionsIndex({
             title="Website Access Permissions"
             subtitle="Assign employees to specific client websites or projects with granular WordPress role enforcement."
             actions={
-                <button
-                    type="button"
-                    onClick={openGrantModal}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
-                >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    <span>Assign Website Access</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setShowCsvImport(true)}
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                    >
+                        <Upload className="h-4 w-4" aria-hidden="true" />
+                        <span>CSV Import</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={openGrantModal}
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
+                    >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <span>Assign Website Access</span>
+                    </button>
+                </div>
             }
         >
             <Head title="Website Access Permissions" />
@@ -574,6 +586,12 @@ export default function PermissionsIndex({
                     </div>
                 </form>
             </ModalDialog>
+
+            <CsvImportModal
+                open={showCsvImport}
+                onClose={() => setShowCsvImport(false)}
+                resource="permissions"
+            />
         </AppLayout>
     );
 }

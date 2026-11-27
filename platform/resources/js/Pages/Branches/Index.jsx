@@ -16,11 +16,13 @@ import {
     RefreshCw,
     Search,
     Trash2,
+    Upload,
     Users,
 } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
+import CsvImportModal from '@/Components/CsvImportModal';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -32,6 +34,7 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
+    const [showCsvImport, setShowCsvImport] = useState(false);
     const [editingBranch, setEditingBranch] = useState(null);
     const [rotatingBranch, setRotatingBranch] = useState(null);
     const [deletingBranch, setDeletingBranch] = useState(null);
@@ -139,14 +142,24 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
             subtitle="Organize sub-accounts by branch. Each branch isolates its own team, projects, websites, and dedicated WordPress Auto-Connect API key."
             actions={
                 canManageBranches && (
-                    <button
-                        type="button"
-                        onClick={() => setShowCreate(true)}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-zinc-800"
-                    >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        <span>New Branch</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setShowCsvImport(true)}
+                            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:bg-zinc-50"
+                        >
+                            <Upload className="h-4 w-4" aria-hidden="true" />
+                            <span>CSV Import</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setShowCreate(true)}
+                            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-zinc-800"
+                        >
+                            <Plus className="h-4 w-4" aria-hidden="true" />
+                            <span>New Branch</span>
+                        </button>
+                    </div>
                 )
             }
         >
@@ -794,6 +807,13 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                     </div>
                 </div>
             </ModalDialog>
+
+            <CsvImportModal
+                open={showCsvImport}
+                onClose={() => setShowCsvImport(false)}
+                resource="branches"
+                defaultCompanyId={f.company_id}
+            />
         </AppLayout>
     );
 }

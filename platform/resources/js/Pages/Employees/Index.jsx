@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Ban, Eye, Loader2, Lock, Search, ShieldCheck, Trash2, UserCheck, UserPlus } from 'lucide-react';
+import { Ban, Eye, Loader2, Lock, Search, ShieldCheck, Trash2, Upload, UserCheck, UserPlus } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
+import CsvImportModal from '@/Components/CsvImportModal';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
@@ -31,6 +32,7 @@ export default function EmployeesIndex({
     const user = auth?.user;
     const isUsersMode = directoryMode === 'users';
     const [showCreate, setShowCreate] = useState(false);
+    const [showCsvImport, setShowCsvImport] = useState(false);
     const [suspendTarget, setSuspendTarget] = useState(null);
     const [deleteTarget, setDeleteTarget] = useState(null);
     const isBlocked = Boolean(userManagementPolicy?.blocked);
@@ -135,14 +137,24 @@ export default function EmployeesIndex({
             actions={
                 canManageEmployees ? (
                     !isBlocked ? (
-                        <button
-                            type="button"
-                            onClick={openCreateModal}
-                            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white hover:bg-zinc-800"
-                        >
-                            <UserPlus className="h-4 w-4" aria-hidden="true" />
-                            <span>{isUsersMode ? 'Add User' : 'Add Employee'}</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setShowCsvImport(true)}
+                                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                            >
+                                <Upload className="h-4 w-4" aria-hidden="true" />
+                                <span>CSV Import</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={openCreateModal}
+                                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white hover:bg-zinc-800"
+                            >
+                                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                                <span>{isUsersMode ? 'Add User' : 'Add Employee'}</span>
+                            </button>
+                        </div>
                     ) : (
                         <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900">
                             <Lock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -641,6 +653,16 @@ export default function EmployeesIndex({
                     </div>
                 </div>
             </ModalDialog>
+
+            {canManageEmployees && !isBlocked && (
+                <CsvImportModal
+                    open={showCsvImport}
+                    onClose={() => setShowCsvImport(false)}
+                    resource={isUsersMode ? 'users' : 'employees'}
+                    defaultCompanyId={f.company_id}
+                    defaultBranchId={f.branch_id}
+                />
+            )}
         </AppLayout>
     );
 }

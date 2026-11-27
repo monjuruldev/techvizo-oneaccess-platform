@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { Eye, FolderPlus, Loader2, Search } from 'lucide-react';
+import { Eye, FolderPlus, Loader2, Search, Upload } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import BranchBadge, { buildBranchFilterOptions } from '@/Components/BranchBadge';
 import CompanyBadge, { buildCompanyFilterOptions } from '@/Components/CompanyBadge';
+import CsvImportModal from '@/Components/CsvImportModal';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
@@ -17,6 +18,7 @@ export default function ProjectsIndex({ projects, companies = [], branches = [],
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
+    const [showCsvImport, setShowCsvImport] = useState(false);
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/projects', {
         search: filters.search || '',
         status: filters.status || '',
@@ -74,14 +76,24 @@ export default function ProjectsIndex({ projects, companies = [], branches = [],
             subtitle="Group client websites under projects and delegate website access control to Team Leads."
             actions={
                 user?.can_create_projects && (
-                    <button
-                        type="button"
-                        onClick={openCreateModal}
-                        className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
-                    >
-                        <FolderPlus className="h-4 w-4" aria-hidden="true" />
-                        <span>New Project</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setShowCsvImport(true)}
+                            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            <Upload className="h-4 w-4" aria-hidden="true" />
+                            <span>CSV Import</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={openCreateModal}
+                            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-sky-600"
+                        >
+                            <FolderPlus className="h-4 w-4" aria-hidden="true" />
+                            <span>New Project</span>
+                        </button>
+                    </div>
                 )
             }
         >
@@ -329,6 +341,16 @@ export default function ProjectsIndex({ projects, companies = [], branches = [],
                     </div>
                 </form>
             </ModalDialog>
+
+            {user?.can_create_projects && (
+                <CsvImportModal
+                    open={showCsvImport}
+                    onClose={() => setShowCsvImport(false)}
+                    resource="projects"
+                    defaultCompanyId={f.company_id}
+                    defaultBranchId={f.branch_id}
+                />
+            )}
         </AppLayout>
     );
 }

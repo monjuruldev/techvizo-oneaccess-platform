@@ -20,10 +20,12 @@ import {
     Search,
     ShieldCheck,
     Trash2,
+    Upload,
     Users,
 } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import CsvImportModal from '@/Components/CsvImportModal';
 import ModalDialog from '@/Components/ModalDialog';
 import Pagination from '@/Components/Pagination';
 import PasswordInput from '@/Components/PasswordInput';
@@ -35,6 +37,7 @@ import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function CompaniesIndex({ companies, canManageCompanies = false, filters = {} }) {
     const [showCreate, setShowCreate] = useState(false);
+    const [showCsvImport, setShowCsvImport] = useState(false);
     const [editingCompany, setEditingCompany] = useState(null);
     const [suspendingCompany, setSuspendingCompany] = useState(null);
     const [rotatingCompany, setRotatingCompany] = useState(null);
@@ -167,14 +170,24 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
             subtitle="Multi-tenant company workspaces. Each company isolates its own Master Admin, branches, teams, projects, websites, and WordPress Auto-Connect key."
             actions={
                 canManageCompanies && (
-                    <button
-                        type="button"
-                        onClick={() => setShowCreate(true)}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-zinc-800"
-                    >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        <span>New Company</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setShowCsvImport(true)}
+                            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:bg-zinc-50"
+                        >
+                            <Upload className="h-4 w-4" aria-hidden="true" />
+                            <span>CSV Import</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setShowCreate(true)}
+                            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-zinc-800"
+                        >
+                            <Plus className="h-4 w-4" aria-hidden="true" />
+                            <span>New Company</span>
+                        </button>
+                    </div>
                 )
             }
         >
@@ -957,6 +970,12 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                     </div>
                 </div>
             </ModalDialog>
+
+            <CsvImportModal
+                open={showCsvImport}
+                onClose={() => setShowCsvImport(false)}
+                resource="companies"
+            />
         </AppLayout>
     );
 }

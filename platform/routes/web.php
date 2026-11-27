@@ -6,6 +6,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\TwoFactorController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\CompanyController;
+use App\Http\Controllers\CsvImportController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\InstallController;
@@ -53,6 +54,10 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
 
     // 1. Centralised Dashboard
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    // 1-alt. Universal CSV Import & Demo Template Downloads (Permission & scope checked per resource)
+    Route::get('/csv-import/{resource}/demo', [CsvImportController::class, 'downloadDemo'])->name('csv.demo');
+    Route::post('/csv-import/{resource}', [CsvImportController::class, 'import'])->name('csv.import');
 
     // 1a. Multi-Company Tenant Management (Server Super Admin & Server Admin)
     Route::middleware('permission:companies.view,companies.manage')->group(function (): void {
