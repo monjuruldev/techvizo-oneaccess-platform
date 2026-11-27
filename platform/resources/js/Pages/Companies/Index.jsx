@@ -34,12 +34,15 @@ import ResponsiveTable from '@/Components/ResponsiveTable';
 import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import ToggleSwitch from '@/Components/ToggleSwitch';
+import UniqueCodeInput from '@/Components/UniqueCodeInput';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function CompaniesIndex({ companies, canManageCompanies = false, filters = {} }) {
     const [showCreate, setShowCreate] = useState(false);
     const [showCsvImport, setShowCsvImport] = useState(false);
     const [editingCompany, setEditingCompany] = useState(null);
+    const [createCodeState, setCreateCodeState] = useState({ checking: false, hasConflict: false });
+    const [editCodeState, setEditCodeState] = useState({ checking: false, hasConflict: false });
     const [suspendingCompany, setSuspendingCompany] = useState(null);
     const [rotatingCompany, setRotatingCompany] = useState(null);
     const [deletingCompany, setDeletingCompany] = useState(null);
@@ -516,20 +519,17 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                             {createForm.errors.name && <p className="text-xs text-rose-600">{createForm.errors.name}</p>}
                         </div>
 
-                        <div className="space-y-1">
-                            <label htmlFor="create-co-code" className="block text-xs font-semibold text-zinc-700">
-                                Company Code (optional)
-                            </label>
-                            <input
-                                id="create-co-code"
-                                type="text"
-                                value={createForm.data.code}
-                                onChange={(e) => createForm.setData('code', e.target.value)}
-                                placeholder="Auto-generated if empty"
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase focus:border-zinc-950 focus:outline-none"
-                            />
-                            {createForm.errors.code && <p className="text-xs text-rose-600">{createForm.errors.code}</p>}
-                        </div>
+                        <UniqueCodeInput
+                            id="create-co-code"
+                            label="Company Code (optional)"
+                            entityType="company"
+                            value={createForm.data.code}
+                            onChange={(val) => createForm.setData('code', val)}
+                            active={showCreate}
+                            placeholder="Auto-generated if empty"
+                            serverError={createForm.errors.code}
+                            onValidityChange={setCreateCodeState}
+                        />
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -718,7 +718,7 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                         </button>
                         <button
                             type="submit"
-                            disabled={createForm.processing}
+                            disabled={createForm.processing || createCodeState.checking || createCodeState.hasConflict}
                             className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
                         >
                             {createForm.processing ? 'Creating…' : 'Create Company'}
@@ -749,18 +749,19 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                             />
                             {editForm.errors.name && <p className="text-xs text-rose-600">{editForm.errors.name}</p>}
                         </div>
-                        <div className="space-y-1">
-                            <label htmlFor="edit-co-code" className="block text-xs font-semibold text-zinc-700">Company Code *</label>
-                            <input
-                                id="edit-co-code"
-                                type="text"
-                                required
-                                value={editForm.data.code}
-                                onChange={(e) => editForm.setData('code', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase"
-                            />
-                            {editForm.errors.code && <p className="text-xs text-rose-600">{editForm.errors.code}</p>}
-                        </div>
+                        <UniqueCodeInput
+                            id="edit-co-code"
+                            label="Company Code *"
+                            entityType="company"
+                            value={editForm.data.code}
+                            onChange={(val) => editForm.setData('code', val)}
+                            ignoreId={editingCompany?.id}
+                            initialCode={editingCompany?.code || ''}
+                            active={Boolean(editingCompany)}
+                            required
+                            serverError={editForm.errors.code}
+                            onValidityChange={setEditCodeState}
+                        />
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -869,7 +870,7 @@ export default function CompaniesIndex({ companies, canManageCompanies = false, 
                         </button>
                         <button
                             type="submit"
-                            disabled={editForm.processing}
+                            disabled={editForm.processing || editCodeState.checking || editCodeState.hasConflict}
                             className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
                         >
                             {editForm.processing ? 'Saving…' : 'Save Changes'}

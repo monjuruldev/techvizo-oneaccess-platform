@@ -3563,4 +3563,205 @@ class OneAccessPlatformTest extends TestCase
                 ->where('branch.location', 'Marina Bay')
             );
     }
+
+    public function test_live_code_check_and_cross_entity_uniqueness_between_company_and_branch(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        $employee = $this->createUser(User::ROLE_EMPLOYEE, ['two_factor_email_enabled' => true]);
+
+        $company = Company::query()->create([
+            'name' => 'Alpha Tenant',
+            'code' => 'ALPHA-CO',
+            'status' => Company::STATUS_ACTIVE,
+        ]);
+
+        $branch = Branch::query()->create([
+            'company_id' => $company->id,
+            'name' => 'Alpha Dhaka',
+            'code' => 'ALPHA-BR',
+            'status' => Branch::STATUS_ACTIVE,
+        ]);
+
+        // Unpermitted user cannot probe code availability
+        $this->actingAs($employee)->withSession(['oneaccess_2fa_verified' => true])
+            ->getJson('/codes/check?type=company&code=ALPHA-CO')
+            ->assertForbidden();
+
+        // Same-entity & cross-entity checks (case-insensitive)
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->getJson('/codes/check?type=company&code=alpha-co')
+            ->assertOk()
+            ->assertJsonPath('available', false)
+            ->assertJsonPath('conflict_type', 'company');
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->getJson('/codes/check?type=branch&code=alpha-co')
+            ->assertOk()
+            ->assertJsonPath('available', false)
+            ->assertJsonPath('conflict_type', 'company');
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->getJson('/codes/check?type=company&code=alpha-br')
+            ->assertOk()
+            ->assertJsonPath('available', false)
+            ->assertJsonPath('conflict_type', 'branch');
+
+        // Editing self ignores own ID cleanly, yet still blocks cross-entity code
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->getJson("/codes/check?type=branch&code=ALPHA-BR&ignore_id={$branch->id}")
+            ->assertOk()
+            ->assertJsonPath('available', true);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->getJson("/codes/check?type=branch&code=ALPHA-CO&ignore_id={$branch->id}")
+            ->assertOk()
+            ->assertJsonPath('available', false)
+            ->assertJsonPath('conflict_type', 'company');
+
+        // Unused code across both tables succeeds
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->getJson('/codes/check?type=company&code=brand-new')
+            ->assertOk()
+            ->assertJsonPath('available', true)
+            ->assertJsonPath('normalized_code', 'BRAND-NEW');
+
+        // Server-side controllers reject company/branch code collisions on store & update
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/branches', [
+                'company_id' => $company->id,
+                'name' => 'Colliding Branch',
+                'code' => 'alpha-co',
+                'status' => 'active',
+            ])
+            ->assertSessionHasErrors('code');
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->post('/companies', [
+                'name' => 'Colliding Company',
+                'code' => 'alpha-br',
+                'status' => 'active',
+            ])
+            ->assertSessionHasErrors('code');
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->put("/branches/{$branch->id}", [
+                'company_id' => $company->id,
+                'name' => 'Alpha Dhaka',
+                'code' => 'ALPHA-CO',
+                'status' => 'active',
+            ])
+            ->assertSessionHasErrors('code');
+    }
+
+    public function test_csv_preflight_detects_unique_conflicts_and_overrides_resolve_them(): void
+    {
+        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN, ['two_factor_email_enabled' => true]);
+        SystemSetting::setValue('block_user_mgmt_super_admin', '0', 'security', false, $superAdmin->id);
+
+        $company = Company::query()->create([
+            'name' => 'Existing Corp',
+            'code' => 'EXIST-CO',
+            'status' => Company::STATUS_ACTIVE,
+        ]);
+
+        Branch::query()->create([
+            'company_id' => $company->id,
+            'name' => 'Existing Branch',
+            'code' => 'EXIST-BR',
+            'status' => Branch::STATUS_ACTIVE,
+        ]);
+
+        $makeCsv = static function (array $headers, array $rows, string $name = 'upload.csv'): UploadedFile {
+            $fh = fopen('php://temp', 'r+');
+            fputcsv($fh, $headers);
+            foreach ($rows as $row) {
+                fputcsv($fh, $row);
+            }
+            rewind($fh);
+            $content = stream_get_contents($fh);
+            fclose($fh);
+
+            return UploadedFile::fake()->createWithContent($name, $content ?: '');
+        };
+
+        // Branch CSV with cross-entity company code + existing branch code + intra-CSV duplicate
+        $branchCsv = $makeCsv(
+            ['name', 'code', 'company_code', 'status'],
+            [
+                ['Cross Collision Desk', 'EXIST-CO', 'EXIST-CO', 'active'],
+                ['Same Branch Match', 'EXIST-BR', 'EXIST-CO', 'active'],
+                ['Brand New Desk', 'NEW-BR-1', 'EXIST-CO', 'active'],
+                ['Duplicate In Csv Desk', 'NEW-BR-1', 'EXIST-CO', 'active'],
+            ]
+        );
+
+        $preflight = $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->postJson('/csv-import/branches/preflight', ['csv_file' => $branchCsv])
+            ->assertOk()
+            ->assertJsonPath('has_conflicts', true)
+            ->assertJsonPath('has_blocking_conflicts', true);
+
+        $conflicts = $preflight->json('conflicts');
+        $this->assertCount(3, $conflicts);
+        $this->assertSame('cross_entity', $conflicts[0]['conflict_type']);
+        $this->assertTrue($conflicts[0]['blocking']);
+        $this->assertSame('existing_record', $conflicts[1]['conflict_type']);
+        $this->assertFalse($conflicts[1]['blocking']);
+        $this->assertSame('duplicate_in_csv', $conflicts[2]['conflict_type']);
+
+        // Importing directly with require_unique rejects matching & cross-entity codes cleanly
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->postJson('/csv-import/branches', [
+                'csv_file' => $branchCsv,
+                'duplicate_mode' => 'require_unique',
+            ])
+            ->assertOk()
+            ->assertJsonPath('summary.created', 1)
+            ->assertJsonPath('summary.failed', 3);
+
+        // User edits conflicting codes inline via overrides -> preflight passes cleanly with 0 conflicts
+        $overrides = json_encode([
+            '2' => ['code' => 'FIXED-BR-101'],
+            '3' => ['code' => 'FIXED-BR-102'],
+            '5' => ['code' => 'FIXED-BR-103'],
+        ]);
+
+        // Re-create branch NEW-BR-1 fresh on clean company scenario for full clean import verification
+        Branch::query()->where('code', 'NEW-BR-1')->delete();
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->postJson('/csv-import/branches/preflight', [
+                'csv_file' => $branchCsv,
+                'overrides' => $overrides,
+            ])
+            ->assertOk()
+            ->assertJsonPath('has_conflicts', false)
+            ->assertJsonPath('has_blocking_conflicts', false);
+
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->postJson('/csv-import/branches', [
+                'csv_file' => $branchCsv,
+                'duplicate_mode' => 'require_unique',
+                'overrides' => $overrides,
+            ])
+            ->assertOk()
+            ->assertJsonPath('summary.created', 4)
+            ->assertJsonPath('summary.failed', 0);
+
+        $this->assertDatabaseHas('branches', ['code' => 'FIXED-BR-101']);
+        $this->assertDatabaseHas('branches', ['code' => 'FIXED-BR-102']);
+        $this->assertDatabaseHas('branches', ['code' => 'FIXED-BR-103']);
+
+        // Email uniqueness preflight on Users CSV
+        $existingUser = $this->createUser(User::ROLE_EMPLOYEE);
+        $userCsv = $makeCsv(
+            ['name', 'email', 'role', 'company_code', 'branch_code'],
+            [['Dup User', $existingUser->email, 'employee', 'EXIST-CO', 'EXIST-BR']]
+        );
+        $this->actingAs($superAdmin)->withSession(['oneaccess_2fa_verified' => true])
+            ->postJson('/csv-import/users/preflight', ['csv_file' => $userCsv])
+            ->assertOk()
+            ->assertJsonPath('has_conflicts', true)
+            ->assertJsonPath('conflicts.0.field', 'email');
+    }
 }

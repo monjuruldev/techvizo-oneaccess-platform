@@ -41,6 +41,7 @@ import OneClickLoginButton from '@/Components/OneClickLoginButton';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
+import UniqueCodeInput from '@/Components/UniqueCodeInput';
 import WpSecurityPolicyCard from '@/Components/WpSecurityPolicyCard';
 
 function QuotaBar({ count, limit, tone = 'bg-zinc-900' }) {
@@ -78,6 +79,9 @@ export default function CompaniesShow({
     const [showNewBranch, setShowNewBranch] = useState(false);
     const [showCsvBranchImport, setShowCsvBranchImport] = useState(false);
     const [editingBranch, setEditingBranch] = useState(null);
+    const [editCoCodeState, setEditCoCodeState] = useState({ checking: false, hasConflict: false });
+    const [createBrCodeState, setCreateBrCodeState] = useState({ checking: false, hasConflict: false });
+    const [editBrCodeState, setEditBrCodeState] = useState({ checking: false, hasConflict: false });
     const [rotatingBranch, setRotatingBranch] = useState(null);
     const [deletingBranch, setDeletingBranch] = useState(null);
     const [copiedBranchId, setCopiedBranchId] = useState(null);
@@ -1162,18 +1166,19 @@ export default function CompaniesShow({
                             />
                             {editForm.errors.name && <p className="text-xs text-rose-600">{editForm.errors.name}</p>}
                         </div>
-                        <div className="space-y-1">
-                            <label htmlFor="ed-co-code" className="block text-xs font-semibold text-zinc-700">Company Code *</label>
-                            <input
-                                id="ed-co-code"
-                                type="text"
-                                required
-                                value={editForm.data.code}
-                                onChange={(e) => editForm.setData('code', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase"
-                            />
-                            {editForm.errors.code && <p className="text-xs text-rose-600">{editForm.errors.code}</p>}
-                        </div>
+                        <UniqueCodeInput
+                            id="ed-co-code"
+                            label="Company Code *"
+                            entityType="company"
+                            value={editForm.data.code}
+                            onChange={(val) => editForm.setData('code', val)}
+                            ignoreId={company.id}
+                            initialCode={company.code || ''}
+                            active={showEdit}
+                            required
+                            serverError={editForm.errors.code}
+                            onValidityChange={setEditCoCodeState}
+                        />
                     </div>
 
                     <div className="space-y-1">
@@ -1277,7 +1282,7 @@ export default function CompaniesShow({
                         <button type="button" onClick={() => setShowEdit(false)} className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700">
                             Cancel
                         </button>
-                        <button type="submit" disabled={editForm.processing} className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60">
+                        <button type="submit" disabled={editForm.processing || editCoCodeState.checking || editCoCodeState.hasConflict} className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60">
                             {editForm.processing ? 'Saving…' : 'Save Changes'}
                         </button>
                     </div>
@@ -1308,18 +1313,17 @@ export default function CompaniesShow({
                             />
                             {branchForm.errors.name && <p className="text-xs text-rose-600">{branchForm.errors.name}</p>}
                         </div>
-                        <div className="space-y-1">
-                            <label htmlFor="cb-code" className="block text-xs font-semibold text-zinc-700">Branch Code (optional)</label>
-                            <input
-                                id="cb-code"
-                                type="text"
-                                value={branchForm.data.code}
-                                onChange={(e) => branchForm.setData('code', e.target.value)}
-                                placeholder="Auto-generated"
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase"
-                            />
-                            {branchForm.errors.code && <p className="text-xs text-rose-600">{branchForm.errors.code}</p>}
-                        </div>
+                        <UniqueCodeInput
+                            id="cb-code"
+                            label="Branch Code (optional)"
+                            entityType="branch"
+                            value={branchForm.data.code}
+                            onChange={(val) => branchForm.setData('code', val)}
+                            active={showNewBranch}
+                            placeholder="Auto-generated"
+                            serverError={branchForm.errors.code}
+                            onValidityChange={setCreateBrCodeState}
+                        />
                     </div>
 
                     <CountryRegionFields
@@ -1355,7 +1359,7 @@ export default function CompaniesShow({
                         <button type="button" onClick={() => setShowNewBranch(false)} className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700">
                             Cancel
                         </button>
-                        <button type="submit" disabled={branchForm.processing} className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60">
+                        <button type="submit" disabled={branchForm.processing || createBrCodeState.checking || createBrCodeState.hasConflict} className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60">
                             {branchForm.processing ? 'Creating…' : 'Create Branch'}
                         </button>
                     </div>
@@ -1459,18 +1463,19 @@ export default function CompaniesShow({
                             />
                             {editBranchForm.errors.name && <p className="text-xs text-rose-600">{editBranchForm.errors.name}</p>}
                         </div>
-                        <div className="space-y-1">
-                            <label htmlFor="ceb-code" className="block text-xs font-semibold text-zinc-700">Branch Code *</label>
-                            <input
-                                id="ceb-code"
-                                type="text"
-                                required
-                                value={editBranchForm.data.code}
-                                onChange={(e) => editBranchForm.setData('code', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase"
-                            />
-                            {editBranchForm.errors.code && <p className="text-xs text-rose-600">{editBranchForm.errors.code}</p>}
-                        </div>
+                        <UniqueCodeInput
+                            id="ceb-code"
+                            label="Branch Code *"
+                            entityType="branch"
+                            value={editBranchForm.data.code}
+                            onChange={(val) => editBranchForm.setData('code', val)}
+                            ignoreId={editingBranch?.id}
+                            initialCode={editingBranch?.code || ''}
+                            active={Boolean(editingBranch)}
+                            required
+                            serverError={editBranchForm.errors.code}
+                            onValidityChange={setEditBrCodeState}
+                        />
                     </div>
 
                     <CountryRegionFields
@@ -1519,7 +1524,7 @@ export default function CompaniesShow({
                         <button type="button" onClick={() => setEditingBranch(null)} className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700">
                             Cancel
                         </button>
-                        <button type="submit" disabled={editBranchForm.processing} className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60">
+                        <button type="submit" disabled={editBranchForm.processing || editBrCodeState.checking || editBrCodeState.hasConflict} className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60">
                             {editBranchForm.processing ? 'Saving…' : 'Save Changes'}
                         </button>
                     </div>

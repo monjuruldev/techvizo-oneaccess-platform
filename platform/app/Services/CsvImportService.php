@@ -35,6 +35,7 @@ class CsvImportService
     public function __construct(
         private readonly SigningService $signer,
         private readonly AuditLogger $audit,
+        private readonly CodeUniquenessService $codes,
     ) {}
 
     public function isValidResource(string $resource): bool
@@ -161,6 +162,329 @@ class CsvImportService
     }
 
     /**
+     * Inspect an uploaded CSV before importing to detect any unique field collisions
+     * (cross-entity company/branch codes, existing DB records, or duplicates within the CSV).
+     *
+     * @param  array<string, mixed>  $context
+     * @return array{
+     *   resource: string,
+     *   total_rows: int,
+     *   unique_field: ?string,
+     *   has_conflicts: bool,
+     *   has_blocking_conflicts: bool,
+     *   conflicts: array<int, array<string, mixed>>
+     * }
+     */
+    public function preflight(User $actor, string $resource, UploadedFile $file, array $context = []): array
+    {
+        $this->authorize($actor, $resource);
+
+        $parsed = $this->parseCsvFile($file);
+        $rows = $parsed['rows'];
+        $overrides = is_array($context['overrides'] ?? null) ? $context['overrides'] : [];
+
+        $uniqueField = match ($resource) {
+            'companies', 'branches', 'projects' => 'code',
+            'users', 'employees' => 'email',
+            'websites' => 'url',
+            'roles' => 'slug',
+            default => null,
+        };
+
+        $conflicts = [];
+        $seen = [];
+        $reservedCodes = [];
+
+        foreach ($rows as $entry) {
+            $lineNo = $entry['line'];
+            $row = $entry['data'];
+            $rowKey = (string) $lineNo;
+            if (isset($overrides[$rowKey]) && is_array($overrides[$rowKey])) {
+                foreach ($overrides[$rowKey] as $col => $val) {
+                    $row[(string) $col] = trim((string) $val);
+                }
+            }
+
+            if ($uniqueField === null) {
+                continue;
+            }
+
+            $label = $this->guessIdentifier($row);
+
+            if ($resource === 'companies' || $resource === 'branches') {
+                $name = (string) ($row['name'] ?? '');
+                $rawCode = trim((string) ($row['code'] ?? ''));
+                $code = $rawCode !== ''
+                    ? $this->codes->normalize($rawCode)
+                    : $this->codes->normalize($name);
+
+                if ($code === '') {
+                    continue;
+                }
+
+                if (isset($seen[$code])) {
+                    $suggested = $this->codes->suggestAvailableCode($code, $reservedCodes + $seen);
+                    $reservedCodes[$suggested] = true;
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'code',
+                        'identifier' => $label,
+                        'current_value' => $code,
+                        'conflict_type' => 'duplicate_in_csv',
+                        'blocking' => true,
+                        'suggested_value' => $suggested,
+                        'message' => "Duplicate code '{$code}' in CSV (also on row {$seen[$code]}). Every company and branch code must be unique.",
+                    ];
+                    continue;
+                }
+                $seen[$code] = $lineNo;
+                $reservedCodes[$code] = true;
+
+                $entityType = $resource === 'companies'
+                    ? CodeUniquenessService::ENTITY_COMPANY
+                    : CodeUniquenessService::ENTITY_BRANCH;
+
+                $check = $this->codes->check($entityType, $code);
+                if (! $check['available']) {
+                    $isCrossEntity = $check['conflict_type'] !== $entityType;
+                    $suggested = $this->codes->suggestAvailableCode($code, $reservedCodes);
+                    $reservedCodes[$suggested] = true;
+
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'code',
+                        'identifier' => $label,
+                        'current_value' => $code,
+                        'conflict_type' => $isCrossEntity ? 'cross_entity' : 'existing_record',
+                        'blocking' => $isCrossEntity,
+                        'suggested_value' => $suggested,
+                        'message' => $check['message'],
+                    ];
+                }
+                continue;
+            }
+
+            if ($resource === 'users' || $resource === 'employees') {
+                $email = strtolower(trim((string) ($row['email'] ?? '')));
+                if ($email === '') {
+                    continue;
+                }
+                if (isset($seen[$email])) {
+                    $suggested = $this->suggestUniqueEmail($email, $reservedCodes + $seen);
+                    $reservedCodes[$suggested] = true;
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'email',
+                        'identifier' => $label,
+                        'current_value' => $email,
+                        'conflict_type' => 'duplicate_in_csv',
+                        'blocking' => true,
+                        'suggested_value' => $suggested,
+                        'message' => "Duplicate email '{$email}' in CSV (also on row {$seen[$email]}). User emails must be unique.",
+                    ];
+                    continue;
+                }
+                $seen[$email] = $lineNo;
+                $reservedCodes[$email] = true;
+
+                if (User::query()->where('email', $email)->exists()) {
+                    $suggested = $this->suggestUniqueEmail($email, $reservedCodes);
+                    $reservedCodes[$suggested] = true;
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'email',
+                        'identifier' => $label,
+                        'current_value' => $email,
+                        'conflict_type' => 'existing_record',
+                        'blocking' => false,
+                        'suggested_value' => $suggested,
+                        'message' => "Email '{$email}' already belongs to an existing user.",
+                    ];
+                }
+                continue;
+            }
+
+            if ($resource === 'projects') {
+                $rawCode = trim((string) ($row['code'] ?? ''));
+                if ($rawCode === '') {
+                    continue;
+                }
+                $code = $this->codes->normalize($rawCode);
+                if ($code === '') {
+                    continue;
+                }
+                if (isset($seen[$code])) {
+                    $suggested = $this->suggestProjectCode($code, $reservedCodes + $seen);
+                    $reservedCodes[$suggested] = true;
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'code',
+                        'identifier' => $label,
+                        'current_value' => $code,
+                        'conflict_type' => 'duplicate_in_csv',
+                        'blocking' => true,
+                        'suggested_value' => $suggested,
+                        'message' => "Duplicate project code '{$code}' in CSV (also on row {$seen[$code]}).",
+                    ];
+                    continue;
+                }
+                $seen[$code] = $lineNo;
+                $reservedCodes[$code] = true;
+
+                if (Project::query()->whereRaw('UPPER(code) = ?', [$code])->exists()) {
+                    $suggested = $this->suggestProjectCode($code, $reservedCodes);
+                    $reservedCodes[$suggested] = true;
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'code',
+                        'identifier' => $label,
+                        'current_value' => $code,
+                        'conflict_type' => 'existing_record',
+                        'blocking' => false,
+                        'suggested_value' => $suggested,
+                        'message' => "Project code '{$code}' already exists in OneAccess.",
+                    ];
+                }
+                continue;
+            }
+
+            if ($resource === 'websites') {
+                $url = rtrim(trim((string) ($row['url'] ?? '')), '/');
+                if ($url === '') {
+                    continue;
+                }
+                $urlKey = strtolower($url);
+                if (isset($seen[$urlKey])) {
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'url',
+                        'identifier' => $label,
+                        'current_value' => $url,
+                        'conflict_type' => 'duplicate_in_csv',
+                        'blocking' => true,
+                        'suggested_value' => '',
+                        'message' => "Duplicate website URL '{$url}' in CSV (also on row {$seen[$urlKey]}).",
+                    ];
+                    continue;
+                }
+                $seen[$urlKey] = $lineNo;
+
+                if (Website::query()->where('url', $url)->exists()) {
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'url',
+                        'identifier' => $label,
+                        'current_value' => $url,
+                        'conflict_type' => 'existing_record',
+                        'blocking' => false,
+                        'suggested_value' => '',
+                        'message' => "Website URL '{$url}' already exists in OneAccess.",
+                    ];
+                }
+                continue;
+            }
+
+            if ($resource === 'roles') {
+                $name = (string) ($row['name'] ?? '');
+                $slug = ! empty($row['slug'])
+                    ? strtolower(trim((string) $row['slug']))
+                    : Str::slug($name, '_');
+                if ($slug === '' || $slug === User::ROLE_SUPER_ADMIN) {
+                    continue;
+                }
+                if (isset($seen[$slug])) {
+                    $suggested = $this->suggestRoleSlug($slug, $reservedCodes + $seen);
+                    $reservedCodes[$suggested] = true;
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'slug',
+                        'identifier' => $label,
+                        'current_value' => $slug,
+                        'conflict_type' => 'duplicate_in_csv',
+                        'blocking' => true,
+                        'suggested_value' => $suggested,
+                        'message' => "Duplicate role slug '{$slug}' in CSV (also on row {$seen[$slug]}).",
+                    ];
+                    continue;
+                }
+                $seen[$slug] = $lineNo;
+                $reservedCodes[$slug] = true;
+
+                if (Role::query()->where('slug', $slug)->exists()) {
+                    $suggested = $this->suggestRoleSlug($slug, $reservedCodes);
+                    $reservedCodes[$suggested] = true;
+                    $conflicts[] = [
+                        'row' => $lineNo,
+                        'field' => 'slug',
+                        'identifier' => $label,
+                        'current_value' => $slug,
+                        'conflict_type' => 'existing_record',
+                        'blocking' => false,
+                        'suggested_value' => $suggested,
+                        'message' => "Role slug '{$slug}' already exists in OneAccess.",
+                    ];
+                }
+            }
+        }
+
+        return [
+            'resource' => $resource,
+            'total_rows' => count($rows),
+            'unique_field' => $uniqueField,
+            'has_conflicts' => $conflicts !== [],
+            'has_blocking_conflicts' => collect($conflicts)->contains(fn (array $c) => (bool) ($c['blocking'] ?? false)),
+            'conflicts' => array_slice($conflicts, 0, 100),
+        ];
+    }
+
+    private function suggestUniqueEmail(string $email, array $reserved = []): string
+    {
+        if (! str_contains($email, '@')) {
+            return $email;
+        }
+        [$local, $domain] = explode('@', $email, 2);
+        $baseLocal = preg_replace('/\+\d+$/', '', $local) ?: $local;
+        $n = 2;
+        while ($n < 500) {
+            $candidate = "{$baseLocal}+{$n}@{$domain}";
+            if (! isset($reserved[$candidate]) && ! User::query()->where('email', $candidate)->exists()) {
+                return $candidate;
+            }
+            $n++;
+        }
+
+        return $baseLocal.'+'.random_int(1000, 9999).'@'.$domain;
+    }
+
+    private function suggestProjectCode(string $baseCode, array $reserved = []): string
+    {
+        $n = 2;
+        while ($n < 500) {
+            $candidate = mb_substr($baseCode, 0, 44).'-'.$n;
+            if (! isset($reserved[$candidate]) && ! Project::query()->whereRaw('UPPER(code) = ?', [$candidate])->exists()) {
+                return $candidate;
+            }
+            $n++;
+        }
+
+        return mb_substr($baseCode, 0, 40).'-'.random_int(1000, 9999);
+    }
+
+    private function suggestRoleSlug(string $baseSlug, array $reserved = []): string
+    {
+        $n = 2;
+        while ($n < 500) {
+            $candidate = mb_substr($baseSlug, 0, 58).'_'.$n;
+            if (! isset($reserved[$candidate]) && ! Role::query()->where('slug', $candidate)->exists()) {
+                return $candidate;
+            }
+            $n++;
+        }
+
+        return mb_substr($baseSlug, 0, 54).'_'.random_int(1000, 9999);
+    }
+
+    /**
      * Parse and import a CSV upload for the given resource under the actor's exact tenant/RBAC rules.
      *
      * @param  array<string, mixed>  $context
@@ -177,7 +501,9 @@ class CsvImportService
     {
         $this->authorize($actor, $resource);
 
-        $duplicateMode = ($context['duplicate_mode'] ?? 'skip') === 'update' ? 'update' : 'skip';
+        $rawMode = (string) ($context['duplicate_mode'] ?? 'skip');
+        $duplicateMode = in_array($rawMode, ['skip', 'update', 'require_unique'], true) ? $rawMode : 'skip';
+        $overrides = is_array($context['overrides'] ?? null) ? $context['overrides'] : [];
         $parsed = $this->parseCsvFile($file);
         $rows = $parsed['rows'];
 
@@ -189,6 +515,12 @@ class CsvImportService
         foreach ($rows as $rowEntry) {
             $lineNo = $rowEntry['line'];
             $row = $rowEntry['data'];
+            $rowKey = (string) $lineNo;
+            if (isset($overrides[$rowKey]) && is_array($overrides[$rowKey])) {
+                foreach ($overrides[$rowKey] as $col => $val) {
+                    $row[(string) $col] = trim((string) $val);
+                }
+            }
 
             try {
                 $outcome = match ($resource) {
@@ -378,11 +710,21 @@ class CsvImportService
             throw new \InvalidArgumentException('Missing required column: name.');
         }
 
-        $code = ! empty($row['code'])
-            ? Str::upper(Str::slug($row['code'], '-'))
-            : Str::upper(Str::slug($name, '-'));
+        $explicitCode = trim((string) ($row['code'] ?? ''));
+        $code = $explicitCode !== ''
+            ? $this->codes->normalize($explicitCode)
+            : $this->codes->normalize($name);
         if ($code === '') {
             $code = 'COMP-'.random_int(100, 999);
+            while ($this->codes->existsAnywhere($code)) {
+                $code = 'COMP-'.random_int(1000, 9999);
+            }
+        } elseif ($explicitCode === '' && Branch::query()->whereRaw('UPPER(code) = ?', [$code])->exists()) {
+            $code = $this->codes->suggestAvailableCode($code);
+        }
+
+        if (Branch::query()->whereRaw('UPPER(code) = ?', [$code])->exists()) {
+            throw new \InvalidArgumentException("Company code '{$code}' already belongs to an existing branch. Company code and branch code cannot be the same.");
         }
 
         $status = strtolower($row['status'] ?? Company::STATUS_ACTIVE) ?: Company::STATUS_ACTIVE;
@@ -400,8 +742,11 @@ class CsvImportService
             throw new \InvalidArgumentException("Invalid website_url '{$websiteUrl}'.");
         }
 
-        $existing = Company::query()->where('code', $code)->first();
+        $existing = Company::query()->whereRaw('UPPER(code) = ?', [$code])->first();
         if ($existing) {
+            if ($duplicateMode === 'require_unique') {
+                throw new \InvalidArgumentException("Company code '{$code}' already exists — change this code to a unique value.");
+            }
             if ($duplicateMode === 'skip') {
                 return 'skipped';
             }
@@ -518,11 +863,21 @@ class CsvImportService
         }
 
         $company = $this->resolveCompanyFromRow($actor, $row, $context);
-        $code = ! empty($row['code'])
-            ? Str::upper(Str::slug($row['code'], '-'))
-            : Str::upper(Str::slug($name, '-'));
+        $explicitCode = trim((string) ($row['code'] ?? ''));
+        $code = $explicitCode !== ''
+            ? $this->codes->normalize($explicitCode)
+            : $this->codes->normalize($name);
         if ($code === '') {
             $code = 'BR-'.random_int(100, 999);
+            while ($this->codes->existsAnywhere($code)) {
+                $code = 'BR-'.random_int(1000, 9999);
+            }
+        } elseif ($explicitCode === '' && Company::query()->whereRaw('UPPER(code) = ?', [$code])->exists()) {
+            $code = $this->codes->suggestAvailableCode($code);
+        }
+
+        if (Company::query()->whereRaw('UPPER(code) = ?', [$code])->exists()) {
+            throw new \InvalidArgumentException("Branch code '{$code}' already belongs to an existing company. Company code and branch code cannot be the same.");
         }
 
         $status = strtolower($row['status'] ?? Branch::STATUS_ACTIVE) ?: Branch::STATUS_ACTIVE;
@@ -535,10 +890,13 @@ class CsvImportService
             throw new \InvalidArgumentException("Invalid contact_email '{$email}'.");
         }
 
-        $existing = Branch::query()->where('code', $code)->first();
+        $existing = Branch::query()->whereRaw('UPPER(code) = ?', [$code])->first();
         if ($existing) {
             if (! $actor->canAccessCompany($existing->company_id)) {
                 throw new HttpException(403, "Branch '{$code}' belongs to another company.");
+            }
+            if ($duplicateMode === 'require_unique') {
+                throw new \InvalidArgumentException("Branch code '{$code}' already exists — change this code to a unique value.");
             }
             if ($duplicateMode === 'skip') {
                 return 'skipped';
@@ -642,6 +1000,9 @@ class CsvImportService
             if (! $actor->isSuperAdmin() && $existing->id !== $actor->id && $existing->roleHierarchyLevel() > $actor->roleHierarchyLevel()) {
                 throw new HttpException(403, "Cannot modify '{$email}' (higher role hierarchy).");
             }
+            if ($duplicateMode === 'require_unique') {
+                throw new \InvalidArgumentException("Email '{$email}' already belongs to an existing user — change it to a unique email.");
+            }
             if ($duplicateMode === 'skip') {
                 return 'skipped';
             }
@@ -725,6 +1086,9 @@ class CsvImportService
         if ($existing) {
             if (! $actor->canAccessCompany($existing->company_id) || ! $actor->canAccessBranch($existing->branch_id, $existing->company_id)) {
                 throw new HttpException(403, "Project '{$code}' belongs to another company or branch.");
+            }
+            if ($duplicateMode === 'require_unique') {
+                throw new \InvalidArgumentException("Project code '{$code}' already exists — change this code to a unique value.");
             }
             if ($duplicateMode === 'skip') {
                 return 'skipped';
@@ -814,6 +1178,9 @@ class CsvImportService
         if ($existing) {
             if (! $actor->canAccessCompany($existing->company_id) || ! $actor->canAccessBranch($existing->branch_id, $existing->company_id)) {
                 throw new HttpException(403, "Website '{$rawUrl}' belongs to another company or branch.");
+            }
+            if ($duplicateMode === 'require_unique') {
+                throw new \InvalidArgumentException("Website URL '{$rawUrl}' already exists — change this URL to a unique value.");
             }
             if ($duplicateMode === 'skip') {
                 return 'skipped';
@@ -988,6 +1355,9 @@ class CsvImportService
 
         $existing = Role::query()->where('slug', $slug)->first();
         if ($existing) {
+            if ($duplicateMode === 'require_unique') {
+                throw new \InvalidArgumentException("Role slug '{$slug}' already exists — change this slug to a unique value.");
+            }
             if ($duplicateMode === 'skip') {
                 return 'skipped';
             }

@@ -5,6 +5,9 @@ import {
     CheckCircle2,
     Download,
     FileSpreadsheet,
+    Loader2,
+    RefreshCw,
+    Sparkles,
     Trash2,
     Upload,
 } from 'lucide-react';
@@ -76,7 +79,11 @@ export default function CsvImportModal({
     const fileInputRef = useRef(null);
     const [file, setFile] = useState(null);
     const [isDragging, setIsDragging] = useState(false);
-    const [duplicateMode, setDuplicateMode] = useState('skip');
+    const [duplicateMode, setDuplicateMode] = useState('require_unique');
+    const [checkingPreflight, setCheckingPreflight] = useState(false);
+    const [preflight, setPreflight] = useState(null);
+    const [overrides, setOverrides] = useState({});
+    const [dirtyOverrides, setDirtyOverrides] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState('');
     const [summary, setSummary] = useState(null);
@@ -84,6 +91,10 @@ export default function CsvImportModal({
     const resetState = () => {
         setFile(null);
         setIsDragging(false);
+        setCheckingPreflight(false);
+        setPreflight(null);
+        setOverrides({});
+        setDirtyOverrides(false);
         setError('');
         setSummary(null);
         if (fileInputRef.current) {
@@ -102,6 +113,49 @@ export default function CsvImportModal({
         onClose();
     };
 
+    const runPreflight = async (targetFile, nextOverrides = {}) => {
+        if (!targetFile) return null;
+        setCheckingPreflight(true);
+        setError('');
+
+        try {
+            const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const fd = new FormData();
+            fd.append('csv_file', targetFile);
+            if (Object.keys(nextOverrides).length > 0) {
+                fd.append('overrides', JSON.stringify(nextOverrides));
+            }
+
+            const res = await fetch(`/csv-import/${resource}/preflight`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': csrf,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: fd,
+            });
+
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                const msg = data?.errors?.csv_file?.[0] || data?.message || `CSV check failed (HTTP ${res.status}).`;
+                setError(msg);
+                setPreflight(null);
+                return null;
+            }
+
+            setPreflight(data);
+            setDirtyOverrides(false);
+            return data;
+        } catch {
+            setError('Network error occurred while checking CSV uniqueness.');
+            return null;
+        } finally {
+            setCheckingPreflight(false);
+        }
+    };
+
     const acceptSelectedFile = (candidate) => {
         if (!candidate) return;
         const nameLower = String(candidate.name || '').toLowerCase();
@@ -115,7 +169,11 @@ export default function CsvImportModal({
         }
         setError('');
         setSummary(null);
+        setPreflight(null);
+        setOverrides({});
+        setDirtyOverrides(false);
         setFile(candidate);
+        runPreflight(candidate, {});
     };
 
     const handleDragEnter = (e) => {
@@ -147,10 +205,60 @@ export default function CsvImportModal({
         }
     };
 
+    const updateOverrideValue = (rowNum, field, val) => {
+        const key = String(rowNum);
+        setOverrides((prev) => ({
+            ...prev,
+            [key]: {
+                ...(prev[key] || {}),
+                [field]: val,
+            },
+        }));
+        setDirtyOverrides(true);
+    };
+
+    const applyAllSuggested = async () => {
+        if (!preflight?.conflicts?.length) return;
+        const next = { ...overrides };
+        let changed = false;
+        preflight.conflicts.forEach((c) => {
+            if (c.suggested_value) {
+                const key = String(c.row);
+                next[key] = {
+                    ...(next[key] || {}),
+                    [c.field]: c.suggested_value,
+                };
+                changed = true;
+            }
+        });
+        if (!changed) return;
+        setOverrides(next);
+        await runPreflight(file, next);
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (!file) {
             setError('Drag and drop a CSV file or click Browse before importing.');
+            return;
+        }
+
+        // If user edited conflicting values, re-verify uniqueness before importing
+        let latestReport = preflight;
+        if (dirtyOverrides || !latestReport) {
+            latestReport = await runPreflight(file, overrides);
+            if (!latestReport) return;
+        }
+
+        const conflictsList = Array.isArray(latestReport?.conflicts) ? latestReport.conflicts : [];
+        const hasBlocking = Boolean(latestReport?.has_blocking_conflicts);
+        const mustChange = hasBlocking || (duplicateMode === 'require_unique' && conflictsList.length > 0);
+        if (mustChange) {
+            setError(
+                hasBlocking
+                    ? 'Please change the highlighted cross-entity or duplicate CSV values below so every code/identifier is unique before importing.'
+                    : 'Matching existing records were detected. Please change the highlighted values below to unique values (or switch duplicate handling to Skip / Update existing).'
+            );
             return;
         }
 
@@ -163,6 +271,9 @@ export default function CsvImportModal({
             const fd = new FormData();
             fd.append('csv_file', file);
             fd.append('duplicate_mode', duplicateMode);
+            if (Object.keys(overrides).length > 0) {
+                fd.append('overrides', JSON.stringify(overrides));
+            }
             if (defaultCompanyId && defaultCompanyId !== 'hq') {
                 fd.append('default_company_id', String(defaultCompanyId));
             }
@@ -201,13 +312,18 @@ export default function CsvImportModal({
         }
     };
 
+    const conflicts = Array.isArray(preflight?.conflicts) ? preflight.conflicts : [];
+    const hasConflicts = conflicts.length > 0;
+    const hasBlockingConflicts = Boolean(preflight?.has_blocking_conflicts);
+    const hasAnySuggested = conflicts.some((c) => Boolean(c.suggested_value));
+
     return (
         <ModalDialog
             open={open}
             onClose={handleClose}
             title={`Import ${meta.title} via CSV`}
             description={meta.description}
-            maxWidth="max-w-xl"
+            maxWidth="max-w-2xl"
         >
             <form onSubmit={handleSubmit} className="space-y-4">
                 {/* Demo CSV Download + Columns Guide */}
@@ -331,7 +447,7 @@ export default function CsvImportModal({
                 {/* Duplicate Mode */}
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-4 py-2.5">
                     <label htmlFor={`csv-dup-${resource}`} className="text-xs font-semibold text-zinc-700">
-                        When matching existing records (by code / email / URL):
+                        When CSV unique values match existing records:
                     </label>
                     <select
                         id={`csv-dup-${resource}`}
@@ -339,10 +455,134 @@ export default function CsvImportModal({
                         onChange={(e) => setDuplicateMode(e.target.value)}
                         className="min-h-[34px] rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-medium text-zinc-900"
                     >
+                        <option value="require_unique">Ask to change (require unique values)</option>
                         <option value="skip">Skip existing records</option>
                         <option value="update">Update existing records</option>
                     </select>
                 </div>
+
+                {/* Live Pre-flight Check Status & Interactive Unique Conflict Resolver */}
+                {file && checkingPreflight && (
+                    <div className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs font-medium text-zinc-700">
+                        <Loader2 className="h-4 w-4 animate-spin text-zinc-600" aria-hidden="true" />
+                        <span>Checking CSV codes and unique fields against existing records…</span>
+                    </div>
+                )}
+
+                {file && !checkingPreflight && preflight && !hasConflicts && (
+                    <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs font-medium text-emerald-900">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                        <span>
+                            Verified {preflight.total_rows} row(s) — all required unique fields are unique and ready to import.
+                        </span>
+                    </div>
+                )}
+
+                {file && !checkingPreflight && hasConflicts && (
+                    <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 text-xs text-amber-950">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                                <p className="flex items-center gap-1.5 font-semibold text-amber-950">
+                                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                                    <span>
+                                        {conflicts.length} Unique Value Conflict(s) Found — Change Required
+                                    </span>
+                                </p>
+                                <p className="text-[11px] text-amber-900/85">
+                                    {hasBlockingConflicts
+                                        ? 'Company codes, branch codes, and within-CSV unique fields cannot match or duplicate each other. Edit each conflicting value below and click Re-check.'
+                                        : 'One or more values match existing records. Enter a new unique value below and click Re-check (or switch mode above to Skip / Update existing).'}
+                                </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                                {hasAnySuggested && (
+                                    <button
+                                        type="button"
+                                        onClick={applyAllSuggested}
+                                        className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                                    >
+                                        <Sparkles className="h-3 w-3" aria-hidden="true" />
+                                        <span>Use All Suggested</span>
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => runPreflight(file, overrides)}
+                                    disabled={checkingPreflight}
+                                    className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-zinc-900 px-2.5 text-[11px] font-semibold text-white hover:bg-zinc-800"
+                                >
+                                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                                    <span>Re-check</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="max-h-56 space-y-2 overflow-y-auto pr-0.5">
+                            {conflicts.map((c) => {
+                                const rowKey = String(c.row);
+                                const currentOverride = overrides?.[rowKey]?.[c.field] ?? c.current_value;
+                                return (
+                                    <div
+                                        key={`${c.row}-${c.field}`}
+                                        className="space-y-1.5 rounded-xl border border-amber-200/90 bg-white p-2.5 shadow-2xs"
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="rounded bg-rose-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-800">
+                                                    Row {c.row}
+                                                </span>
+                                                <span className="font-semibold text-zinc-900">{c.identifier}</span>
+                                                <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
+                                                    {c.field}
+                                                </span>
+                                            </div>
+                                            {c.suggested_value && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const next = {
+                                                            ...overrides,
+                                                            [rowKey]: {
+                                                                ...(overrides[rowKey] || {}),
+                                                                [c.field]: c.suggested_value,
+                                                            },
+                                                        };
+                                                        setOverrides(next);
+                                                        runPreflight(file, next);
+                                                    }}
+                                                    className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-800 hover:bg-sky-100"
+                                                >
+                                                    Use {c.suggested_value}
+                                                </button>
+                                            )}
+                                        </div>
+                                        <p className="text-[11px] font-medium text-rose-700">{c.message}</p>
+                                        <div className="flex items-center gap-2">
+                                            <label
+                                                htmlFor={`conflict-${resource}-${c.row}`}
+                                                className="shrink-0 text-[11px] font-semibold text-zinc-600"
+                                            >
+                                                New {c.field}:
+                                            </label>
+                                            <input
+                                                id={`conflict-${resource}-${c.row}`}
+                                                type="text"
+                                                value={currentOverride}
+                                                onChange={(e) => updateOverrideValue(c.row, c.field, e.target.value)}
+                                                placeholder={`Enter unique ${c.field}`}
+                                                className={`min-h-[32px] w-full rounded-lg border px-2.5 text-xs focus:outline-none ${
+                                                    c.field === 'code'
+                                                        ? 'font-mono uppercase'
+                                                        : 'font-mono'
+                                                } border-amber-300 bg-amber-50/30 text-zinc-950 focus:border-zinc-900`}
+                                            />
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
 
                 {/* Import Summary Results */}
                 {summary && (
@@ -408,11 +648,17 @@ export default function CsvImportModal({
                     </button>
                     <button
                         type="submit"
-                        disabled={uploading || !file}
+                        disabled={uploading || checkingPreflight || !file}
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
                     >
                         <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{uploading ? 'Importing…' : `Import ${meta.title}`}</span>
+                        <span>
+                            {uploading
+                                ? 'Importing…'
+                                : dirtyOverrides
+                                  ? `Re-check & Import ${meta.title}`
+                                  : `Import ${meta.title}`}
+                        </span>
                     </button>
                 </div>
             </form>

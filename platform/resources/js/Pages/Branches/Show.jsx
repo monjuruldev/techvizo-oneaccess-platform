@@ -35,6 +35,7 @@ import ResponsiveTable from '@/Components/ResponsiveTable';
 import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
 import TierBadge from '@/Components/TierBadge';
+import UniqueCodeInput from '@/Components/UniqueCodeInput';
 
 export default function BranchesShow({
     branch,
@@ -48,6 +49,7 @@ export default function BranchesShow({
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showEdit, setShowEdit] = useState(false);
+    const [editCodeState, setEditCodeState] = useState({ checking: false, hasConflict: false });
     const [showRotateKey, setShowRotateKey] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
     const [copiedKey, setCopiedKey] = useState(false);
@@ -774,18 +776,19 @@ export default function BranchesShow({
                             />
                             {editForm.errors.name && <p className="text-xs text-rose-600">{editForm.errors.name}</p>}
                         </div>
-                        <div className="space-y-1">
-                            <label htmlFor="eb-code" className="block text-xs font-semibold text-zinc-700">Branch Code *</label>
-                            <input
-                                id="eb-code"
-                                type="text"
-                                required
-                                value={editForm.data.code}
-                                onChange={(e) => editForm.setData('code', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase"
-                            />
-                            {editForm.errors.code && <p className="text-xs text-rose-600">{editForm.errors.code}</p>}
-                        </div>
+                        <UniqueCodeInput
+                            id="eb-code"
+                            label="Branch Code *"
+                            entityType="branch"
+                            value={editForm.data.code}
+                            onChange={(val) => editForm.setData('code', val)}
+                            ignoreId={branch.id}
+                            initialCode={branch.code || ''}
+                            active={showEdit}
+                            required
+                            serverError={editForm.errors.code}
+                            onValidityChange={setEditCodeState}
+                        />
                     </div>
 
                     <CountryRegionFields
@@ -835,7 +838,7 @@ export default function BranchesShow({
                         <button type="button" onClick={() => setShowEdit(false)} className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700">
                             Cancel
                         </button>
-                        <button type="submit" disabled={editForm.processing} className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60">
+                        <button type="submit" disabled={editForm.processing || editCodeState.checking || editCodeState.hasConflict} className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60">
                             {editForm.processing ? 'Saving…' : 'Save Changes'}
                         </button>
                     </div>

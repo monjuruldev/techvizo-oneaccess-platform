@@ -9,16 +9,19 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\AuditLogger;
+use App\Services\CodeUniquenessService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class BranchController extends Controller
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly CodeUniquenessService $codes,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -224,7 +227,7 @@ class BranchController extends Controller
         $validated = $request->validate([
             'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'name' => ['required', 'string', 'max:150'],
-            'code' => ['nullable', 'string', 'max:50', 'unique:branches,code'],
+            'code' => ['nullable', 'string', 'max:50'],
             'status' => ['required', Rule::in([Branch::STATUS_ACTIVE, Branch::STATUS_INACTIVE])],
             'location' => ['nullable', 'string', 'max:150'],
             'country' => ['nullable', 'string', 'max:120'],
@@ -246,12 +249,18 @@ class BranchController extends Controller
             }
         }
 
-        $code = ! empty($validated['code'])
-            ? Str::upper(Str::slug($validated['code'], '-'))
-            : Str::upper(Str::slug($validated['name'], '-')).'-'.random_int(10, 99);
-
-        while (Branch::query()->where('code', $code)->exists()) {
-            $code = Str::upper(Str::slug($validated['name'], '-')).'-'.random_int(100, 999);
+        if (! empty($validated['code'])) {
+            $check = $this->codes->check(CodeUniquenessService::ENTITY_BRANCH, (string) $validated['code']);
+            if (! $check['valid'] || ! $check['available']) {
+                return back()->withErrors(['code' => $check['message']])->withInput();
+            }
+            $code = $check['normalized_code'];
+        } else {
+            $base = $this->codes->normalize((string) $validated['name']) ?: 'BR';
+            $code = mb_substr($base, 0, 34).'-'.random_int(10, 99);
+            while ($this->codes->existsAnywhere($code)) {
+                $code = mb_substr($base, 0, 32).'-'.random_int(100, 999);
+            }
         }
 
         $branch = Branch::query()->create([
@@ -291,7 +300,7 @@ class BranchController extends Controller
         $validated = $request->validate([
             'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'name' => ['required', 'string', 'max:150'],
-            'code' => ['required', 'string', 'max:50', Rule::unique('branches', 'code')->ignore($branch->id)],
+            'code' => ['required', 'string', 'max:50'],
             'status' => ['required', Rule::in([Branch::STATUS_ACTIVE, Branch::STATUS_INACTIVE])],
             'location' => ['nullable', 'string', 'max:150'],
             'country' => ['nullable', 'string', 'max:120'],
@@ -299,6 +308,11 @@ class BranchController extends Controller
             'contact_email' => ['nullable', 'email', 'max:190'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
+
+        $check = $this->codes->check(CodeUniquenessService::ENTITY_BRANCH, (string) $validated['code'], $branch->id);
+        if (! $check['valid'] || ! $check['available']) {
+            return back()->withErrors(['code' => $check['message']])->withInput();
+        }
 
         $companyId = $actor->hasGlobalCompanyScope()
             ? (array_key_exists('company_id', $validated)
@@ -309,7 +323,7 @@ class BranchController extends Controller
         $branch->update([
             'company_id' => $companyId,
             'name' => trim($validated['name']),
-            'code' => Str::upper(Str::slug($validated['code'], '-')),
+            'code' => $check['normalized_code'],
             'status' => $validated['status'],
             'location' => $validated['location'] ?? null,
             'country' => ($validated['country'] ?? '') !== '' ? trim((string) $validated['country']) : null,

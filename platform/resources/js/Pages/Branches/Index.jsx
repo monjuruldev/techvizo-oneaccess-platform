@@ -29,6 +29,7 @@ import Pagination from '@/Components/Pagination';
 import ResponsiveTable from '@/Components/ResponsiveTable';
 import SearchableSelect from '@/Components/SearchableSelect';
 import StatusBadge from '@/Components/StatusBadge';
+import UniqueCodeInput from '@/Components/UniqueCodeInput';
 import useLiveFilter from '@/hooks/useLiveFilter';
 
 export default function BranchesIndex({ branches, companies = [], canManageBranches = false, filters = {} }) {
@@ -37,6 +38,8 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
     const [showCreate, setShowCreate] = useState(false);
     const [showCsvImport, setShowCsvImport] = useState(false);
     const [editingBranch, setEditingBranch] = useState(null);
+    const [createCodeState, setCreateCodeState] = useState({ checking: false, hasConflict: false });
+    const [editCodeState, setEditCodeState] = useState({ checking: false, hasConflict: false });
     const [rotatingBranch, setRotatingBranch] = useState(null);
     const [deletingBranch, setDeletingBranch] = useState(null);
     const [copiedId, setCopiedId] = useState(null);
@@ -504,20 +507,17 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                             {createForm.errors.name && <p className="text-xs text-rose-600">{createForm.errors.name}</p>}
                         </div>
 
-                        <div className="space-y-1">
-                            <label htmlFor="create-branch-code" className="block text-xs font-semibold text-zinc-700">
-                                Branch Code (optional)
-                            </label>
-                            <input
-                                id="create-branch-code"
-                                type="text"
-                                value={createForm.data.code}
-                                onChange={(e) => createForm.setData('code', e.target.value)}
-                                placeholder="Auto-generated if empty"
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase focus:border-zinc-950 focus:outline-none"
-                            />
-                            {createForm.errors.code && <p className="text-xs text-rose-600">{createForm.errors.code}</p>}
-                        </div>
+                        <UniqueCodeInput
+                            id="create-branch-code"
+                            label="Branch Code (optional)"
+                            entityType="branch"
+                            value={createForm.data.code}
+                            onChange={(val) => createForm.setData('code', val)}
+                            active={showCreate}
+                            placeholder="Auto-generated if empty"
+                            serverError={createForm.errors.code}
+                            onValidityChange={setCreateCodeState}
+                        />
                     </div>
 
                     <CountryRegionFields
@@ -587,7 +587,7 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                         </button>
                         <button
                             type="submit"
-                            disabled={createForm.processing}
+                            disabled={createForm.processing || createCodeState.checking || createCodeState.hasConflict}
                             className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
                         >
                             {createForm.processing ? 'Creating…' : 'Create Branch'}
@@ -642,20 +642,19 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                             {editForm.errors.name && <p className="text-xs text-rose-600">{editForm.errors.name}</p>}
                         </div>
 
-                        <div className="space-y-1">
-                            <label htmlFor="edit-branch-code" className="block text-xs font-semibold text-zinc-700">
-                                Branch Code *
-                            </label>
-                            <input
-                                id="edit-branch-code"
-                                type="text"
-                                required
-                                value={editForm.data.code}
-                                onChange={(e) => editForm.setData('code', e.target.value)}
-                                className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase focus:border-zinc-950 focus:outline-none"
-                            />
-                            {editForm.errors.code && <p className="text-xs text-rose-600">{editForm.errors.code}</p>}
-                        </div>
+                        <UniqueCodeInput
+                            id="edit-branch-code"
+                            label="Branch Code *"
+                            entityType="branch"
+                            value={editForm.data.code}
+                            onChange={(val) => editForm.setData('code', val)}
+                            ignoreId={editingBranch?.id}
+                            initialCode={editingBranch?.code || ''}
+                            active={Boolean(editingBranch)}
+                            required
+                            serverError={editForm.errors.code}
+                            onValidityChange={setEditCodeState}
+                        />
                     </div>
 
                     <CountryRegionFields
@@ -723,7 +722,7 @@ export default function BranchesIndex({ branches, companies = [], canManageBranc
                         </button>
                         <button
                             type="submit"
-                            disabled={editForm.processing}
+                            disabled={editForm.processing || editCodeState.checking || editCodeState.hasConflict}
                             className="min-h-[38px] rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
                         >
                             {editForm.processing ? 'Saving…' : 'Save Changes'}

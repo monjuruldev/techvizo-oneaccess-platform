@@ -9,11 +9,11 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\Website;
 use App\Services\AuditLogger;
+use App\Services\CodeUniquenessService;
 use App\Services\WpSecurityPolicyService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
@@ -24,6 +24,7 @@ class CompanyController extends Controller
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly WpSecurityPolicyService $wpSecurity,
+        private readonly CodeUniquenessService $codes,
     ) {}
 
     public function index(Request $request): Response
@@ -357,7 +358,7 @@ class CompanyController extends Controller
 
         $rules = [
             'name' => ['required', 'string', 'max:150'],
-            'code' => ['nullable', 'string', 'max:50', 'unique:companies,code'],
+            'code' => ['nullable', 'string', 'max:50'],
             'status' => ['required', Rule::in(Company::STATUSES)],
             'contact_email' => ['nullable', 'email', 'max:190'],
             'website_url' => ['nullable', 'url', 'max:255'],
@@ -379,12 +380,18 @@ class CompanyController extends Controller
 
         $validated = $request->validate($rules);
 
-        $code = ! empty($validated['code'])
-            ? Str::upper(Str::slug($validated['code'], '-'))
-            : Str::upper(Str::slug($validated['name'], '-')).'-'.random_int(10, 99);
-
-        while (Company::query()->where('code', $code)->exists()) {
-            $code = Str::upper(Str::slug($validated['name'], '-')).'-'.random_int(100, 999);
+        if (! empty($validated['code'])) {
+            $check = $this->codes->check(CodeUniquenessService::ENTITY_COMPANY, (string) $validated['code']);
+            if (! $check['valid'] || ! $check['available']) {
+                return back()->withErrors(['code' => $check['message']])->withInput();
+            }
+            $code = $check['normalized_code'];
+        } else {
+            $base = $this->codes->normalize((string) $validated['name']) ?: 'COMP';
+            $code = mb_substr($base, 0, 34).'-'.random_int(10, 99);
+            while ($this->codes->existsAnywhere($code)) {
+                $code = mb_substr($base, 0, 32).'-'.random_int(100, 999);
+            }
         }
 
         $company = DB::transaction(function () use ($validated, $code, $actor, $createMasterAdmin): Company {
@@ -443,7 +450,7 @@ class CompanyController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
-            'code' => ['required', 'string', 'max:50', Rule::unique('companies', 'code')->ignore($company->id)],
+            'code' => ['required', 'string', 'max:50'],
             'status' => ['required', Rule::in(Company::STATUSES)],
             'contact_email' => ['nullable', 'email', 'max:190'],
             'website_url' => ['nullable', 'url', 'max:255'],
@@ -456,12 +463,17 @@ class CompanyController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
+        $check = $this->codes->check(CodeUniquenessService::ENTITY_COMPANY, (string) $validated['code'], $company->id);
+        if (! $check['valid'] || ! $check['available']) {
+            return back()->withErrors(['code' => $check['message']])->withInput();
+        }
+
         $wasActive = $company->isActive();
         $nextStatus = $validated['status'];
 
         $company->update([
             'name' => trim($validated['name']),
-            'code' => Str::upper(Str::slug($validated['code'], '-')),
+            'code' => $check['normalized_code'],
             'status' => $nextStatus,
             'contact_email' => $validated['contact_email'] ?? null,
             'website_url' => $validated['website_url'] ?? null,
