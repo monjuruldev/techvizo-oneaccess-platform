@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Mail\TemplatedEmailMail;
 use App\Models\EmailTemplate;
 use App\Models\SystemSetting;
+use App\Models\User;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
@@ -196,6 +197,93 @@ class EmailTemplateService
                     ['key' => 'sent_at', 'label' => 'Sent Timestamp', 'sample' => '2026-11-27 15:30 UTC'],
                     ['key' => 'ip_address', 'label' => 'Client IP Address', 'sample' => '127.0.0.1'],
                     ['key' => 'action_url', 'label' => 'Email Settings URL', 'sample' => 'https://shieldpass.example.com/email-settings'],
+                ],
+            ],
+            'company_registration_received' => [
+                'name' => 'Company Registration Received (Applicant)',
+                'category' => 'onboarding',
+                'description' => 'Confirmation sent to the applicant immediately after submitting a new company workspace registration.',
+                'subject' => '{{platform_name}} — Registration Received for {{company_name}}',
+                'heading' => 'We Received Your Company Registration',
+                'body' => "Hello {{admin_name}},\n\nThank you for registering {{company_name}} on {{platform_name}}.\n\nYour workspace registration ({{admin_email}}) is currently pending administrator review. As soon as your workspace is approved, we will send you a confirmation email with your sign-in link.",
+                'cta_label' => 'Visit ShieldPass Portal',
+                'cta_url' => '{{login_url}}',
+                'footer_note' => 'Questions? Contact {{support_email}}.',
+                'available_variables' => [
+                    ['key' => 'admin_name', 'label' => 'Applicant Name', 'sample' => 'Alex Rivera'],
+                    ['key' => 'admin_email', 'label' => 'Applicant Email', 'sample' => 'alex@northstar.agency'],
+                    ['key' => 'company_name', 'label' => 'Company Name', 'sample' => 'Northstar Digital Agency'],
+                    ['key' => 'login_url', 'label' => 'Portal URL', 'sample' => 'https://shieldpass.example.com/login'],
+                    ['key' => 'support_email', 'label' => 'Support Email', 'sample' => 'support@shieldpass.app'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                ],
+            ],
+            'company_registration_admin_alert' => [
+                'name' => 'New Company Registration Alert (Admins)',
+                'category' => 'onboarding',
+                'description' => 'Notifies Server Administrators when a new company applies to register a workspace.',
+                'subject' => '[Action Required] New Company Registration: {{company_name}}',
+                'heading' => 'New Company Registration Pending Review',
+                'body' => "Hello {{reviewer_name}},\n\nA new company workspace registration has been submitted on {{platform_name}}:\n\nCompany: {{company_name}}\nApplicant: {{admin_name}} ({{admin_email}})\nContact Email: {{contact_email}}\nWebsite: {{website_url}}\nNotes: {{notes}}\n\nReview and approve or reject this registration from the Companies dashboard.",
+                'cta_label' => 'Review Registration Queue',
+                'cta_url' => '{{action_url}}',
+                'footer_note' => 'Automated onboarding alert from {{platform_name}}.',
+                'available_variables' => [
+                    ['key' => 'reviewer_name', 'label' => 'Admin Name', 'sample' => 'Super Administrator'],
+                    ['key' => 'company_name', 'label' => 'Company Name', 'sample' => 'Northstar Digital Agency'],
+                    ['key' => 'admin_name', 'label' => 'Applicant Name', 'sample' => 'Alex Rivera'],
+                    ['key' => 'admin_email', 'label' => 'Applicant Email', 'sample' => 'alex@northstar.agency'],
+                    ['key' => 'contact_email', 'label' => 'Company Contact Email', 'sample' => 'hello@northstar.agency'],
+                    ['key' => 'website_url', 'label' => 'Company Website', 'sample' => 'https://northstar.agency'],
+                    ['key' => 'notes', 'label' => 'Applicant Notes', 'sample' => 'Managing 40 WooCommerce & Shopify stores'],
+                    ['key' => 'action_url', 'label' => 'Registration Queue URL', 'sample' => 'https://shieldpass.example.com/companies?tab=registrations'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                ],
+            ],
+            'company_registration_decision' => [
+                'name' => 'Company Registration Approved / Rejected',
+                'category' => 'onboarding',
+                'description' => 'Branded decision email delivered to the applicant when their company registration is approved or rejected.',
+                'subject' => '{{platform_name}} — Your Company Workspace {{company_name}} Was {{decision}}',
+                'heading' => 'Company Registration {{decision}}',
+                'body' => "Hello {{admin_name}},\n\nYour registration request for {{company_name}} ({{company_code}}) on {{platform_name}} has been {{decision}}.\n\n{{decision_details}}\n\nAdministrator Note: {{review_note}}",
+                'cta_label' => '{{cta_label_text}}',
+                'cta_url' => '{{login_url}}',
+                'footer_note' => 'Need assistance? Reach us at {{support_email}}.',
+                'available_variables' => [
+                    ['key' => 'admin_name', 'label' => 'Applicant Name', 'sample' => 'Alex Rivera'],
+                    ['key' => 'admin_email', 'label' => 'Applicant Email', 'sample' => 'alex@northstar.agency'],
+                    ['key' => 'company_name', 'label' => 'Company Name', 'sample' => 'Northstar Digital Agency'],
+                    ['key' => 'company_code', 'label' => 'Company Code', 'sample' => 'NORTHSTAR'],
+                    ['key' => 'decision', 'label' => 'Decision', 'sample' => 'Approved'],
+                    ['key' => 'decision_details', 'label' => 'Next Steps / Details', 'sample' => 'Your Master Admin account is active. You can now sign in and configure your websites.'],
+                    ['key' => 'review_note', 'label' => 'Administrator Note', 'sample' => 'Welcome aboard!'],
+                    ['key' => 'cta_label_text', 'label' => 'Button Label', 'sample' => 'Sign In to ShieldPass'],
+                    ['key' => 'login_url', 'label' => 'Sign-In URL', 'sample' => 'https://shieldpass.example.com/?login=1'],
+                    ['key' => 'support_email', 'label' => 'Support Email', 'sample' => 'support@shieldpass.app'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                ],
+            ],
+            'support_ticket_update' => [
+                'name' => 'Support Ticket Confirmation & Reply',
+                'category' => 'system',
+                'description' => 'Sent when a user submits a support ticket and whenever the platform team updates or replies to the ticket.',
+                'subject' => '[{{ticket_number}}] {{event_title}} — {{subject_line}}',
+                'heading' => '{{event_title}} ({{ticket_number}})',
+                'body' => "Hello {{recipient_name}},\n\nTicket: {{ticket_number}}\nSubject: {{subject_line}}\nStatus: {{ticket_status}} • Priority: {{ticket_priority}}\n\n{{message_body}}",
+                'cta_label' => 'View Support Ticket',
+                'cta_url' => '{{action_url}}',
+                'footer_note' => 'Reply or track progress directly inside {{platform_name}} Support.',
+                'available_variables' => [
+                    ['key' => 'recipient_name', 'label' => 'Recipient Name', 'sample' => 'Elena Rostova'],
+                    ['key' => 'ticket_number', 'label' => 'Ticket Number', 'sample' => 'SUP-2026-0001'],
+                    ['key' => 'event_title', 'label' => 'Update Title', 'sample' => 'Support Team Replied'],
+                    ['key' => 'subject_line', 'label' => 'Ticket Subject', 'sample' => 'Shopify webhook verification question'],
+                    ['key' => 'ticket_status', 'label' => 'Ticket Status', 'sample' => 'In Progress'],
+                    ['key' => 'ticket_priority', 'label' => 'Priority', 'sample' => 'Normal'],
+                    ['key' => 'message_body', 'label' => 'Message / Reply', 'sample' => 'We verified your webhook URL and everything is synced.'],
+                    ['key' => 'action_url', 'label' => 'Support Portal URL', 'sample' => 'https://shieldpass.example.com/support'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
                 ],
             ],
         ];
@@ -948,7 +1036,7 @@ class EmailTemplateService
      * Dispatch a templated email by slug or EmailTemplate instance (automatically uses multi-SMTP failover when configured).
      *
      * @param  array<string, string|int|null>  $variables
-     * @return array{ok: bool, message: string}
+     * @return array{ok: bool, skipped?: bool, message: string}
      */
     public function send(
         string|EmailTemplate $templateOrSlug,
@@ -964,15 +1052,15 @@ class EmailTemplateService
             : EmailTemplate::query()->where('slug', $templateOrSlug)->first();
 
         if (! $template) {
-            return ['ok' => false, 'message' => 'Email template not found.'];
+            return ['ok' => false, 'skipped' => false, 'message' => 'Email template not found.'];
         }
 
         if (! $ignoreMasterToggle && ! $template->is_active) {
-            return ['ok' => true, 'message' => "Template '{$template->name}' is disabled; email skipped."];
+            return ['ok' => true, 'skipped' => true, 'message' => "Template '{$template->name}' is disabled; email skipped."];
         }
 
         if (! $ignoreMasterToggle && ! SystemSetting::getBool('mail_enable_notifications', true) && $template->slug !== 'two_factor_otp') {
-            return ['ok' => true, 'message' => 'Global email notifications are disabled; email skipped.'];
+            return ['ok' => true, 'skipped' => true, 'message' => 'Global email notifications are disabled; email skipped.'];
         }
 
         $rendered = $this->render($template, $variables);
@@ -998,9 +1086,54 @@ class EmailTemplateService
             $via = $dispatch['provider_name'] ? " via {$dispatch['provider_name']}" : '';
             $failoverNote = $dispatch['failover_used'] ? ' (automatic failover)' : '';
 
-            return ['ok' => true, 'message' => "Email '{$template->name}' dispatched to {$recipientEmail}{$via}{$failoverNote}."];
+            return ['ok' => true, 'skipped' => false, 'message' => "Email '{$template->name}' dispatched to {$recipientEmail}{$via}{$failoverNote}."];
         }
 
-        return ['ok' => false, 'message' => 'Failed to dispatch email: '.($dispatch['error'] ?: 'Unknown mail transport error.')];
+        $errorMessage = 'Failed to dispatch email: '.($dispatch['error'] ?: 'Unknown mail transport error.');
+
+        // Record email delivery failures in Activity Logs so admins can diagnose SMTP issues immediately
+        try {
+            app(AuditLogger::class)->log(
+                'system',
+                'email.delivery_failed',
+                "Email '{$template->slug}' to {$recipientEmail} failed: ".Str::limit((string) ($dispatch['error'] ?: 'Unknown error'), 260),
+                [
+                    'metadata' => [
+                        'template_slug' => $template->slug,
+                        'recipient' => $recipientEmail,
+                        'provider' => $dispatch['provider_name'],
+                    ],
+                ],
+                'warning',
+                'failure'
+            );
+        } catch (\Throwable) {
+            // Audit logging must never interrupt primary actions
+        }
+
+        return ['ok' => false, 'skipped' => false, 'message' => $errorMessage];
+    }
+
+    /**
+     * Send the standardized 'employee_welcome' email whenever a user or employee account is created.
+     *
+     * @return array{ok: bool, skipped?: bool, message: string}
+     */
+    public function sendWelcomeEmail(User $user): array
+    {
+        try {
+            $user->loadMissing(['company:id,name', 'branch:id,name']);
+
+            return $this->send('employee_welcome', $user->email, [
+                'user_name' => $user->name,
+                'user_email' => $user->email,
+                'role_name' => $user->roleLabel(),
+                'company_name' => $user->company?->name ?? 'Global / Server Administration',
+                'branch_name' => $user->branch?->name ?? ($user->company_id ? 'All Branches' : 'Global'),
+                'login_url' => rtrim((string) config('app.url'), '/').'/login',
+            ]);
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'skipped' => false, 'message' => 'Failed to dispatch welcome email: '.$e->getMessage()];
+        }
     }
 }

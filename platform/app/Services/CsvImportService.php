@@ -1141,6 +1141,14 @@ class CsvImportService
             );
         }
 
+        if ($isActive) {
+            try {
+                app(EmailTemplateService::class)->sendWelcomeEmail($createdUser);
+            } catch (\Throwable) {
+                // Non-blocking welcome email on bulk CSV employee import
+            }
+        }
+
         return 'created';
     }
 

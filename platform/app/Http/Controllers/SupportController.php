@@ -162,6 +162,8 @@ class SupportController extends Controller
             ],
         ], 'info', 'success', $request);
 
+        $this->notifyTicketSubmitted($ticket, $user);
+
         return back()->with('success', "Submitted {$ticket->ticket_number}. Our team has received your request and will review it shortly.");
     }
 
@@ -197,6 +199,8 @@ class SupportController extends Controller
                 'status' => $nextStatus,
             ],
         ], 'info', 'success', $request);
+
+        $this->notifyTicketReplied($supportTicket, $actor);
 
         return back()->with('success', "Updated ticket {$supportTicket->ticket_number} ({$nextStatus}).");
     }
@@ -252,5 +256,92 @@ class SupportController extends Controller
             'website' => $t->website?->only(['id', 'name', 'url']),
             'responder' => $t->responder?->only(['id', 'name', 'email']),
         ];
+    }
+
+    private function notifyTicketSubmitted(SupportTicket $ticket, User $submitter): void
+    {
+        try {
+            $mailer = app(\App\Services\EmailTemplateService::class);
+            $supportUrl = rtrim((string) config('app.url'), '/').'/support';
+            $statusLabel = SupportTicket::STATUSES[$ticket->status] ?? ucfirst($ticket->status);
+            $priorityLabel = SupportTicket::PRIORITIES[$ticket->priority] ?? ucfirst($ticket->priority);
+
+            // 1. Confirmation email to the user who opened the ticket
+            $mailer->send('support_ticket_update', $submitter->email, [
+                'recipient_name' => $submitter->name,
+                'ticket_number' => $ticket->ticket_number,
+                'event_title' => 'Support Request Received',
+                'subject_line' => $ticket->subject,
+                'ticket_status' => $statusLabel,
+                'ticket_priority' => $priorityLabel,
+                'message_body' => "We have received your request and logged it as {$ticket->ticket_number}:\n\n{$ticket->message}",
+                'action_url' => $supportUrl,
+            ]);
+
+            // 2. Alert support desk (or active Server Admins if support_email is not set)
+            $deskRecipients = [];
+            $supportEmail = trim((string) SystemSetting::getValue('support_email', ''));
+            if ($supportEmail !== '' && filter_var($supportEmail, FILTER_VALIDATE_EMAIL)) {
+                $deskRecipients[strtolower($supportEmail)] = 'Support Team';
+            } else {
+                User::query()
+                    ->whereIn('role', [User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN])
+                    ->where('is_active', true)
+                    ->where('id', '!=', $submitter->id)
+                    ->limit(5)
+                    ->get(['name', 'email'])
+                    ->each(function (User $admin) use (&$deskRecipients): void {
+                        $key = strtolower(trim($admin->email));
+                        if ($key !== '') {
+                            $deskRecipients[$key] = $admin->name;
+                        }
+                    });
+            }
+
+            unset($deskRecipients[strtolower(trim($submitter->email))]);
+            foreach ($deskRecipients as $email => $name) {
+                $mailer->send('support_ticket_update', $email, [
+                    'recipient_name' => $name,
+                    'ticket_number' => $ticket->ticket_number,
+                    'event_title' => "New Support Ticket from {$submitter->name}",
+                    'subject_line' => $ticket->subject,
+                    'ticket_status' => $statusLabel,
+                    'ticket_priority' => $priorityLabel,
+                    'message_body' => "Submitted by {$submitter->name} ({$submitter->email}):\n\n{$ticket->message}",
+                    'action_url' => $supportUrl,
+                ]);
+            }
+        } catch (\Throwable) {
+            // Non-blocking support notification
+        }
+    }
+
+    private function notifyTicketReplied(SupportTicket $ticket, User $responder): void
+    {
+        try {
+            $ticket->loadMissing('user:id,name,email');
+            if (! $ticket->user || ! $ticket->user->email) {
+                return;
+            }
+
+            $mailer = app(\App\Services\EmailTemplateService::class);
+            $statusLabel = SupportTicket::STATUSES[$ticket->status] ?? ucfirst($ticket->status);
+            $priorityLabel = SupportTicket::PRIORITIES[$ticket->priority] ?? ucfirst($ticket->priority);
+
+            $mailer->send('support_ticket_update', $ticket->user->email, [
+                'recipient_name' => $ticket->user->name,
+                'ticket_number' => $ticket->ticket_number,
+                'event_title' => 'Support Team Updated Your Ticket',
+                'subject_line' => $ticket->subject,
+                'ticket_status' => $statusLabel,
+                'ticket_priority' => $priorityLabel,
+                'message_body' => $ticket->admin_reply
+                    ? "Response from {$responder->name}:\n\n{$ticket->admin_reply}"
+                    : "Your ticket status was updated to {$statusLabel} by {$responder->name}.",
+                'action_url' => rtrim((string) config('app.url'), '/').'/support',
+            ]);
+        } catch (\Throwable) {
+            // Non-blocking support notification
+        }
     }
 }

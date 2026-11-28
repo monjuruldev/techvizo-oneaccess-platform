@@ -1111,6 +1111,25 @@ class WebsiteController extends Controller
             ],
         ], 'warning', 'success', $request);
 
+        try {
+            $supportEmail = trim((string) \App\Models\SystemSetting::getValue('support_email', ''));
+            $recipient = ($supportEmail !== '' && filter_var($supportEmail, FILTER_VALIDATE_EMAIL))
+                ? $supportEmail
+                : $actor->email;
+            app(\App\Services\EmailTemplateService::class)->send('wp_password_rotated', $recipient, [
+                'admin_name' => $recipient === $actor->email ? $actor->name : 'Security Team',
+                'website_name' => $website->name,
+                'website_url' => $website->url,
+                'wp_user_login' => (string) $cred->wp_user_login,
+                'wp_role' => (string) ($cred->wp_role ?: 'administrator'),
+                'rotation_reason' => "manual_rotation_by_{$actor->email}",
+                'rotated_at' => now()->toDayDateTimeString(),
+                'action_url' => rtrim((string) config('app.url'), '/')."/websites/{$website->id}",
+            ]);
+        } catch (\Throwable) {
+            // Non-blocking rotation notice
+        }
+
         return response()->json([
             'status' => 'rotated',
             'message' => $result['message'],

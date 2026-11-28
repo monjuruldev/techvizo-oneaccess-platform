@@ -58,6 +58,8 @@ Route::prefix('shopify')->name('shopify.')->group(function (): void {
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
     Route::post('/login', [LoginController::class, 'store'])->name('login.store');
+    Route::get('/register', [CompanyRegistrationController::class, 'create'])->name('register');
+    Route::get('/register-company', [CompanyRegistrationController::class, 'create'])->name('company-registrations.create');
     Route::get('/forgot-password', [PasswordResetController::class, 'requestForm'])->name('password.request');
     Route::post('/forgot-password', [PasswordResetController::class, 'send'])->middleware('throttle:5,1')->name('password.email');
     Route::get('/reset-password/{token}', [PasswordResetController::class, 'resetForm'])->name('password.reset');

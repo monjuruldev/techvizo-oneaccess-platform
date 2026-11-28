@@ -49,7 +49,7 @@ export default function Login({ platformName }) {
                             />
                         </Link>
                         <Link
-                            href="/?register=1"
+                            href="/register"
                             className="inline-flex min-h-[34px] shrink-0 items-center rounded-lg border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950"
                         >
                             Register Company
@@ -144,7 +144,7 @@ export default function Login({ platformName }) {
 
                             <p className="pt-2 text-center text-xs text-zinc-500">
                                 New agency or company?{' '}
-                                <Link href="/?register=1" className="font-semibold text-sky-700 hover:text-sky-800 hover:underline">
+                                <Link href="/register" className="font-semibold text-sky-700 hover:text-sky-800 hover:underline">
                                     Register your workspace
                                 </Link>
                             </p>

@@ -359,8 +359,16 @@ class EmployeeController extends Controller
             'branch_id' => $employee->branch_id,
         ], 'info', 'success', $request);
 
+        $mailResult = app(\App\Services\EmailTemplateService::class)->sendWelcomeEmail($employee);
+        $msg = "Employee '{$employee->name}' created. You can now assign client websites and projects below.";
+        if ($mailResult['ok'] && empty($mailResult['skipped'])) {
+            $msg .= " Welcome email sent to {$employee->email}.";
+        } elseif (! $mailResult['ok']) {
+            $msg .= ' (Welcome email failed to send — check Email & Templates SMTP settings or Activity Logs.)';
+        }
+
         return redirect()->route('employees.show', $employee)
-            ->with('success', "Employee '{$employee->name}' created. You can now assign client websites and projects below.");
+            ->with('success', $msg);
     }
 
     public function show(Request $request, User $employee): Response
@@ -686,6 +694,13 @@ class EmployeeController extends Controller
         $revokedSites = count($summary['site_revocations']);
         $completedSites = collect($summary['site_revocations'])->where('status', 'completed')->count();
 
+        $this->notifySecurityAlert(
+            'Employee Offboarded & Revoked',
+            "{$employee->name} ({$employee->email}) was deactivated & offboarded ({$reason}). {$summary['permissions_revoked']} website permission(s) revoked, {$summary['tokens_invalidated']} pending token(s) invalidated, and {$completedSites}/{$revokedSites} site session(s) terminated.",
+            $actor,
+            $request
+        );
+
         return back()->with(
             'warning',
             "Employee {$employee->name} deactivated & offboarded: {$summary['permissions_revoked']} website permission(s) revoked, {$summary['tokens_invalidated']} pending token(s) invalidated, and {$completedSites}/{$revokedSites} connected WordPress site session(s) revoked immediately."
@@ -719,6 +734,13 @@ class EmployeeController extends Controller
 
         $revokedSites = count($summary['site_revocations']);
         $completedSites = collect($summary['site_revocations'])->where('status', 'completed')->count();
+
+        $this->notifySecurityAlert(
+            'Employee Account Suspended',
+            "{$employee->name} ({$employee->email}) was suspended ({$reason}). Central login blocked and {$completedSites}/{$revokedSites} connected site session(s) terminated.",
+            $actor,
+            $request
+        );
 
         return back()->with(
             'warning',
@@ -835,5 +857,46 @@ class EmployeeController extends Controller
         ], 'warning', 'success', $request);
 
         return back()->with('warning', "Two-factor authentication has been reset for {$employee->name}.");
+    }
+
+    private function notifySecurityAlert(string $eventTitle, string $eventSummary, User $actor, Request $request): void
+    {
+        try {
+            $mailer = app(\App\Services\EmailTemplateService::class);
+            $recipients = [];
+            $supportEmail = trim((string) \App\Models\SystemSetting::getValue('support_email', ''));
+            if ($supportEmail !== '' && filter_var($supportEmail, FILTER_VALIDATE_EMAIL)) {
+                $recipients[strtolower($supportEmail)] = 'Security Team';
+            }
+
+            if ($recipients === []) {
+                User::query()
+                    ->where('role', User::ROLE_SUPER_ADMIN)
+                    ->where('is_active', true)
+                    ->limit(5)
+                    ->get(['name', 'email'])
+                    ->each(function (User $admin) use (&$recipients): void {
+                        $key = strtolower(trim($admin->email));
+                        if ($key !== '') {
+                            $recipients[$key] = $admin->name;
+                        }
+                    });
+            }
+
+            $auditUrl = rtrim((string) config('app.url'), '/').'/security-audit';
+            foreach ($recipients as $email => $recipientName) {
+                $mailer->send('security_alert', $email, [
+                    'recipient_name' => $recipientName,
+                    'event_title' => $eventTitle,
+                    'event_summary' => $eventSummary,
+                    'actor_name' => "{$actor->name} ({$actor->email})",
+                    'ip_address' => (string) $request->ip(),
+                    'occurred_at' => now()->toDayDateTimeString(),
+                    'action_url' => $auditUrl,
+                ]);
+            }
+        } catch (\Throwable) {
+            // Non-blocking security email alert
+        }
     }
 }

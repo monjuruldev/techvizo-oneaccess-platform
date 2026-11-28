@@ -4182,13 +4182,13 @@ class ShieldPassPlatformTest extends TestCase
             ->get('/email-settings')
             ->assertForbidden();
 
-        // Super Admin opens /email-settings -> seeds all 8 system templates
+        // Super Admin opens /email-settings -> seeds all 12 system templates
         $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
             ->get('/email-settings')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('EmailSettings/Index')
-                ->has('templates', 8)
+                ->has('templates', 12)
             );
 
         // Save comprehensive SMTP, Reply-To, Support Email, and branding settings
@@ -5147,7 +5147,7 @@ class ShieldPassPlatformTest extends TestCase
                 ->where('initialModal', null)
             );
 
-        // Deep link triggers for login & company registration popups
+        // Deep link trigger for login modal & dedicated registration page redirect
         $this->get('/?login=1')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -5156,10 +5156,13 @@ class ShieldPassPlatformTest extends TestCase
             );
 
         $this->get('/?register=1')
+            ->assertRedirect('/register');
+
+        $this->get('/register')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->component('Home/Index')
-                ->where('initialModal', 'register')
+                ->component('Auth/Register')
+                ->where('platformName', 'ShieldPass')
             );
 
         // Authenticated user visiting / sees isAuthenticated=true (can still view home or jump to dashboard)

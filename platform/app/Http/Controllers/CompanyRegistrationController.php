@@ -17,6 +17,8 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 class CompanyRegistrationController extends Controller
 {
@@ -24,6 +26,22 @@ class CompanyRegistrationController extends Controller
         private readonly AuditLogger $audit,
         private readonly CodeUniquenessService $codes,
     ) {}
+
+    /**
+     * Render the dedicated self-service Company Registration page (matching the Sign-In layout).
+     */
+    public function create(Request $request): InertiaResponse|RedirectResponse
+    {
+        if ($request->user()) {
+            return redirect()->route('dashboard');
+        }
+
+        $platformName = SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass')) ?: 'ShieldPass';
+
+        return Inertia::render('Auth/Register', [
+            'platformName' => $platformName,
+        ]);
+    }
 
     /**
      * Public self-service company workspace registration (awaits Super Admin / Admin approval).
@@ -126,9 +144,11 @@ class CompanyRegistrationController extends Controller
             $request
         );
 
+        $this->notifyRegistrationSubmitted($registration);
+
         return back()->with(
             'registration_submitted',
-            "Registration received for {$registration->company_name}. A ShieldPass Administrator will review and approve your workspace shortly."
+            "Registration received for {$registration->company_name}. A confirmation email has been dispatched to {$registration->admin_email}, and a ShieldPass Administrator will review your workspace shortly."
         );
     }
 
@@ -308,30 +328,76 @@ class CompanyRegistrationController extends Controller
         return back()->with('success', "Rejected company registration request for '{$registration->company_name}'.");
     }
 
+    private function notifyRegistrationSubmitted(CompanyRegistration $registration): void
+    {
+        try {
+            $mailer = app(\App\Services\EmailTemplateService::class);
+            $loginUrl = rtrim((string) config('app.url'), '/').'/login';
+            $queueUrl = rtrim((string) config('app.url'), '/').'/companies?tab=registrations';
+
+            // 1. Send confirmation email to the registering applicant
+            $mailer->send('company_registration_received', $registration->admin_email, [
+                'admin_name' => $registration->admin_name,
+                'admin_email' => $registration->admin_email,
+                'company_name' => $registration->company_name,
+                'login_url' => $loginUrl,
+            ]);
+
+            // 2. Alert active Server Super Admins (and configured support_email) to review the registration
+            $recipients = [];
+            $supportEmail = trim((string) SystemSetting::getValue('support_email', ''));
+            if ($supportEmail !== '' && filter_var($supportEmail, FILTER_VALIDATE_EMAIL)) {
+                $recipients[strtolower($supportEmail)] = 'Platform Administrator';
+            }
+
+            User::query()
+                ->whereIn('role', [User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN])
+                ->where('is_active', true)
+                ->limit(10)
+                ->get(['name', 'email'])
+                ->each(function (User $admin) use (&$recipients): void {
+                    $key = strtolower(trim($admin->email));
+                    if ($key !== '' && ! isset($recipients[$key])) {
+                        $recipients[$key] = $admin->name;
+                    }
+                });
+
+            foreach ($recipients as $email => $reviewerName) {
+                $mailer->send('company_registration_admin_alert', $email, [
+                    'reviewer_name' => $reviewerName,
+                    'company_name' => $registration->company_name,
+                    'admin_name' => $registration->admin_name,
+                    'admin_email' => $registration->admin_email,
+                    'contact_email' => $registration->contact_email ?: $registration->admin_email,
+                    'website_url' => $registration->website_url ?: 'Not provided',
+                    'notes' => $registration->notes ?: 'None provided',
+                    'action_url' => $queueUrl,
+                ]);
+            }
+        } catch (\Throwable) {
+            // Mail failures must never interrupt public registration submissions
+        }
+    }
+
     private function notifyApplicant(CompanyRegistration $registration, bool $approved, ?string $companyCode = null): void
     {
         try {
-            $platformName = SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass')) ?: 'ShieldPass';
+            $mailer = app(\App\Services\EmailTemplateService::class);
             $loginUrl = url('/?login=1');
-            $subject = $approved
-                ? "[{$platformName}] Your company workspace '{$registration->company_name}' has been approved"
-                : "[{$platformName}] Update on your company registration for '{$registration->company_name}'";
 
-            $body = $approved
-                ? "Hello {$registration->admin_name},\n\nYour company workspace '{$registration->company_name}'"
-                    .($companyCode ? " ({$companyCode})" : '')
-                    ." has been approved on {$platformName}.\n\nYou can now sign in with your Master Admin account ({$registration->admin_email}) at:\n{$loginUrl}\n"
-                    .($registration->review_note ? "\nAdministrator note: {$registration->review_note}\n" : '')
-                    ."\n— {$platformName} Team"
-                : "Hello {$registration->admin_name},\n\nThank you for applying to register '{$registration->company_name}' on {$platformName}. At this time your registration request could not be approved.\n"
-                    .($registration->review_note ? "\nReason: {$registration->review_note}\n" : '')
-                    ."\nIf you believe this was a mistake, please contact your platform administrator.\n\n— {$platformName} Team";
-
-            app(\App\Services\EmailTemplateService::class)->dispatchWithFailover(function () use ($body, $registration, $subject): void {
-                Mail::raw($body, function ($message) use ($registration, $subject): void {
-                    $message->to($registration->admin_email, $registration->admin_name)->subject($subject);
-                });
-            });
+            $mailer->send('company_registration_decision', $registration->admin_email, [
+                'admin_name' => $registration->admin_name,
+                'admin_email' => $registration->admin_email,
+                'company_name' => $registration->company_name,
+                'company_code' => $companyCode ?: ($registration->company_code ?: 'Pending'),
+                'decision' => $approved ? 'Approved' : 'Rejected',
+                'decision_details' => $approved
+                    ? "Your Master Admin account ({$registration->admin_email}) is now active. You can sign in immediately and connect your client websites."
+                    : 'At this time your company workspace application could not be approved. Please contact our support team if you believe this was in error.',
+                'review_note' => $registration->review_note ?: ($approved ? 'Welcome aboard!' : 'No additional note provided.'),
+                'cta_label_text' => $approved ? 'Sign In to ShieldPass' : 'Visit Portal',
+                'login_url' => $loginUrl,
+            ]);
         } catch (\Throwable) {
             // Mail failures must never interrupt approval/rejection transactions
         }

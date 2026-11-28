@@ -273,6 +273,8 @@ class AccessRequestController extends Controller
             ],
         ], 'info', 'success', $request);
 
+        $this->notifyReviewersOfRequest($accessRequest, $actor, $website);
+
         return back()->with('success', "Access request for '{$website->name}' submitted for Administrator / Project Manager approval.");
     }
 
@@ -401,6 +403,8 @@ class AccessRequestController extends Controller
             ],
         ], 'info', 'success', $request);
 
+        $this->notifyRequesterOfDecision($employee, $website, 'Approved', $wpRole, $actor, (string) ($validated['review_notes'] ?? ''));
+
         $msg = "Approved! {$employee->name} now has {$wpRole} access to {$website->name}.";
         if ($autoCreateWpUser) {
             $msg .= $provisionedRemotely && $appWpUserLogin
@@ -444,6 +448,17 @@ class AccessRequestController extends Controller
                 'review_notes' => $validated['review_notes'] ?? null,
             ],
         ], 'warning', 'success', $request);
+
+        if ($accessRequest->user && $accessRequest->website) {
+            $this->notifyRequesterOfDecision(
+                $accessRequest->user,
+                $accessRequest->website,
+                'Rejected',
+                (string) $accessRequest->requested_wp_role,
+                $actor,
+                (string) ($validated['review_notes'] ?? '')
+            );
+        }
 
         return back()->with('warning', "Rejected access request from {$accessRequest->user?->name} for {$accessRequest->website->name}.");
     }
@@ -512,5 +527,86 @@ class AccessRequestController extends Controller
                 'default_wp_role' => $r->website->default_wp_role,
             ] : null,
         ];
+    }
+
+    private function notifyReviewersOfRequest(AccessRequest $accessRequest, User $requester, Website $website): void
+    {
+        try {
+            $mailer = app(\App\Services\EmailTemplateService::class);
+            $actionUrl = rtrim((string) config('app.url'), '/').'/access-requests';
+
+            // Find active reviewers in scope (Company Master Admins, Branch Admins / Team Leads for this site's company/branch, or Server Admins if none)
+            $candidateQuery = User::query()
+                ->where('is_active', true)
+                ->where('id', '!=', $requester->id)
+                ->whereIn('role', [
+                    User::ROLE_SUPER_ADMIN,
+                    User::ROLE_ADMIN,
+                    User::ROLE_MASTER_ADMIN,
+                    User::ROLE_BRANCH_ADMIN,
+                    User::ROLE_TEAM_LEAD,
+                    User::ROLE_PROJECT_MANAGER,
+                ]);
+
+            if ($website->company_id !== null) {
+                $candidateQuery->where(function ($q) use ($website): void {
+                    $q->where('company_id', $website->company_id)
+                        ->orWhereIn('role', [User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN]);
+                });
+            }
+
+            $reviewers = [];
+            foreach ($candidateQuery->limit(40)->get() as $candidate) {
+                if (! $candidate->canManageWebsite($website)) {
+                    continue;
+                }
+                $key = strtolower(trim($candidate->email));
+                if ($key !== '' && ! isset($reviewers[$key])) {
+                    $reviewers[$key] = $candidate->name;
+                }
+                if (count($reviewers) >= 10) {
+                    break;
+                }
+            }
+
+            foreach ($reviewers as $email => $reviewerName) {
+                $mailer->send('access_request_submitted', $email, [
+                    'reviewer_name' => $reviewerName,
+                    'requester_name' => $requester->name,
+                    'requester_email' => $requester->email,
+                    'website_name' => $website->name,
+                    'website_url' => $website->url,
+                    'wp_role' => (string) $accessRequest->requested_wp_role,
+                    'reason' => (string) $accessRequest->reason,
+                    'action_url' => $actionUrl,
+                ]);
+            }
+        } catch (\Throwable) {
+            // Non-blocking notification
+        }
+    }
+
+    private function notifyRequesterOfDecision(
+        User $requester,
+        Website $website,
+        string $decision,
+        string $wpRole,
+        User $reviewer,
+        string $reviewNotes
+    ): void {
+        try {
+            app(\App\Services\EmailTemplateService::class)->send('access_request_decision', $requester->email, [
+                'user_name' => $requester->name,
+                'website_name' => $website->name,
+                'website_url' => $website->url,
+                'decision' => $decision,
+                'wp_role' => $wpRole,
+                'reviewer_name' => $reviewer->name,
+                'review_notes' => trim($reviewNotes) !== '' ? trim($reviewNotes) : 'No additional notes.',
+                'action_url' => rtrim((string) config('app.url'), '/').'/websites',
+            ]);
+        } catch (\Throwable) {
+            // Non-blocking notification
+        }
     }
 }

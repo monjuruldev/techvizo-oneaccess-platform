@@ -475,7 +475,8 @@ class CompanyController extends Controller
             }
         }
 
-        $company = DB::transaction(function () use ($validated, $code, $actor, $createMasterAdmin): Company {
+        $masterAdmin = null;
+        $company = DB::transaction(function () use ($validated, $code, $actor, $createMasterAdmin, &$masterAdmin): Company {
             $company = Company::query()->create([
                 'name' => trim($validated['name']),
                 'code' => $code,
@@ -495,7 +496,7 @@ class CompanyController extends Controller
             ]);
 
             if ($createMasterAdmin) {
-                User::query()->create([
+                $masterAdmin = User::query()->create([
                     'name' => trim($validated['master_admin_name']),
                     'email' => strtolower(trim($validated['master_admin_email'])),
                     'password' => $validated['master_admin_password'],
@@ -504,6 +505,7 @@ class CompanyController extends Controller
                     'branch_id' => null,
                     'is_active' => true,
                 ]);
+                $masterAdmin->ensurePrimaryWorkspaceSynced($actor->id);
             }
 
             return $company;
@@ -516,8 +518,14 @@ class CompanyController extends Controller
         ], 'info', 'success', $request);
 
         $msg = "Company '{$company->name}' ({$company->code}) created with its own isolated workspace & WordPress Auto-Connect API key.";
-        if ($createMasterAdmin) {
-            $msg .= ' Initial Master Admin account was also provisioned.';
+        if ($createMasterAdmin && $masterAdmin) {
+            $mailResult = app(\App\Services\EmailTemplateService::class)->sendWelcomeEmail($masterAdmin);
+            $msg .= ' Initial Master Admin account was also provisioned';
+            if ($mailResult['ok'] && empty($mailResult['skipped'])) {
+                $msg .= " and welcome email sent to {$masterAdmin->email}.";
+            } else {
+                $msg .= '.';
+            }
         }
 
         return back()->with('success', $msg);

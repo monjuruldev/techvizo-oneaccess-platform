@@ -4,7 +4,6 @@ import {
     Activity,
     ArrowRight,
     Building2,
-    CheckCircle2,
     Clock,
     ExternalLink,
     FileSpreadsheet,
@@ -18,13 +17,11 @@ import {
     Shield,
     ShieldAlert,
     ShieldCheck,
-    UserCheck,
     UserX,
     X,
     Zap,
 } from 'lucide-react';
 import BrandLogo, { BrandMark } from '@/Components/BrandLogo';
-import CountryRegionFields from '@/Components/CountryRegionFields';
 import ModalDialog from '@/Components/ModalDialog';
 import PasswordInput from '@/Components/PasswordInput';
 
@@ -185,10 +182,8 @@ export default function HomeIndex({
     const signedIn = Boolean(isAuthenticated || user);
 
     const [loginOpen, setLoginOpen] = useState(initialModal === 'login');
-    const [registerOpen, setRegisterOpen] = useState(initialModal === 'register');
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [previewFilter, setPreviewFilter] = useState('All');
-    const [registrationSuccessMsg, setRegistrationSuccessMsg] = useState(flash?.registration_submitted || null);
 
     const loginForm = useForm({
         email: '',
@@ -196,78 +191,23 @@ export default function HomeIndex({
         remember: false,
     });
 
-    const registerForm = useForm({
-        company_name: '',
-        company_code: '',
-        contact_email: '',
-        website_url: '',
-        country: '',
-        region: '',
-        location: '',
-        admin_name: '',
-        admin_email: '',
-        admin_password: '',
-        admin_password_confirmation: '',
-        notes: '',
-        website_confirm: '',
-    });
-
-    // Keep registration success message synced with Inertia flash responses
-    useEffect(() => {
-        if (flash?.registration_submitted) {
-            setRegistrationSuccessMsg(flash.registration_submitted);
-            setRegisterOpen(true);
-            setLoginOpen(false);
-        }
-    }, [flash?.registration_submitted]);
-
-    // If a validation error comes back from a direct POST /login or /register-company, keep the corresponding popup open
+    // If a validation error comes back from a direct POST /login, keep the sign-in dialog open
     useEffect(() => {
         if (pageErrors?.email || pageErrors?.password) {
             setLoginOpen(true);
-            setRegisterOpen(false);
-        } else if (
-            pageErrors?.company_name ||
-            pageErrors?.company_code ||
-            pageErrors?.contact_email ||
-            pageErrors?.admin_name ||
-            pageErrors?.admin_email ||
-            pageErrors?.admin_password
-        ) {
-            setRegisterOpen(true);
-            setLoginOpen(false);
         }
     }, [pageErrors]);
 
     const openLoginModal = () => {
         setMobileMenuOpen(false);
-        setRegisterOpen(false);
         loginForm.clearErrors();
         setLoginOpen(true);
-    };
-
-    const openRegisterModal = () => {
-        setMobileMenuOpen(false);
-        setLoginOpen(false);
-        setRegistrationSuccessMsg(null);
-        registerForm.clearErrors();
-        setRegisterOpen(true);
     };
 
     const handleLoginSubmit = (e) => {
         e.preventDefault();
         loginForm.post('/login', {
             preserveScroll: true,
-        });
-    };
-
-    const handleRegisterSubmit = (e) => {
-        e.preventDefault();
-        registerForm.post('/register-company', {
-            preserveScroll: true,
-            onSuccess: () => {
-                registerForm.reset();
-            },
         });
     };
 
@@ -318,14 +258,13 @@ export default function HomeIndex({
                             </Link>
                         ) : (
                             <>
-                                <button
-                                    type="button"
-                                    onClick={openRegisterModal}
+                                <Link
+                                    href="/register"
                                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-800 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950"
                                 >
                                     <Building2 className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
                                     <span>Register Company</span>
-                                </button>
+                                </Link>
                                 <button
                                     type="button"
                                     onClick={openLoginModal}
@@ -387,14 +326,14 @@ export default function HomeIndex({
                         </ul>
                         {!signedIn && (
                             <div className="mt-3 grid grid-cols-2 gap-2 border-t border-zinc-100 pt-3">
-                                <button
-                                    type="button"
-                                    onClick={openRegisterModal}
+                                <Link
+                                    href="/register"
+                                    onClick={() => setMobileMenuOpen(false)}
                                     className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-800"
                                 >
                                     <Building2 className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
                                     <span>Register Company</span>
-                                </button>
+                                </Link>
                                 <button
                                     type="button"
                                     onClick={openLoginModal}
@@ -456,14 +395,13 @@ export default function HomeIndex({
                                             <span>Sign In to Portal</span>
                                             <ArrowRight className="h-4 w-4" aria-hidden="true" />
                                         </button>
-                                        <button
-                                            type="button"
-                                            onClick={openRegisterModal}
+                                        <Link
+                                            href="/register"
                                             className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-zinc-300 bg-white px-5 text-sm font-semibold text-zinc-900 shadow-2xs transition hover:border-sky-300 hover:bg-sky-50/50 hover:text-sky-900"
                                         >
                                             <Building2 className="h-4 w-4 text-sky-600" aria-hidden="true" />
                                             <span>Register Your Company</span>
-                                        </button>
+                                        </Link>
                                     </>
                                 )}
                             </div>
@@ -623,14 +561,13 @@ export default function HomeIndex({
                                             <ArrowRight className="h-4 w-4" aria-hidden="true" />
                                         </Link>
                                     ) : (
-                                        <button
-                                            type="button"
-                                            onClick={openRegisterModal}
+                                        <Link
+                                            href="/register"
                                             className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-sky-500 px-5 text-sm font-semibold text-white transition hover:bg-sky-400"
                                         >
                                             <span>Request Company Workspace</span>
                                             <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                                        </button>
+                                        </Link>
                                     )}
                                 </div>
                             </div>
@@ -732,14 +669,13 @@ export default function HomeIndex({
                                     </Link>
                                 ) : (
                                     <>
-                                        <button
-                                            type="button"
-                                            onClick={openRegisterModal}
+                                        <Link
+                                            href="/register"
                                             className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-5 text-sm font-semibold text-white transition hover:bg-white/15"
                                         >
                                             <Building2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
                                             <span>Register Company</span>
-                                        </button>
+                                        </Link>
                                         <button
                                             type="button"
                                             onClick={openLoginModal}
@@ -773,9 +709,9 @@ export default function HomeIndex({
                         ))}
                         {!signedIn && (
                             <>
-                                <button type="button" onClick={openRegisterModal} className="transition hover:text-white">
+                                <Link href="/register" className="transition hover:text-white">
                                     Register Company
-                                </button>
+                                </Link>
                                 <button type="button" onClick={openLoginModal} className="font-semibold text-sky-400 transition hover:text-sky-300">
                                     Sign In
                                 </button>
@@ -888,315 +824,14 @@ export default function HomeIndex({
 
                     <div className="border-t border-zinc-100 pt-3.5 text-center text-xs text-zinc-500">
                         Need a new company workspace?{' '}
-                        <button
-                            type="button"
-                            onClick={openRegisterModal}
+                        <Link
+                            href="/register"
                             className="font-semibold text-sky-700 hover:text-sky-800 hover:underline"
                         >
                             Register Company
-                        </button>
+                        </Link>
                     </div>
                 </form>
-            </ModalDialog>
-
-            {/* Popup Company Registration Modal (Self-Service — Reviewed by Super Admin & Server Admin) */}
-            <ModalDialog
-                open={registerOpen}
-                onClose={() => setRegisterOpen(false)}
-                title="Register Company Workspace"
-                description="Create an isolated multi-tenant workspace. Your request will be reviewed and approved by a platform administrator."
-                maxWidth="max-w-2xl"
-            >
-                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5">
-                    <BrandLogo name={brandName} size="sm" />
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-800">
-                        <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Admin Approval Required</span>
-                    </span>
-                </div>
-
-                {registrationSuccessMsg ? (
-                    <div className="space-y-5 py-4 text-center">
-                        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-600">
-                            <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
-                        </div>
-                        <div className="space-y-2">
-                            <h2 className="text-lg font-bold tracking-tight text-zinc-950">Registration Request Submitted</h2>
-                            <p role="status" className="mx-auto max-w-md text-sm leading-relaxed text-zinc-600">
-                                {registrationSuccessMsg}
-                            </p>
-                        </div>
-                        <div className="mx-auto max-w-md rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-left text-xs text-zinc-600">
-                            <p className="font-semibold text-zinc-900">What happens next?</p>
-                            <ul className="mt-1.5 list-disc space-y-1 pl-4">
-                                <li>A Super Admin or Platform Admin reviews your company application.</li>
-                                <li>Once approved, your isolated company workspace &amp; WordPress API auto-connect key are provisioned automatically.</li>
-                                <li>You can sign in immediately using the Master Admin email and password you registered.</li>
-                            </ul>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                            <button
-                                type="button"
-                                onClick={() => setRegisterOpen(false)}
-                                className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
-                            >
-                                Back to Home
-                            </button>
-                            <button
-                                type="button"
-                                onClick={openLoginModal}
-                                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-zinc-950 px-5 text-xs font-semibold text-white hover:bg-zinc-800"
-                            >
-                                <span>Sign In</span>
-                                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                        </div>
-                    </div>
-                ) : (
-                    <form onSubmit={handleRegisterSubmit} method="POST" action="/register-company" className="space-y-5">
-                        {/* Silent bot honeypot */}
-                        <div className="hidden" aria-hidden="true">
-                            <label htmlFor="reg-website-confirm">Leave empty</label>
-                            <input
-                                id="reg-website-confirm"
-                                name="website_confirm"
-                                type="text"
-                                tabIndex={-1}
-                                autoComplete="off"
-                                value={registerForm.data.website_confirm}
-                                onChange={(e) => registerForm.setData('website_confirm', e.target.value)}
-                            />
-                        </div>
-
-                        {/* Section 1: Company Profile */}
-                        <div className="space-y-3.5">
-                            <div className="flex items-center gap-2 border-b border-zinc-100 pb-2">
-                                <Building2 className="h-4 w-4 text-sky-600" aria-hidden="true" />
-                                <h2 className="text-xs font-bold tracking-wider text-zinc-700 uppercase">Company Details</h2>
-                            </div>
-
-                            <div className="grid gap-3.5 sm:grid-cols-2">
-                                <div className="space-y-1">
-                                    <label htmlFor="reg-company-name" className="block text-xs font-semibold text-zinc-700">
-                                        Company Name <span className="text-rose-600">*</span>
-                                    </label>
-                                    <input
-                                        id="reg-company-name"
-                                        name="company_name"
-                                        type="text"
-                                        required
-                                        autoFocus
-                                        placeholder="Acme Digital Agency"
-                                        value={registerForm.data.company_name}
-                                        onChange={(e) => registerForm.setData('company_name', e.target.value)}
-                                        className="min-h-[42px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                                    />
-                                    {registerForm.errors.company_name && (
-                                        <p role="alert" className="text-xs font-medium text-rose-600">
-                                            {registerForm.errors.company_name}
-                                        </p>
-                                    )}
-                                </div>
-
-                                <div className="space-y-1">
-                                    <label htmlFor="reg-company-code" className="block text-xs font-semibold text-zinc-700">
-                                        Preferred Company Code <span className="font-normal text-zinc-400">(optional)</span>
-                                    </label>
-                                    <input
-                                        id="reg-company-code"
-                                        name="company_code"
-                                        type="text"
-                                        placeholder="Auto-generated if blank (e.g. ACME)"
-                                        value={registerForm.data.company_code}
-                                        onChange={(e) => registerForm.setData('company_code', e.target.value)}
-                                        className="min-h-[42px] w-full rounded-xl border border-zinc-200 px-3 font-mono text-sm uppercase"
-                                    />
-                                    {registerForm.errors.company_code && (
-                                        <p role="alert" className="text-xs font-medium text-rose-600">
-                                            {registerForm.errors.company_code}
-                                        </p>
-                                    )}
-                                </div>
-                            </div>
-
-                            <div className="grid gap-3.5 sm:grid-cols-2">
-                                <div className="space-y-1">
-                                    <label htmlFor="reg-contact-email" className="block text-xs font-semibold text-zinc-700">
-                                        Company Contact Email <span className="text-rose-600">*</span>
-                                    </label>
-                                    <input
-                                        id="reg-contact-email"
-                                        name="contact_email"
-                                        type="email"
-                                        required
-                                        autoComplete="email"
-                                        placeholder="ops@acmedigital.com"
-                                        value={registerForm.data.contact_email}
-                                        onChange={(e) => registerForm.setData('contact_email', e.target.value)}
-                                        className="min-h-[42px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                                    />
-                                    {registerForm.errors.contact_email && (
-                                        <p role="alert" className="text-xs font-medium text-rose-600">
-                                            {registerForm.errors.contact_email}
-                                        </p>
-                                    )}
-                                </div>
-
-                                <div className="space-y-1">
-                                    <label htmlFor="reg-website-url" className="block text-xs font-semibold text-zinc-700">
-                                        Company Website <span className="font-normal text-zinc-400">(optional)</span>
-                                    </label>
-                                    <input
-                                        id="reg-website-url"
-                                        name="website_url"
-                                        type="url"
-                                        placeholder="https://acmedigital.com"
-                                        value={registerForm.data.website_url}
-                                        onChange={(e) => registerForm.setData('website_url', e.target.value)}
-                                        className="min-h-[42px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                                    />
-                                    {registerForm.errors.website_url && (
-                                        <p role="alert" className="text-xs font-medium text-rose-600">
-                                            {registerForm.errors.website_url}
-                                        </p>
-                                    )}
-                                </div>
-                            </div>
-
-                            <CountryRegionFields
-                                idPrefix="reg-company"
-                                data={registerForm.data}
-                                setData={registerForm.setData}
-                                errors={registerForm.errors}
-                            />
-                        </div>
-
-                        {/* Section 2: Master Admin Account */}
-                        <div className="space-y-3.5">
-                            <div className="flex items-center gap-2 border-b border-zinc-100 pb-2">
-                                <KeyRound className="h-4 w-4 text-sky-600" aria-hidden="true" />
-                                <h2 className="text-xs font-bold tracking-wider text-zinc-700 uppercase">Company Master Admin Account</h2>
-                            </div>
-
-                            <div className="grid gap-3.5 sm:grid-cols-2">
-                                <div className="space-y-1">
-                                    <label htmlFor="reg-admin-name" className="block text-xs font-semibold text-zinc-700">
-                                        Full Name <span className="text-rose-600">*</span>
-                                    </label>
-                                    <input
-                                        id="reg-admin-name"
-                                        name="admin_name"
-                                        type="text"
-                                        required
-                                        autoComplete="name"
-                                        placeholder="Alex Morgan"
-                                        value={registerForm.data.admin_name}
-                                        onChange={(e) => registerForm.setData('admin_name', e.target.value)}
-                                        className="min-h-[42px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                                    />
-                                    {registerForm.errors.admin_name && (
-                                        <p role="alert" className="text-xs font-medium text-rose-600">
-                                            {registerForm.errors.admin_name}
-                                        </p>
-                                    )}
-                                </div>
-
-                                <div className="space-y-1">
-                                    <label htmlFor="reg-admin-email" className="block text-xs font-semibold text-zinc-700">
-                                        Sign-In Work Email <span className="text-rose-600">*</span>
-                                    </label>
-                                    <input
-                                        id="reg-admin-email"
-                                        name="admin_email"
-                                        type="email"
-                                        required
-                                        autoComplete="username"
-                                        spellCheck={false}
-                                        placeholder="alex@acmedigital.com"
-                                        value={registerForm.data.admin_email}
-                                        onChange={(e) => registerForm.setData('admin_email', e.target.value)}
-                                        className="min-h-[42px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                                    />
-                                    {registerForm.errors.admin_email && (
-                                        <p role="alert" className="text-xs font-medium text-rose-600">
-                                            {registerForm.errors.admin_email}
-                                        </p>
-                                    )}
-                                </div>
-                            </div>
-
-                            <div className="grid gap-3.5 sm:grid-cols-2">
-                                <PasswordInput
-                                    id="reg-admin-password"
-                                    name="admin_password"
-                                    label="Password"
-                                    value={registerForm.data.admin_password}
-                                    onChange={(e) => registerForm.setData('admin_password', e.target.value)}
-                                    autoComplete="new-password"
-                                    required
-                                    placeholder="Min. 10 chars, upper/lower & number"
-                                    error={registerForm.errors.admin_password}
-                                />
-                                <PasswordInput
-                                    id="reg-admin-password-confirm"
-                                    name="admin_password_confirmation"
-                                    label="Confirm Password"
-                                    value={registerForm.data.admin_password_confirmation}
-                                    onChange={(e) => registerForm.setData('admin_password_confirmation', e.target.value)}
-                                    autoComplete="new-password"
-                                    required
-                                    placeholder="Repeat password"
-                                    error={registerForm.errors.admin_password_confirmation}
-                                />
-                            </div>
-
-                            <div className="space-y-1">
-                                <label htmlFor="reg-notes" className="block text-xs font-semibold text-zinc-700">
-                                    Workspace Notes / Estimated Sites <span className="font-normal text-zinc-400">(optional)</span>
-                                </label>
-                                <textarea
-                                    id="reg-notes"
-                                    name="notes"
-                                    rows={2}
-                                    placeholder="e.g., Managing 35 client WooCommerce stores across 2 regional branches…"
-                                    value={registerForm.data.notes}
-                                    onChange={(e) => registerForm.setData('notes', e.target.value)}
-                                    className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
-                                />
-                            </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4">
-                            <p className="text-xs text-zinc-500">
-                                Already approved?{' '}
-                                <button
-                                    type="button"
-                                    onClick={openLoginModal}
-                                    className="font-semibold text-sky-700 hover:underline"
-                                >
-                                    Sign In
-                                </button>
-                            </p>
-                            <div className="flex items-center gap-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setRegisterOpen(false)}
-                                    className="min-h-[42px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={registerForm.processing}
-                                    className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-zinc-950 px-5 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60"
-                                >
-                                    <span>{registerForm.processing ? 'Submitting…' : 'Submit Company Registration'}</span>
-                                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
-                            </div>
-                        </div>
-                    </form>
-                )}
             </ModalDialog>
         </div>
     );

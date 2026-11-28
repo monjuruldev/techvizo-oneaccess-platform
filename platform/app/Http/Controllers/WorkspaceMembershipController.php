@@ -185,6 +185,21 @@ class WorkspaceMembershipController extends Controller
             $request
         );
 
+        try {
+            app(EmailTemplateService::class)->send('workspace_invitation', $employee->email, [
+                'user_name' => $employee->name,
+                'company_name' => $company->name,
+                'branch_name' => $branchName ?? 'All Branches',
+                'role_name' => $membership->roleLabel(),
+                'inviter_name' => $actor->name,
+                'note' => 'You have been directly assigned to this workspace and can switch into it immediately.',
+                'action_url' => rtrim((string) config('app.url'), '/').'/dashboard',
+                'expires_at' => 'Active immediately',
+            ]);
+        } catch (\Throwable) {
+            // Non-blocking workspace assignment email
+        }
+
         return back()->with('success', "Assigned {$employee->name} to {$label} as {$membership->roleLabel()}.");
     }
 

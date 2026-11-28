@@ -3,8 +3,14 @@
 namespace Tests\Feature;
 
 use App\Mail\TemplatedEmailMail;
+use App\Models\AccessRequest;
+use App\Models\Branch;
+use App\Models\Company;
+use App\Models\CompanyRegistration;
+use App\Models\SupportTicket;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Models\Website;
 use App\Services\EmailTemplateService;
 use App\Services\SmtpProviderCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -322,5 +328,202 @@ class MultiSmtpDeliveryTest extends TestCase
         $this->assertTrue(SmtpProviderCatalog::isLoopbackHost('127.0.0.1'));
         $this->assertTrue(SmtpProviderCatalog::isLoopbackHost('localhost'));
         $this->assertFalse(SmtpProviderCatalog::isLoopbackHost('smtp.gmail.com'));
+    }
+
+    public function test_all_lifecycle_emails_dispatch_on_register_add_account_access_requests_support_and_security_events(): void
+    {
+        Mail::fake();
+
+        $superAdmin = $this->createSuperAdmin();
+        SystemSetting::setValue('support_email', 'support-desk@shieldpass.test', 'mail');
+
+        $company = Company::query()->create([
+            'name' => 'Alpha Agency',
+            'code' => 'ALPHA',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'sp_creg_alpha_email_test',
+        ]);
+        $branch = Branch::query()->create([
+            'company_id' => $company->id,
+            'name' => 'Dhaka Office',
+            'code' => 'DHK',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'sp_breg_dhk_email_test',
+        ]);
+
+        // 1. Admin adds a new employee account -> sends employee_welcome email
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->post('/employees', [
+                'name' => 'Nadia Hasan',
+                'email' => 'nadia@alpha.test',
+                'role' => User::ROLE_EMPLOYEE,
+                'company_id' => $company->id,
+                'branch_id' => $branch->id,
+                'password' => 'NadiaPass#2026',
+                'password_confirmation' => 'NadiaPass#2026',
+            ])->assertRedirect()->assertSessionHas('success');
+
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo('nadia@alpha.test')
+            && str_contains($mail->renderedSubject, 'Welcome to')
+            && str_contains($mail->renderedBody, 'nadia@alpha.test')
+        );
+
+        // 2. Admin creates a new company WITH Master Admin -> sends employee_welcome to Master Admin
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->post('/companies', [
+                'name' => 'Beta Digital',
+                'code' => 'BETA',
+                'status' => Company::STATUS_ACTIVE,
+                'create_master_admin' => true,
+                'master_admin_name' => 'Omar Faruk',
+                'master_admin_email' => 'omar@beta.test',
+                'master_admin_password' => 'BetaMaster#2026',
+                'master_admin_password_confirmation' => 'BetaMaster#2026',
+            ])->assertRedirect()->assertSessionHas('success');
+
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo('omar@beta.test')
+            && str_contains($mail->renderedSubject, 'Welcome to')
+        );
+
+        // 3. Public self-service Company Registration page renders Auth/Register + submission emails applicant & Super Admin
+        auth()->logout();
+        $this->get('/register')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Auth/Register')
+                ->where('platformName', 'ShieldPass')
+            );
+        $this->get('/register-company')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Auth/Register'));
+        $this->get('/?register=1')->assertRedirect('/register');
+
+        $this->post('/register-company', [
+            'company_name' => 'Gamma Studios',
+            'company_code' => 'GAMMA',
+            'contact_email' => 'hello@gamma.test',
+            'admin_name' => 'Tania Roy',
+            'admin_email' => 'tania@gamma.test',
+            'admin_password' => 'GammaAdmin#2026',
+            'admin_password_confirmation' => 'GammaAdmin#2026',
+            'notes' => '15 WordPress & Shopify stores',
+        ])->assertRedirect()->assertSessionHas('registration_submitted');
+
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo('tania@gamma.test')
+            && str_contains($mail->renderedSubject, 'Registration Received for Gamma Studios')
+        );
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo($superAdmin->email)
+            && str_contains($mail->renderedSubject, 'New Company Registration: Gamma Studios')
+        );
+
+        // 4. Super Admin approves Company Registration -> sends branded Approved email to applicant
+        $reg = CompanyRegistration::query()->where('admin_email', 'tania@gamma.test')->firstOrFail();
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->post("/company-registrations/{$reg->id}/approve", [
+                'review_note' => 'Approved immediately!',
+            ])->assertRedirect()->assertSessionHas('success');
+
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo('tania@gamma.test')
+            && str_contains($mail->renderedSubject, 'Approved')
+            && str_contains($mail->renderedBody, 'Approved immediately!')
+        );
+
+        // 5. Direct Workspace Assignment -> sends workspace_invitation notification to user
+        $nadia = User::query()->where('email', 'nadia@alpha.test')->firstOrFail();
+        $nadia->forceFill(['two_factor_email_enabled' => true])->save();
+        $beta = Company::query()->where('code', 'BETA')->firstOrFail();
+        $betaBranch = Branch::query()->create([
+            'company_id' => $beta->id,
+            'name' => 'Beta HQ',
+            'code' => 'BHQ',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'sp_breg_bhq_test',
+        ]);
+
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->post("/employees/{$nadia->id}/workspaces", [
+                'company_id' => $beta->id,
+                'branch_id' => $betaBranch->id,
+                'role' => User::ROLE_EMPLOYEE,
+            ])->assertRedirect()->assertSessionHas('success');
+
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo('nadia@alpha.test')
+            && str_contains($mail->renderedSubject, 'Beta Digital')
+        );
+
+        // 6. Access Request Submitted -> emails reviewer; Approved -> emails employee
+        $site = Website::query()->create([
+            'company_id' => $company->id,
+            'branch_id' => $branch->id,
+            'name' => 'Alpha Store',
+            'url' => 'https://store.alpha.test',
+            'platform_type' => Website::PLATFORM_WORDPRESS,
+            'environment' => 'production',
+            'site_key' => 'sp_site_alpha_email',
+            'site_secret' => 'secret_alpha_email_123456',
+            'connection_status' => Website::STATUS_CONNECTED,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($nadia)->withSession(['shieldpass_2fa_verified' => true])
+            ->post('/access-requests', [
+                'website_id' => $site->id,
+                'requested_wp_role' => 'editor',
+                'reason' => 'Need to publish campaign landing page',
+            ])->assertRedirect()->assertSessionHas('success');
+
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo($superAdmin->email)
+            && str_contains($mail->renderedSubject, 'Access Request: Nadia Hasan requested Alpha Store')
+        );
+
+        $accessReq = AccessRequest::query()->where('user_id', $nadia->id)->firstOrFail();
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->post("/access-requests/{$accessReq->id}/approve", [
+                'approved_wp_role' => 'editor',
+                'review_notes' => 'Approved for launch day',
+            ])->assertRedirect()->assertSessionHas('success');
+
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo('nadia@alpha.test')
+            && str_contains($mail->renderedSubject, 'Access Request Approved: Alpha Store')
+        );
+
+        // 7. Support Ticket Submitted -> emails submitter & support desk; Admin Reply -> emails submitter
+        $this->actingAs($nadia)->withSession(['shieldpass_2fa_verified' => true])
+            ->post('/support', [
+                'category' => 'support',
+                'priority' => 'high',
+                'subject' => 'Need help with staging sync',
+                'message' => 'Staging plugin sync timed out after firewall update.',
+            ])->assertRedirect()->assertSessionHas('success');
+
+        $ticket = SupportTicket::query()->where('user_id', $nadia->id)->firstOrFail();
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo('nadia@alpha.test')
+            && str_contains($mail->renderedSubject, $ticket->ticket_number)
+            && str_contains($mail->renderedSubject, 'Support Request Received')
+        );
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo('support-desk@shieldpass.test')
+            && str_contains($mail->renderedSubject, $ticket->ticket_number)
+        );
+
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->put("/support/{$ticket->id}", [
+                'status' => SupportTicket::STATUS_RESOLVED,
+                'admin_reply' => 'Whitelist rule applied and sync confirmed working.',
+            ])->assertRedirect()->assertSessionHas('success');
+
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo('nadia@alpha.test')
+            && str_contains($mail->renderedSubject, 'Support Team Updated Your Ticket')
+            && str_contains($mail->renderedBody, 'Whitelist rule applied')
+        );
+
+        // 8. Employee Deactivation / Offboarding -> dispatches security_alert to support_email
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->post("/employees/{$nadia->id}/deactivate", [
+                'reason' => 'contractor_finished',
+            ])->assertRedirect()->assertSessionHas('warning');
+
+        Mail::assertSent(TemplatedEmailMail::class, fn (TemplatedEmailMail $mail) => $mail->hasTo('support-desk@shieldpass.test')
+            && str_contains($mail->renderedSubject, '[Security Alert] Employee Offboarded & Revoked')
+        );
     }
 }
