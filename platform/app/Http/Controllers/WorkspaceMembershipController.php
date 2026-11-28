@@ -432,9 +432,11 @@ class WorkspaceMembershipController extends Controller
             $request
         );
 
+        $brandName = app(\App\Services\BrandingService::class)->platformName();
+
         return back()->with(
             'success',
-            "Workspace invitation sent to {$email}. Once accepted, they will appear in {$company->name}".($invitation->branch ? " ({$invitation->branch->name})" : '').' using their single ShieldPass account.'
+            "Workspace invitation sent to {$email}. Once accepted, they will appear in {$company->name}".($invitation->branch ? " ({$invitation->branch->name})" : '')." using their single {$brandName} account."
         );
     }
 

@@ -1,10 +1,25 @@
 import '../css/app.css';
 
 import { createRoot } from 'react-dom/client';
-import { createInertiaApp, http } from '@inertiajs/react';
+import { createInertiaApp, http, router } from '@inertiajs/react';
 
-const appName = import.meta.env.VITE_APP_NAME || 'ShieldPass';
+let liveAppName = import.meta.env.VITE_APP_NAME || 'ShieldPass';
 const pages = import.meta.glob('./Pages/**/*.jsx');
+
+function syncDocumentBranding(props) {
+    if (typeof document === 'undefined' || !props) return;
+    if (props.appName) {
+        liveAppName = props.appName;
+    }
+    const faviconUrl = props.branding?.favicon_url;
+    if (faviconUrl) {
+        document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((el) => {
+            if (el.getAttribute('href') !== faviconUrl) {
+                el.setAttribute('href', faviconUrl);
+            }
+        });
+    }
+}
 
 /**
  * Global Inertia HTTP compatibility interceptor:
@@ -58,10 +73,15 @@ http.onRequest((config) => {
     };
 });
 
+router.on('navigate', (event) => {
+    syncDocumentBranding(event?.detail?.page?.props);
+});
+
 createInertiaApp({
-    title: (title) => (title ? `${title} — ${appName}` : appName),
+    title: (title) => (title ? `${title} — ${liveAppName}` : liveAppName),
     resolve: (name) => pages[`./Pages/${name}.jsx`](),
     setup({ el, App, props }) {
+        syncDocumentBranding(props?.initialPage?.props);
         createRoot(el).render(<App {...props} />);
     },
     progress: {

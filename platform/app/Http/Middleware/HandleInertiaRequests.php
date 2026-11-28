@@ -12,6 +12,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\Website;
 use App\Models\WorkspaceInvitation;
+use App\Services\BrandingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Middleware;
@@ -214,10 +215,14 @@ class HandleInertiaRequests extends Middleware
             }
         }
 
+        $branding = app(BrandingService::class)->resolve();
+
         return [
             ...parent::share($request),
             'csrf_token' => csrf_token(),
-            'appName' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass')),
+            'appName' => $branding['platform_name'],
+            'organisationName' => $branding['organisation_name'],
+            'branding' => $branding,
             'auth' => [
                 'user' => $user ? [
                     'id' => $user->id,

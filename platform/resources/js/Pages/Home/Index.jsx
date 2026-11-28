@@ -94,7 +94,7 @@ const FEATURES = [
         icon: UserX,
         accent: 'bg-rose-50 text-rose-700',
         title: 'Instant Offboarding & Session Kill',
-        body: 'Deactivate an employee or revoke access once — ShieldPass automatically terminates active WordPress sessions across all connected sites.',
+        body: 'Deactivate an employee or revoke access once — {{brandName}} automatically terminates active WordPress sessions across all connected sites.',
     },
     {
         icon: FileSpreadsheet,
@@ -114,7 +114,7 @@ const WP_SHIELD_CONTROLS = [
     {
         icon: ShieldAlert,
         title: 'Direct wp-login.php Blocker',
-        body: 'Blocks brute-force and direct WordPress login attempts with a customizable ShieldPass portal notice while keeping SSO & emergency bypass intact.',
+        body: 'Blocks brute-force and direct WordPress login attempts with a customizable {{brandName}} portal notice while keeping SSO & emergency bypass intact.',
     },
     {
         icon: RefreshCw,
@@ -129,7 +129,7 @@ const WP_SHIELD_CONTROLS = [
     {
         icon: Lock,
         title: 'WordPress User Management Lock',
-        body: 'Prevents unauthorized user creation, promotion, editing, or deletion inside WP Admin and REST API while connected to ShieldPass.',
+        body: 'Prevents unauthorized user creation, promotion, editing, or deletion inside WP Admin and REST API while connected to {{brandName}}.',
     },
 ];
 
@@ -161,14 +161,16 @@ const FAQS = [
         a: 'No. WordPress logins use single-use HMAC-SHA256 signed handoff tokens that expire within seconds. cPanel credentials and WHM tokens are encrypted at rest with AES-256 and launched directly through a secure server-side handoff.',
     },
     {
-        q: 'How do we connect client WordPress sites to ShieldPass?',
+        q: 'How do we connect client WordPress sites to {{brandName}}?',
         a: 'Once your company is active, download the ShieldPass Connect WordPress plugin from your dashboard, activate it on the client site, and paste your Company or Branch API Key for one-click verified pairing.',
     },
     {
         q: 'Can we enforce Two-Factor Authentication (2FA) across our team?',
-        a: 'Yes. ShieldPass supports both Authenticator App (TOTP) and Email OTP two-factor verification with backup recovery codes and configurable admin enforcement policies.',
+        a: 'Yes. {{brandName}} supports both Authenticator App (TOTP) and Email OTP two-factor verification with backup recovery codes and configurable admin enforcement policies.',
     },
 ];
+
+const withBrand = (text, brandName) => String(text || '').replaceAll('{{brandName}}', brandName);
 
 export default function HomeIndex({
     platformName = 'ShieldPass',
@@ -176,8 +178,8 @@ export default function HomeIndex({
     initialModal = null,
     isAuthenticated = false,
 }) {
-    const { flash, auth, errors: pageErrors = {} } = usePage().props;
-    const brandName = platformName || 'ShieldPass';
+    const { flash, auth, appName, branding, errors: pageErrors = {} } = usePage().props;
+    const brandName = (platformName && platformName !== 'ShieldPass') ? platformName : (appName || platformName || 'ShieldPass');
     const user = auth?.user || null;
     const signedIn = Boolean(isAuthenticated || user);
 
@@ -364,7 +366,7 @@ export default function HomeIndex({
                         <div className="space-y-6 lg:col-span-6">
                             <div className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-sky-50/90 px-3.5 py-1.5 text-xs font-semibold text-sky-900">
                                 <span className="h-2 w-2 rounded-full bg-sky-500" aria-hidden="true" />
-                                <span>{brandName} Connect v{pluginVersion} • Zero-Password SSO Control Plane</span>
+                                <span>{brandName} Connect v{pluginVersion} • {branding?.tagline || 'Zero-Password SSO Control Plane'}</span>
                             </div>
 
                             <h1 className="text-4xl font-extrabold tracking-tight text-zinc-950 sm:text-5xl lg:text-[3.25rem] lg:leading-[1.08]">
@@ -528,8 +530,8 @@ export default function HomeIndex({
                                     <span className={`inline-flex h-10 w-10 items-center justify-center rounded-xl ${item.accent}`}>
                                         <Icon className="h-5 w-5" aria-hidden="true" />
                                     </span>
-                                    <h3 className="mt-4 text-base font-semibold tracking-tight text-zinc-950">{item.title}</h3>
-                                    <p className="mt-2 text-sm leading-relaxed text-zinc-600">{item.body}</p>
+                                    <h3 className="mt-4 text-base font-semibold tracking-tight text-zinc-950">{withBrand(item.title, brandName)}</h3>
+                                    <p className="mt-2 text-sm leading-relaxed text-zinc-600">{withBrand(item.body, brandName)}</p>
                                 </article>
                             );
                         })}
@@ -583,8 +585,8 @@ export default function HomeIndex({
                                             <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
                                                 <Icon className="h-4.5 w-4.5" aria-hidden="true" />
                                             </span>
-                                            <h3 className="mt-3.5 text-sm font-semibold text-white">{ctrl.title}</h3>
-                                            <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{ctrl.body}</p>
+                                            <h3 className="mt-3.5 text-sm font-semibold text-white">{withBrand(ctrl.title, brandName)}</h3>
+                                            <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{withBrand(ctrl.body, brandName)}</p>
                                         </div>
                                     );
                                 })}
@@ -634,8 +636,8 @@ export default function HomeIndex({
                                     key={item.q}
                                     className="rounded-2xl border border-zinc-200/90 bg-white px-5 py-4 shadow-2xs"
                                 >
-                                    <summary className="text-sm font-semibold text-zinc-950">{item.q}</summary>
-                                    <p className="mt-3 pl-6.5 text-sm leading-relaxed text-zinc-600">{item.a}</p>
+                                    <summary className="text-sm font-semibold text-zinc-950">{withBrand(item.q, brandName)}</summary>
+                                    <p className="mt-3 pl-6.5 text-sm leading-relaxed text-zinc-600">{withBrand(item.a, brandName)}</p>
                                 </details>
                             ))}
                         </div>

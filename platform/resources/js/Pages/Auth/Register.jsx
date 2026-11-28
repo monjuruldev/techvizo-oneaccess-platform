@@ -5,8 +5,9 @@ import CountryRegionFields from '@/Components/CountryRegionFields';
 import PasswordInput from '@/Components/PasswordInput';
 
 export default function Register({ platformName }) {
-    const { flash } = usePage().props;
-    const brandName = platformName || 'ShieldPass';
+    const { flash, appName, branding } = usePage().props;
+    const brandName = platformName || appName || 'ShieldPass';
+    const tagline = branding?.tagline || 'Zero-Password SSO Control Plane';
     const submittedMessage = flash?.registration_submitted || null;
 
     const { data, setData, post, processing, errors, reset } = useForm({
@@ -64,7 +65,7 @@ export default function Register({ platformName }) {
                             <BrandLogo
                                 name={brandName}
                                 size="lg"
-                                subtitle="Zero-Password SSO Control Plane"
+                                subtitle={tagline}
                             />
                         </Link>
                         <Link

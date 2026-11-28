@@ -3,7 +3,8 @@ import BrandLogo from '@/Components/BrandLogo';
 import PasswordInput from '@/Components/PasswordInput';
 
 export default function PasswordReset({ token = '', email = '' }) {
-    const { flash } = usePage().props;
+    const { flash, appName } = usePage().props;
+    const brandName = appName || 'ShieldPass';
     const resetting = token !== '';
     const title = resetting ? 'Set a new password' : 'Reset your password';
     const { data, setData, post, processing, errors, reset } = useForm({
@@ -23,8 +24,8 @@ export default function PasswordReset({ token = '', email = '' }) {
     return (
         <main className="mx-auto w-full max-w-md px-6 py-10">
             <Head title={title} />
-            <Link href="/login" className="inline-block" aria-label="Back to ShieldPass sign in">
-                <BrandLogo name="ShieldPass" size="lg" />
+            <Link href="/login" className="inline-block" aria-label={`Back to ${brandName} sign in`}>
+                <BrandLogo name={brandName} size="lg" />
             </Link>
             <h1 className="mb-2 mt-9 text-2xl font-semibold tracking-tight text-zinc-950">{title}</h1>
             <p className="mb-6 text-sm text-zinc-600">

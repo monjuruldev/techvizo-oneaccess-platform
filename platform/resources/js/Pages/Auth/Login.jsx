@@ -4,7 +4,9 @@ import BrandLogo from '@/Components/BrandLogo';
 import PasswordInput from '@/Components/PasswordInput';
 
 export default function Login({ platformName }) {
-    const { flash } = usePage().props;
+    const { flash, appName, branding } = usePage().props;
+    const brandName = platformName || appName || 'ShieldPass';
+    const tagline = branding?.tagline || 'Zero-Password SSO Control Plane';
     const { data, setData, post, processing, errors } = useForm({
         email: '',
         password: '',
@@ -41,11 +43,11 @@ export default function Login({ platformName }) {
                 {/* Primary Sign-In Sheet (top-positioned for mobile keyboard visibility) */}
                 <div className="flex flex-col justify-between px-6 py-8 sm:px-12 lg:col-span-5 lg:px-14 lg:py-10">
                     <header className="flex items-center justify-between gap-3">
-                        <Link href="/" className="transition hover:opacity-90" aria-label="Back to ShieldPass Home">
+                        <Link href="/" className="transition hover:opacity-90" aria-label={`Back to ${brandName} Home`}>
                             <BrandLogo
-                                name={platformName || 'ShieldPass'}
+                                name={brandName}
                                 size="lg"
-                                subtitle="Zero-Password SSO Control Plane"
+                                subtitle={tagline}
                             />
                         </Link>
                         <Link
@@ -152,7 +154,7 @@ export default function Login({ platformName }) {
                     </main>
 
                     <footer className="border-t border-zinc-100 pt-4 text-xs text-zinc-400">
-                        Protected by {platformName || 'ShieldPass'}. All sign-ins are audited.
+                        Protected by {brandName}. All sign-ins are audited.
                     </footer>
                 </div>
 
@@ -177,7 +179,7 @@ export default function Login({ platformName }) {
                     />
 
                     <div className="relative z-10 flex items-center justify-between gap-4">
-                        <BrandLogo name={platformName || 'ShieldPass'} size="md" dark />
+                        <BrandLogo name={brandName} size="md" dark />
                         <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium text-zinc-300">
                             <span className="h-1.5 w-1.5 rounded-full bg-sky-400" aria-hidden="true" />
                             <span>Centralised Agency Access Control</span>
@@ -214,7 +216,7 @@ export default function Login({ platformName }) {
 
                     <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-6 text-xs text-zinc-500">
                         <span>HMAC-SHA256 Signed Handoff • AES-256 Encrypted Secrets</span>
-                        <span className="font-semibold text-zinc-300">{platformName || 'ShieldPass'}</span>
+                        <span className="font-semibold text-zinc-300">{brandName}</span>
                     </div>
                 </aside>
             </div>

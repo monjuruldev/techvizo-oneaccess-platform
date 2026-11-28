@@ -3,8 +3,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <title>ShieldPass Connect — Shopify App</title>
+    <link rel="icon" type="image/svg+xml" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
+    <title>{{ $branding['platform_name'] ?? 'ShieldPass' }} — Shopify App</title>
     @if(!empty($appBridgeClientId))
         <meta name="shopify-api-key" content="{{ $appBridgeClientId }}">
         <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
@@ -56,10 +56,10 @@
         <section class="card">
             <div class="header">
                 <div style="display:flex;align-items:center;gap:12px;">
-                    <img src="/brand/shieldpass-logo-light.svg" alt="ShieldPass" style="height:30px;width:auto;">
+                    <img src="{{ $branding['logo_light_url'] ?? '/brand/shieldpass-logo-light.svg' }}" alt="{{ $branding['platform_name'] ?? 'ShieldPass' }}" style="height:30px;max-width:210px;width:auto;object-fit:contain;">
                 </div>
                 @if($website && $website->connection_status === 'connected')
-                    <span class="badge badge-ok">● Connected to ShieldPass</span>
+                    <span class="badge badge-ok">● Connected to {{ $branding['platform_name'] ?? 'ShieldPass' }}</span>
                 @elseif($website)
                     <span class="badge badge-warn">● {{ ucfirst($website->connection_status) }}</span>
                 @elseif(empty($appBridgeClientId))
@@ -77,7 +77,7 @@
                 <div class="err-box">{{ $errorMessage }}</div>
             @elseif($website)
                 <h1>{{ $website->name }}</h1>
-                <p style="margin-top:4px;">Connected Shopify store managed centrally through ShieldPass access governance &amp; audit logging.</p>
+                <p style="margin-top:4px;">Connected Shopify store managed centrally through {{ $branding['platform_name'] ?? 'ShieldPass' }} access governance &amp; audit logging.</p>
 
                 <div class="grid">
                     <div class="stat">
@@ -102,13 +102,13 @@
                 </div>
 
                 <div style="margin-top:18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-                    <p>To manage employee access roles, Collaborator codes, or Multipass SSO, open this store in ShieldPass:</p>
+                    <p>To manage employee access roles, Collaborator codes, or Multipass SSO, open this store in {{ $branding['platform_name'] ?? 'ShieldPass' }}:</p>
                     <a href="{{ route('websites.show', $website) }}" target="_blank" rel="noopener noreferrer" class="btn">
-                        Open in ShieldPass &rarr;
+                        Open in {{ $branding['platform_name'] ?? 'ShieldPass' }} &rarr;
                     </a>
                 </div>
             @elseif(!empty($appBridgeClientId))
-                <h1>Open ShieldPass in Shopify Admin</h1>
+                <h1>Open {{ $branding['platform_name'] ?? 'ShieldPass' }} in Shopify Admin</h1>
                 <p style="margin-top:6px;">Use the ShieldPass Connect app in Shopify Admin to view the store’s connection and activity.</p>
                 @if($shopDomain !== '')
                     <p style="margin-top:12px;"><a class="btn" href="https://{{ $shopDomain }}/admin" target="_top">Open Shopify Admin</a></p>
@@ -116,15 +116,15 @@
             @else
                 <h1>Connect Your Shopify Store</h1>
                 <p style="margin-top:6px;">
-                    This Shopify store ({{ $shopDomain ?: 'unknown domain' }}) is not linked to a ShieldPass workspace yet.
-                    Ask your administrator for a 1-click ShieldPass Shopify install link or install via <code>{{ rtrim((string) config('app.url'), '/') }}/shopify/install?shop={{ $shopDomain ?: 'your-store.myshopify.com' }}</code>.
+                    This Shopify store ({{ $shopDomain ?: 'unknown domain' }}) is not linked to a {{ $branding['platform_name'] ?? 'ShieldPass' }} workspace yet.
+                    Ask your administrator for a 1-click {{ $branding['platform_name'] ?? 'ShieldPass' }} Shopify install link or install via <code>{{ rtrim((string) config('app.url'), '/') }}/shopify/install?shop={{ $shopDomain ?: 'your-store.myshopify.com' }}</code>.
                 </p>
             @endif
         </section>
 
         @if($website && $recentLogs->count() > 0)
             <section class="card">
-                <h2>Recent ShieldPass Activity ({{ $recentLogs->count() }})</h2>
+                <h2>Recent {{ $branding['platform_name'] ?? 'ShieldPass' }} Activity ({{ $recentLogs->count() }})</h2>
                 <table>
                     <thead>
                         <tr>
@@ -164,7 +164,7 @@
             } catch {
                 const error = document.createElement('p');
                 error.setAttribute('role', 'alert');
-                error.textContent = 'ShieldPass could not verify this Shopify session. Reopen the app in Shopify Admin.';
+                error.textContent = '{{ addslashes($branding['platform_name'] ?? 'ShieldPass') }} could not verify this Shopify session. Reopen the app in Shopify Admin.';
                 document.querySelector('main').append(error);
             }
         })();

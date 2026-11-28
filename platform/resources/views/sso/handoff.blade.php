@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <title>Signing in to {{ $websiteName }} — ShieldPass</title>
+    <link rel="icon" type="image/svg+xml" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
+    <title>Signing in to {{ $websiteName }} — {{ $branding['platform_name'] ?? 'ShieldPass' }}</title>
     <style>
         :root { color-scheme: light; }
         body {
@@ -67,8 +67,8 @@
 </head>
 <body>
     <main class="card">
-        <div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.25rem;">
-            <img src="/brand/shieldpass-logo-dark.svg" alt="ShieldPass" style="height:34px;width:auto;display:block;">
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:1.25rem;">
+            <img src="{{ $branding['logo_dark_url'] ?? '/brand/shieldpass-logo-dark.svg' }}" alt="{{ $branding['platform_name'] ?? 'ShieldPass' }}" style="height:34px;max-width:220px;width:auto;display:block;object-fit:contain;">
         </div>
         <div class="spinner" aria-hidden="true"></div>
         <h1>Authenticating with {{ $websiteName }}</h1>

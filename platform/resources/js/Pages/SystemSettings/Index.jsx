@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowUpRight,
@@ -7,6 +7,7 @@ import {
     Copy,
     GitBranch,
     Globe,
+    Image as ImageIcon,
     KeyRound,
     Mail,
     RefreshCw,
@@ -17,6 +18,7 @@ import {
     SlidersHorizontal,
     Smartphone,
     Trash2,
+    Upload,
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
@@ -41,9 +43,11 @@ function formatDaysLabel(days) {
 }
 
 export default function SystemSettingsIndex({ settings, wpRoles = {}, github, githubStatus, diagnostics }) {
+    const { branding = {}, errors: pageErrors = {} } = usePage().props;
     const [activeTab, setActiveTab] = useState('general');
     const [showWebhookModal, setShowWebhookModal] = useState(false);
     const [copiedWebhook, setCopiedWebhook] = useState(false);
+    const [uploadingSlot, setUploadingSlot] = useState(null);
 
     const initialRetentionDays = Number(settings?.audit_retention_days ?? 90);
     const [customLogRetention, setCustomLogRetention] = useState(
@@ -53,6 +57,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
     const policyForm = useForm({
         platform_name: settings?.platform_name || 'ShieldPass',
         organisation_name: settings?.organisation_name || 'ShieldPass',
+        brand_tagline: settings?.brand_tagline || 'Zero-Password SSO Control Plane',
         audit_retention_days: initialRetentionDays,
         audit_auto_clear_enabled: Boolean(settings?.audit_auto_clear_enabled ?? false),
         two_factor_server_enabled: Boolean(settings?.two_factor_server_enabled ?? true),
@@ -90,6 +95,28 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
             e.preventDefault();
         }
         policyForm.put('/settings', { preserveScroll: true });
+    };
+
+    const handleBrandAssetUpload = (slot, file) => {
+        if (!file) return;
+        setUploadingSlot(slot);
+        router.post(
+            '/settings/brand-asset',
+            { slot, file },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onFinish: () => setUploadingSlot(null),
+            }
+        );
+    };
+
+    const handleResetBrandAsset = (slot) => {
+        setUploadingSlot(slot);
+        router.delete(`/settings/brand-asset/${slot}`, {
+            preserveScroll: true,
+            onFinish: () => setUploadingSlot(null),
+        });
     };
 
     const saveGithub = (e) => {
@@ -220,6 +247,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
             >
                 {/* TAB 1: GENERAL & AUDIT RETENTION */}
                 {activeTab === 'general' && (
+                    <div className="space-y-6">
                     <form onSubmit={savePolicySettings} className="space-y-6">
                         <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white">
                             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-6 py-4">
@@ -230,7 +258,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                     <div>
                                         <h2 className="text-sm font-semibold text-zinc-950">Organisation &amp; Retention</h2>
                                         <p className="text-xs text-zinc-500">
-                                            Platform identity, authenticator TOTP issuer label, and audit log retention window.
+                                            Platform identity, authenticator TOTP issuer label, and audit log retention window. Changes apply globally across all pages, emails, and SSO screens.
                                         </p>
                                     </div>
                                 </div>
@@ -269,6 +297,24 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                         />
                                         {policyForm.errors.organisation_name && (
                                             <p role="alert" className="text-xs text-rose-600">{policyForm.errors.organisation_name}</p>
+                                        )}
+                                    </div>
+
+                                    <div className="space-y-1.5 sm:col-span-2">
+                                        <label htmlFor="s-tagline" className="block text-xs font-semibold text-zinc-700">
+                                            Brand Tagline / Subtitle <span className="font-normal text-zinc-400">(shown on Sign In, Registration &amp; Sidebar)</span>
+                                        </label>
+                                        <input
+                                            id="s-tagline"
+                                            type="text"
+                                            maxLength={140}
+                                            value={policyForm.data.brand_tagline}
+                                            onChange={(e) => policyForm.setData('brand_tagline', e.target.value)}
+                                            placeholder="Zero-Password SSO Control Plane"
+                                            className="min-h-[40px] w-full rounded-xl border border-zinc-300 px-3 text-sm focus:border-zinc-900 focus:outline-none"
+                                        />
+                                        {policyForm.errors.brand_tagline && (
+                                            <p role="alert" className="text-xs text-rose-600">{policyForm.errors.brand_tagline}</p>
                                         )}
                                     </div>
 
@@ -413,6 +459,131 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                             </div>
                         </section>
                     </form>
+
+                    {/* White-Label Logo & Icon Uploader (cPanel-safe storage, updates everywhere globally) */}
+                    <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-6 py-4">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-950 text-white">
+                                    <ImageIcon className="h-4.5 w-4.5" aria-hidden="true" />
+                                </span>
+                                <div>
+                                    <h2 className="text-sm font-semibold text-zinc-950">Platform &amp; Organisation Logos &amp; Icon</h2>
+                                    <p className="text-xs text-zinc-500">
+                                        Upload custom PNG, SVG, JPG, WebP, or ICO files (max 2 MB). Replaces default logos globally across Navigation, Sign In, Registration, Emails, SSO pages, and Browser Favicon.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="p-6 space-y-4">
+                            {pageErrors?.file && (
+                                <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
+                                    {pageErrors.file}
+                                </div>
+                            )}
+
+                            <div className="grid gap-4 md:grid-cols-3">
+                                {[
+                                    {
+                                        slot: 'logo_light',
+                                        title: 'Logo (Light Backgrounds)',
+                                        desc: 'Used in sidebar header, Sign In, Register, Landing navbar, and light emails.',
+                                        previewUrl: branding?.logo_light_url || '/brand/shieldpass-logo-light.svg',
+                                        hasCustom: Boolean(branding?.has_custom_logo_light),
+                                        darkBg: false,
+                                        accept: '.png,.jpg,.jpeg,.webp,.svg',
+                                    },
+                                    {
+                                        slot: 'logo_dark',
+                                        title: 'Logo (Dark Backgrounds)',
+                                        desc: 'Used in dark auth panels, footer, SSO handoff cards, and dark email headers.',
+                                        previewUrl: branding?.logo_dark_url || '/brand/shieldpass-logo-dark.svg',
+                                        hasCustom: Boolean(branding?.has_custom_logo_dark),
+                                        darkBg: true,
+                                        accept: '.png,.jpg,.jpeg,.webp,.svg',
+                                    },
+                                    {
+                                        slot: 'icon',
+                                        title: 'Square Icon & Favicon',
+                                        desc: 'Used in collapsed sidebar, compact badges, browser tab favicon, and Apple touch icon.',
+                                        previewUrl: branding?.icon_url || '/brand/shieldpass-icon.svg',
+                                        hasCustom: Boolean(branding?.has_custom_icon),
+                                        darkBg: false,
+                                        isIcon: true,
+                                        accept: '.png,.jpg,.jpeg,.webp,.svg,.ico',
+                                    },
+                                ].map((item) => (
+                                    <div
+                                        key={item.slot}
+                                        className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-200/90 bg-zinc-50/50 p-4"
+                                    >
+                                        <div className="space-y-2.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <h3 className="text-xs font-bold text-zinc-950">{item.title}</h3>
+                                                <span
+                                                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                                        item.hasCustom
+                                                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                                            : 'bg-zinc-200/70 text-zinc-600'
+                                                    }`}
+                                                >
+                                                    {item.hasCustom ? 'Custom' : 'Default'}
+                                                </span>
+                                            </div>
+
+                                            <div
+                                                className={`flex h-20 items-center justify-center rounded-xl border p-3 ${
+                                                    item.darkBg
+                                                        ? 'border-zinc-800 bg-zinc-950'
+                                                        : 'border-zinc-200 bg-white'
+                                                }`}
+                                            >
+                                                <img
+                                                    src={item.previewUrl}
+                                                    alt={item.title}
+                                                    className={item.isIcon ? 'h-11 w-11 rounded-xl object-contain' : 'max-h-11 w-auto max-w-full object-contain'}
+                                                />
+                                            </div>
+
+                                            <p className="text-[11px] leading-relaxed text-zinc-500">{item.desc}</p>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                                            <label className="inline-flex min-h-[32px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-[11px] font-semibold text-white transition hover:bg-zinc-800">
+                                                <Upload className="h-3 w-3" aria-hidden="true" />
+                                                <span>{uploadingSlot === item.slot ? 'Uploading…' : item.hasCustom ? 'Replace' : 'Upload'}</span>
+                                                <input
+                                                    type="file"
+                                                    accept={item.accept}
+                                                    disabled={uploadingSlot !== null}
+                                                    className="sr-only"
+                                                    onChange={(e) => {
+                                                        const f = e.target.files?.[0];
+                                                        if (f) handleBrandAssetUpload(item.slot, f);
+                                                        e.target.value = '';
+                                                    }}
+                                                />
+                                            </label>
+
+                                            {item.hasCustom && (
+                                                <button
+                                                    type="button"
+                                                    disabled={uploadingSlot !== null}
+                                                    onClick={() => handleResetBrandAsset(item.slot)}
+                                                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
+                                                >
+                                                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                                    <span>Reset</span>
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </section>
+                    </div>
                 )}
 
                 {/* TAB 2: TWO-FACTOR AUTHENTICATION & USER GOVERNANCE */}

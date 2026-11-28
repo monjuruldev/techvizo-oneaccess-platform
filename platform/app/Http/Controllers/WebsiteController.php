@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Website;
 use App\Models\WebsiteWpCredential;
 use App\Services\AuditLogger;
+use App\Services\BrandingService;
 use App\Services\SigningService;
 use App\Services\SuperAdminAuthorizer;
 use App\Services\WordPressConnectorService;
@@ -242,7 +243,8 @@ class WebsiteController extends Controller
                         $fail('HTTPS-only security policy requires the website URL to begin with https://.');
                     }
                     if (Website::query()->where('url', $normalized)->exists()) {
-                        $fail('This website URL is already registered in ShieldPass.');
+                        $brandName = app(BrandingService::class)->platformName();
+                        $fail("This website URL is already registered in {$brandName}.");
                     }
                 },
             ],
@@ -1033,10 +1035,13 @@ class WebsiteController extends Controller
                 'project_id' => $website->project_id,
             ], 'warning', 'failure', $request);
 
+            $brandName = app(BrandingService::class)->platformName();
+            $msg = "Your current {$brandName} password is incorrect.";
+
             return response()->json([
-                'message' => 'Your current ShieldPass password is incorrect.',
+                'message' => $msg,
                 'errors' => [
-                    'current_password' => ['Your current ShieldPass password is incorrect.'],
+                    'current_password' => [$msg],
                 ],
             ], 422);
         }
@@ -1082,10 +1087,13 @@ class WebsiteController extends Controller
         ]);
 
         if (! Hash::check($validated['current_password'], $actor->password)) {
+            $brandName = app(BrandingService::class)->platformName();
+            $msg = "Your current {$brandName} password is incorrect.";
+
             return response()->json([
-                'message' => 'Your current ShieldPass password is incorrect.',
+                'message' => $msg,
                 'errors' => [
-                    'current_password' => ['Your current ShieldPass password is incorrect.'],
+                    'current_password' => [$msg],
                 ],
             ], 422);
         }

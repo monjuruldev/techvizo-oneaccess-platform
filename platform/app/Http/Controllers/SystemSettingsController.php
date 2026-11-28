@@ -7,6 +7,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\AuditLogPrunerService;
+use App\Services\BrandingService;
 use App\Services\GitHubPlatformUpdater;
 use App\Services\SuperAdminAuthorizer;
 use App\Services\WpSecurityPolicyService;
@@ -15,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class SystemSettingsController extends Controller
 {
@@ -40,6 +42,7 @@ class SystemSettingsController extends Controller
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly AuditLogPrunerService $logPruner,
+        private readonly BrandingService $branding,
         private readonly GitHubPlatformUpdater $githubUpdater,
         private readonly SuperAdminAuthorizer $superAdminAuth,
         private readonly WpSecurityPolicyService $wpSecurity,
@@ -52,11 +55,13 @@ class SystemSettingsController extends Controller
         abort_unless($actor->isSuperAdmin(), 403);
 
         $wpGlobal = $this->wpSecurity->globalPolicy();
+        $brandData = $this->branding->resolve();
 
         return Inertia::render('SystemSettings/Index', [
             'settings' => [
-                'platform_name' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name')),
-                'organisation_name' => SystemSetting::getValue('organisation_name', 'ShieldPass'),
+                'platform_name' => $brandData['platform_name'],
+                'organisation_name' => $brandData['organisation_name'],
+                'brand_tagline' => $brandData['tagline'],
                 'two_factor_server_enabled' => SystemSetting::getBool('two_factor_server_enabled', true),
                 'allow_2fa_app' => SystemSetting::getBool('allow_2fa_app', true),
                 'allow_2fa_email' => SystemSetting::getBool('allow_2fa_email', true),
@@ -115,6 +120,7 @@ class SystemSettingsController extends Controller
         $validated = $request->validate([
             'platform_name' => ['required', 'string', 'max:120'],
             'organisation_name' => ['required', 'string', 'max:120'],
+            'brand_tagline' => ['nullable', 'string', 'max:140'],
             'two_factor_server_enabled' => ['sometimes', 'boolean'],
             'allow_2fa_app' => ['sometimes', 'boolean'],
             'allow_2fa_email' => ['sometimes', 'boolean'],
@@ -245,6 +251,9 @@ class SystemSettingsController extends Controller
             if (in_array($key, $skipGenericKeys, true) || is_array($value)) {
                 continue;
             }
+            if (in_array($key, ['platform_name', 'organisation_name', 'brand_tagline'], true)) {
+                $value = trim((string) ($value ?? ''));
+            }
             SystemSetting::setValue($key, $value, 'system', false, $actor->id);
         }
 
@@ -341,5 +350,59 @@ class SystemSettingsController extends Controller
         $deleted = $this->logPruner->pruneOlderThan($days, $actor->id, 'manual', $request);
 
         return back()->with('success', "Removed {$deleted} audit log record(s) older than {$days} day(s).");
+    }
+
+    public function uploadBrandAsset(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        $validated = $request->validate([
+            'slot' => ['required', Rule::in(BrandingService::SLOTS)],
+            'file' => ['required', 'file', 'mimes:png,jpg,jpeg,webp,svg,ico', 'max:2048'],
+        ]);
+
+        try {
+            $stored = $this->branding->storeAsset($validated['slot'], $request->file('file'), $actor->id);
+        } catch (\InvalidArgumentException $e) {
+            return back()->withErrors(['file' => $e->getMessage()]);
+        }
+
+        $label = match ($validated['slot']) {
+            BrandingService::SLOT_ICON => 'Platform Icon & Favicon',
+            BrandingService::SLOT_LOGO_DARK => 'Dark-Background Logo',
+            default => 'Light-Background Logo',
+        };
+
+        $this->audit->log('system', 'system.brand_asset_updated', "Uploaded custom {$label}.", [
+            'actor_id' => $actor->id,
+            'metadata' => ['slot' => $validated['slot'], 'url' => $stored['url']],
+        ], 'info', 'success', $request);
+
+        return back()->with('success', "Uploaded custom {$label}. Updated across the portal, login, emails, and favicon.");
+    }
+
+    public function deleteBrandAsset(Request $request, string $slot): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        if (! $this->branding->deleteAsset($slot, $actor->id)) {
+            abort(404);
+        }
+
+        $this->audit->log('system', 'system.brand_asset_removed', "Reset custom branding asset '{$slot}' to default.", [
+            'actor_id' => $actor->id,
+            'metadata' => ['slot' => $slot],
+        ], 'info', 'success', $request);
+
+        return back()->with('success', 'Reset branding asset back to default.');
+    }
+
+    public function serveBrandAsset(string $slot): BinaryFileResponse
+    {
+        return $this->branding->serveAsset($slot);
     }
 }

@@ -145,10 +145,11 @@ class CompanyRegistrationController extends Controller
         );
 
         $this->notifyRegistrationSubmitted($registration);
+        $brandName = app(\App\Services\BrandingService::class)->platformName();
 
         return back()->with(
             'registration_submitted',
-            "Registration received for {$registration->company_name}. A confirmation email has been dispatched to {$registration->admin_email}, and a ShieldPass Administrator will review your workspace shortly."
+            "Registration received for {$registration->company_name}. A confirmation email has been dispatched to {$registration->admin_email}, and a {$brandName} Administrator will review your workspace shortly."
         );
     }
 
@@ -395,7 +396,7 @@ class CompanyRegistrationController extends Controller
                     ? "Your Master Admin account ({$registration->admin_email}) is now active. You can sign in immediately and connect your client websites."
                     : 'At this time your company workspace application could not be approved. Please contact our support team if you believe this was in error.',
                 'review_note' => $registration->review_note ?: ($approved ? 'Welcome aboard!' : 'No additional note provided.'),
-                'cta_label_text' => $approved ? 'Sign In to ShieldPass' : 'Visit Portal',
+                'cta_label_text' => $approved ? 'Sign In to '.app(\App\Services\BrandingService::class)->platformName() : 'Visit Portal',
                 'login_url' => $loginUrl,
             ]);
         } catch (\Throwable) {

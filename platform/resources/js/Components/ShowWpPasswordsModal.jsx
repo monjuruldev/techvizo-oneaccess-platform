@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     Check,
@@ -36,6 +37,8 @@ const REASON_LABELS = {
 };
 
 export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles = {} }) {
+    const { appName } = usePage().props;
+    const brandName = appName || 'ShieldPass';
     const [currentPassword, setCurrentPassword] = useState('');
     const [syncLive, setSyncLive] = useState(website?.connection_status === 'connected');
     const [loading, setLoading] = useState(false);
@@ -138,7 +141,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
     const handleUnlockSubmit = async (e) => {
         e.preventDefault();
         if (!currentPassword.trim()) {
-            setError('Please enter your current ShieldPass password.');
+            setError(`Please enter your current ${brandName} password.`);
             return;
         }
         await fetchReveal(currentPassword, syncLive);
@@ -218,7 +221,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                         <div className="space-y-1">
                             <p className="font-semibold">Encrypted WordPress Password Vault</p>
                             <p className="text-indigo-900/90">
-                                Enter <strong>your current ShieldPass password</strong> to review the rotation status of WordPress accounts for this website. Every access is recorded in the security audit log.
+                                Enter <strong>your current {brandName} password</strong> to review the rotation status of WordPress accounts for this website. Every access is recorded in the security audit log.
                             </p>
                         </div>
                     </div>
@@ -231,7 +234,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
 
                     <div className="space-y-1.5">
                         <label htmlFor="reveal-wp-current-password" className="block text-xs font-semibold text-zinc-800">
-                            Your Current ShieldPass Password <span className="text-rose-600">*</span>
+                            Your Current {brandName} Password <span className="text-rose-600">*</span>
                         </label>
                         <PasswordInput
                             id="reveal-wp-current-password"

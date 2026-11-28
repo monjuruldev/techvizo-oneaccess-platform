@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <title>{{ $errorMessage ? 'cPanel Login Error' : 'Signing in to cPanel' }} — {{ $websiteName }} | ShieldPass</title>
+    <link rel="icon" type="image/svg+xml" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
+    <title>{{ $errorMessage ? 'cPanel Login Error' : 'Signing in to cPanel' }} — {{ $websiteName }} | {{ $branding['platform_name'] ?? 'ShieldPass' }}</title>
     <style>
         :root { color-scheme: light; }
         body {
@@ -96,7 +96,7 @@
 <body>
     <main class="card">
         <div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.15rem;">
-            <img src="/brand/shieldpass-logo-dark.svg" alt="ShieldPass" style="height:32px;width:auto;display:block;">
+            <img src="{{ $branding['logo_dark_url'] ?? '/brand/shieldpass-logo-dark.svg' }}" alt="{{ $branding['platform_name'] ?? 'ShieldPass' }}" style="height:32px;max-width:220px;width:auto;display:block;object-fit:contain;">
         </div>
         @if ($errorMessage)
             <div class="badge" aria-hidden="true">cP</div>

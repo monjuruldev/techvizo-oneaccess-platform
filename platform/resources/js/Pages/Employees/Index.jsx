@@ -32,7 +32,8 @@ export default function EmployeesIndex({
     userManagementPolicy,
     filters = {},
 }) {
-    const { auth } = usePage().props;
+    const { auth, appName } = usePage().props;
+    const brandName = appName || 'ShieldPass';
     const user = auth?.user;
     const isUsersMode = directoryMode === 'users';
     const [showCreate, setShowCreate] = useState(false);
@@ -408,7 +409,7 @@ export default function EmployeesIndex({
             </FilterDrawer>
 
             <ResponsiveTable
-                caption={isUsersMode ? 'All ShieldPass users directory' : 'ShieldPass employees directory'}
+                caption={isUsersMode ? `All ${brandName} users directory` : `${brandName} employees directory`}
                 headers={[
                     isUsersMode ? 'User' : 'Employee',
                     ...(isUsersMode ? ['Role'] : []),
@@ -551,8 +552,8 @@ export default function EmployeesIndex({
                 title={isUsersMode ? 'Add User Account' : 'Add Employee Account'}
                 description={
                     isUsersMode
-                        ? 'Provision a ShieldPass user account and assign their role, company, and branch.'
-                        : 'Provision a branch employee account in ShieldPass.'
+                        ? `Provision a ${brandName} user account and assign their role, company, and branch.`
+                        : `Provision a branch employee account in ${brandName}.`
                 }
             >
                 <form onSubmit={handleCreate} method="POST" action="/employees" className="space-y-4">
@@ -796,7 +797,7 @@ export default function EmployeesIndex({
                 open={showInvite}
                 onClose={() => setShowInvite(false)}
                 title="Invite Existing User to Workspace"
-                description="Grant an existing ShieldPass user account access to a company or branch without creating a duplicate account. The user must accept the invitation from their dashboard."
+                description={`Grant an existing ${brandName} user account access to a company or branch without creating a duplicate account. The user must accept the invitation from their dashboard.`}
                 maxWidth="max-w-lg"
             >
                 <form onSubmit={handleSendInvite} className="space-y-4">

@@ -970,7 +970,7 @@ export default function EmailSettingsIndex({
                                                 type="text"
                                                 value={settingsForm.data.mail_from_name}
                                                 onChange={(e) => settingsForm.setData('mail_from_name', e.target.value)}
-                                                placeholder="ShieldPass"
+                                                placeholder={appName || 'ShieldPass'}
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>
@@ -992,7 +992,7 @@ export default function EmailSettingsIndex({
                                                 type="text"
                                                 value={settingsForm.data.mail_reply_to_name}
                                                 onChange={(e) => settingsForm.setData('mail_reply_to_name', e.target.value)}
-                                                placeholder="ShieldPass Support Desk"
+                                                placeholder={`${appName || 'ShieldPass'} Support Desk`}
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>
@@ -1045,7 +1045,7 @@ export default function EmailSettingsIndex({
                                                 type="text"
                                                 value={settingsForm.data.mail_footer_text}
                                                 onChange={(e) => settingsForm.setData('mail_footer_text', e.target.value)}
-                                                placeholder="Sent securely by ShieldPass."
+                                                placeholder={`Sent securely by ${appName || 'ShieldPass'}.`}
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>

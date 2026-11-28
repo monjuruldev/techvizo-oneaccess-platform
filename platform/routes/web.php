@@ -43,6 +43,9 @@ Route::prefix('install')->name('install.')->middleware('not_installed')->group(f
 
 // Public Landing Home Page & Self-Service Company Registration (reviewed by Super Admin / Server Admin)
 Route::get('/', [HomeController::class, 'index'])->name('home');
+Route::get('/brand/asset/{slot}', [SystemSettingsController::class, 'serveBrandAsset'])
+    ->where('slot', 'icon|logo_light|logo_dark')
+    ->name('brand.asset');
 Route::post('/register-company', [CompanyRegistrationController::class, 'store'])
     ->middleware('throttle:10,1')
     ->name('company-registrations.store');
@@ -290,6 +293,10 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
 
         Route::get('/settings', [SystemSettingsController::class, 'index'])->name('settings.index');
         Route::put('/settings', [SystemSettingsController::class, 'update'])->name('settings.update');
+        Route::post('/settings/brand-asset', [SystemSettingsController::class, 'uploadBrandAsset'])->name('settings.brand-asset.upload');
+        Route::delete('/settings/brand-asset/{slot}', [SystemSettingsController::class, 'deleteBrandAsset'])
+            ->where('slot', 'icon|logo_light|logo_dark')
+            ->name('settings.brand-asset.delete');
         Route::post('/settings/mail/test', [SystemSettingsController::class, 'sendTestEmail'])->name('settings.mail.test');
         Route::post('/settings/prune-logs', [SystemSettingsController::class, 'pruneLogs'])->name('settings.prune-logs');
         Route::put('/settings/github', [SystemSettingsController::class, 'saveGitHubConfig'])->name('settings.github.save');

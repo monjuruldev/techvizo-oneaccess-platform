@@ -61,7 +61,9 @@ export function formatDateTime(iso) {
 }
 
 export default function AppLayout({ title, subtitle, actions, children }) {
-    const { appName, auth, flash, alerts, csrf_token: csrfToken } = usePage().props;
+    const { appName, organisationName, branding, auth, flash, alerts, csrf_token: csrfToken } = usePage().props;
+    const brandName = appName || 'ShieldPass';
+    const orgSubtitle = branding?.tagline || (organisationName && organisationName !== brandName ? organisationName : 'Access & SSO Control');
     const user = auth?.user;
     const currentUrl = usePage().url;
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -381,8 +383,8 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                             ? (e) =>
                                   showTooltip(
                                       e,
-                                      user?.company ? user.company.name : appName,
-                                      user?.company ? `${appName} • ${user.company.code}` : 'Access & SSO Control'
+                                      user?.company ? user.company.name : brandName,
+                                      user?.company ? `${brandName} • ${user.company.code}` : orgSubtitle
                                   )
                             : undefined
                     }
@@ -394,24 +396,24 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                     {sidebarCollapsed ? (
                         <Link
                             href="/dashboard"
-                            aria-label={user?.company ? user.company.name : appName}
+                            aria-label={user?.company ? user.company.name : brandName}
                             className="shrink-0 transition hover:opacity-90"
                         >
-                            <BrandMark className="h-9 w-9 shadow-2xs" alt={appName || 'ShieldPass'} />
+                            <BrandMark className="h-9 w-9 shadow-2xs" alt={brandName} />
                         </Link>
                     ) : (
                         <Link
                             href="/dashboard"
-                            aria-label={user?.company ? `${appName} — ${user.company.name}` : appName}
+                            aria-label={user?.company ? `${brandName} — ${user.company.name}` : brandName}
                             className="block min-w-0 flex-1 transition hover:opacity-90"
                         >
                             <BrandLogo
-                                name={appName || 'ShieldPass'}
+                                name={brandName}
                                 size="md"
                                 subtitle={
                                     user?.company
                                         ? `${user.company.name} • ${user.company.code}`
-                                        : 'Access & SSO Control'
+                                        : orgSubtitle
                                 }
                             />
                         </Link>
@@ -523,8 +525,8 @@ export default function AppLayout({ title, subtitle, actions, children }) {
 
             {/* Mobile Header + Drawer */}
             <div className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200/80 bg-white/95 px-4 py-3 backdrop-blur-md lg:hidden">
-                <Link href="/dashboard" className="min-w-0 transition hover:opacity-90" aria-label={appName || 'ShieldPass'}>
-                    <BrandLogo name={appName || 'ShieldPass'} size="sm" />
+                <Link href="/dashboard" className="min-w-0 transition hover:opacity-90" aria-label={brandName}>
+                    <BrandLogo name={brandName} size="sm" />
                 </Link>
                 <button
                     type="button"
@@ -542,9 +544,9 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                     <div className="flex w-72 max-w-[85vw] flex-col border-r border-zinc-200 bg-white shadow-2xl">
                         <div className="flex items-center justify-between border-b border-zinc-100 px-4.5 py-3.5">
                             <BrandLogo
-                                name={appName || 'ShieldPass'}
+                                name={brandName}
                                 size="sm"
-                                subtitle={user?.company ? `${user.company.name} • ${user.company.code}` : null}
+                                subtitle={user?.company ? `${user.company.name} • ${user.company.code}` : orgSubtitle}
                             />
                             <button
                                 type="button"

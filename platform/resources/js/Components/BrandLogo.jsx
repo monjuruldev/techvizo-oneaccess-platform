@@ -1,9 +1,27 @@
+import { usePage } from '@inertiajs/react';
+
 /**
- * Production ShieldPass icon & full horizontal logo image components.
- * Uses crisp SVG/PNG brand assets from /brand/ and gracefully supports white-label platform_name overrides.
+ * Dynamic White-Label Platform & Organisation Logo and Icon Components.
+ * Reads live `branding` and `appName` props from Inertia shared state (or optional explicit overrides),
+ * supporting custom uploaded Light Logo, Dark Logo, Square Icon/Favicon, Platform Name, and Tagline.
  */
-export function BrandMark({ className = 'h-9 w-9', variant = 'badge', alt = 'ShieldPass' }) {
+export function BrandMark({ className = 'h-9 w-9', variant = 'badge', alt = null }) {
+    const page = usePage();
+    const branding = page?.props?.branding || {};
+    const resolvedAlt = alt || branding.platform_name || page?.props?.appName || 'Platform';
+
     if (variant === 'outline-light' || variant === 'outline-dark') {
+        if (branding.has_custom_icon && branding.icon_url) {
+            return (
+                <img
+                    src={branding.icon_url}
+                    alt={resolvedAlt}
+                    decoding="async"
+                    className={`${className} shrink-0 rounded-xl object-contain select-none`}
+                />
+            );
+        }
+
         const strokeColor = variant === 'outline-dark' ? '#FFFFFF' : '#09090B';
         const boltColor = variant === 'outline-dark' ? '#0EA5E9' : '#0284C7';
 
@@ -25,8 +43,8 @@ export function BrandMark({ className = 'h-9 w-9', variant = 'badge', alt = 'Shi
 
     return (
         <img
-            src="/brand/shieldpass-icon.svg"
-            alt={alt}
+            src={branding.icon_url || '/brand/shieldpass-icon.svg'}
+            alt={resolvedAlt}
             decoding="async"
             className={`${className} shrink-0 rounded-xl object-contain select-none`}
         />
@@ -52,23 +70,34 @@ const ICON_SIZE_CLASSES = {
 const DEFAULT_BRAND_NAMES = new Set(['', 'shieldpass']);
 
 export default function BrandLogo({
-    name = 'ShieldPass',
+    name = null,
     subtitle = null,
     size = 'md',
     dark = false,
     className = '',
 }) {
-    const cleanName = (name || 'ShieldPass').trim();
+    const page = usePage();
+    const branding = page?.props?.branding || {};
+    const cleanName = (name || branding.platform_name || page?.props?.appName || 'ShieldPass').trim();
     const isDefaultBrand = DEFAULT_BRAND_NAMES.has(cleanName.toLowerCase());
     const heightClass = SIZE_CLASSES[size] || SIZE_CLASSES.md;
     const iconSizeClass = ICON_SIZE_CLASSES[size] || ICON_SIZE_CLASSES.md;
 
-    if (isDefaultBrand) {
+    const customLogoUrl = dark
+        ? (branding.has_custom_logo_dark
+            ? branding.logo_dark_url
+            : branding.has_custom_logo_light
+              ? branding.logo_light_url
+              : null)
+        : (branding.has_custom_logo_light ? branding.logo_light_url : null);
+
+    // 1. Custom uploaded full logo always takes priority globally (works on light or dark themes)
+    if (customLogoUrl) {
         return (
             <div className={`inline-flex min-w-0 flex-col justify-center ${className}`}>
                 <img
-                    src={dark ? '/brand/shieldpass-logo-dark.svg' : '/brand/shieldpass-logo-light.svg'}
-                    alt="ShieldPass"
+                    src={customLogoUrl}
+                    alt={cleanName}
                     decoding="async"
                     className={`${heightClass} w-auto max-w-full object-contain object-left select-none`}
                 />
@@ -85,6 +114,30 @@ export default function BrandLogo({
         );
     }
 
+    // 2. Default ShieldPass wordmark SVG when platform name is default and no custom logo is uploaded
+    if (isDefaultBrand) {
+        return (
+            <div className={`inline-flex min-w-0 flex-col justify-center ${className}`}>
+                <img
+                    src={dark ? '/brand/shieldpass-logo-dark.svg' : '/brand/shieldpass-logo-light.svg'}
+                    alt={cleanName}
+                    decoding="async"
+                    className={`${heightClass} w-auto max-w-full object-contain object-left select-none`}
+                />
+                {subtitle && (
+                    <p
+                        className={`mt-1 truncate text-[11px] font-medium leading-tight ${
+                            dark ? 'text-zinc-400' : 'text-zinc-500'
+                        }`}
+                    >
+                        {subtitle}
+                    </p>
+                )}
+            </div>
+        );
+    }
+
+    // 3. White-label dynamic name + (custom or default) icon mark
     return (
         <div className={`flex min-w-0 items-center gap-2.5 ${className}`}>
             <BrandMark className={`${iconSizeClass} shadow-2xs`} alt={cleanName} />

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     Ban,
     Briefcase,
@@ -51,6 +51,8 @@ export default function CompaniesIndex({
     initialTab = 'companies',
     filters = {},
 }) {
+    const { appName } = usePage().props;
+    const brandName = appName || 'ShieldPass';
     const [activeTab, setActiveTab] = useState(
         canReviewRegistrations && (initialTab === 'registrations' || (pendingRegistrationsCount > 0 && initialTab === 'registrations'))
             ? 'registrations'
@@ -488,7 +490,7 @@ export default function CompaniesIndex({
                             <Inbox className="mx-auto h-8 w-8 text-zinc-300" aria-hidden="true" />
                             <p className="mt-3 text-sm font-semibold text-zinc-900">No company registration requests found</p>
                             <p className="mt-1 text-xs text-zinc-500">
-                                New self-service registrations submitted from the ShieldPass home page will appear here for approval.
+                                New self-service registrations submitted from the {brandName} portal will appear here for approval.
                             </p>
                         </div>
                     ) : (

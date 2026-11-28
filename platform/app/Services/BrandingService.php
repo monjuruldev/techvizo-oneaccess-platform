@@ -1,0 +1,282 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\SystemSetting;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+
+class BrandingService
+{
+    public const SLOT_ICON = 'icon';
+
+    public const SLOT_LOGO_LIGHT = 'logo_light';
+
+    public const SLOT_LOGO_DARK = 'logo_dark';
+
+    public const SLOTS = [
+        self::SLOT_ICON,
+        self::SLOT_LOGO_LIGHT,
+        self::SLOT_LOGO_DARK,
+    ];
+
+    /**
+     * Setting keys mapping each slot to its relative storage path + version hash.
+     *
+     * @return array<string, array{path_key: string, ver_key: string, default_url: string}>
+     */
+    public function slotMap(): array
+    {
+        return [
+            self::SLOT_ICON => [
+                'path_key' => 'brand_icon_path',
+                'ver_key' => 'brand_icon_ver',
+                'default_url' => '/brand/shieldpass-icon.svg',
+            ],
+            self::SLOT_LOGO_LIGHT => [
+                'path_key' => 'brand_logo_light_path',
+                'ver_key' => 'brand_logo_light_ver',
+                'default_url' => '/brand/shieldpass-logo-light.svg',
+            ],
+            self::SLOT_LOGO_DARK => [
+                'path_key' => 'brand_logo_dark_path',
+                'ver_key' => 'brand_logo_dark_ver',
+                'default_url' => '/brand/shieldpass-logo-dark.svg',
+            ],
+        ];
+    }
+
+    public function platformName(): string
+    {
+        $fallback = (string) config('shieldpass.platform_name', 'ShieldPass') ?: 'ShieldPass';
+        try {
+            if (! Schema::hasTable('system_settings')) {
+                return $fallback;
+            }
+
+            $val = trim((string) SystemSetting::getValue('platform_name', $fallback));
+
+            return $val !== '' ? $val : $fallback;
+        } catch (\Throwable) {
+            return $fallback;
+        }
+    }
+
+    public function organisationName(): string
+    {
+        $fallback = $this->platformName();
+        try {
+            if (! Schema::hasTable('system_settings')) {
+                return $fallback;
+            }
+
+            $val = trim((string) SystemSetting::getValue('organisation_name', $fallback));
+
+            return $val !== '' ? $val : $fallback;
+        } catch (\Throwable) {
+            return $fallback;
+        }
+    }
+
+    public function tagline(): string
+    {
+        $fallback = 'Zero-Password SSO Control Plane';
+        try {
+            if (! Schema::hasTable('system_settings')) {
+                return $fallback;
+            }
+
+            $val = trim((string) SystemSetting::getValue('brand_tagline', $fallback));
+
+            return $val !== '' ? $val : $fallback;
+        } catch (\Throwable) {
+            return $fallback;
+        }
+    }
+
+    /**
+     * Resolve full branding payload for Inertia shared props and Blade views.
+     *
+     * @return array<string, mixed>
+     */
+    public function resolve(): array
+    {
+        $platformName = $this->platformName();
+        $organisationName = $this->organisationName();
+        $tagline = $this->tagline();
+
+        $customIcon = $this->activeCustomAssetUrl(self::SLOT_ICON);
+        $customLogoLight = $this->activeCustomAssetUrl(self::SLOT_LOGO_LIGHT);
+        $customLogoDark = $this->activeCustomAssetUrl(self::SLOT_LOGO_DARK);
+
+        return [
+            'platform_name' => $platformName,
+            'organisation_name' => $organisationName,
+            'tagline' => $tagline,
+            'has_custom_icon' => $customIcon !== null,
+            'has_custom_logo_light' => $customLogoLight !== null,
+            'has_custom_logo_dark' => $customLogoDark !== null,
+            'icon_url' => $customIcon ?? '/brand/shieldpass-icon.svg',
+            'favicon_url' => $customIcon ?? '/favicon.svg',
+            'apple_touch_url' => $customIcon ?? '/apple-touch-icon.png',
+            'logo_light_url' => $customLogoLight ?? '/brand/shieldpass-logo-light.svg',
+            'logo_dark_url' => $customLogoDark ?? $customLogoLight ?? '/brand/shieldpass-logo-dark.svg',
+            'email_logo_light_url' => $customLogoLight ? url($customLogoLight) : url('/brand/shieldpass-logo-light.png'),
+            'email_logo_dark_url' => ($customLogoDark ?? $customLogoLight) ? url($customLogoDark ?? $customLogoLight) : url('/brand/shieldpass-logo-dark.png'),
+            'email_icon_url' => $customIcon ? url($customIcon) : url('/brand/shieldpass-icon-64.png'),
+        ];
+    }
+
+    /**
+     * Store an uploaded custom logo or icon inside storage/app/brand/ (cPanel-safe without public/storage symlinks).
+     *
+     * @return array{url: string, version: string}
+     */
+    public function storeAsset(string $slot, UploadedFile $file, ?int $actorId = null): array
+    {
+        $slots = $this->slotMap();
+        if (! isset($slots[$slot])) {
+            throw new \InvalidArgumentException("Unsupported branding asset slot [{$slot}].");
+        }
+
+        $mime = strtolower((string) ($file->getMimeType() ?: $file->getClientMimeType()));
+        $rawExt = strtolower((string) ($file->extension() ?: $file->getClientOriginalExtension()));
+        $isSvg = $rawExt === 'svg' || str_contains($mime, 'svg');
+
+        if ($isSvg) {
+            $contents = (string) file_get_contents($file->getRealPath());
+            if (! str_contains(strtolower($contents), '<svg') || preg_match('/<\s*script\b|on[a-z]+\s*=|javascript:/i', $contents)) {
+                throw new \InvalidArgumentException('Uploaded SVG contains disallowed script or event attributes.');
+            }
+            $ext = 'svg';
+        } elseif (in_array($rawExt, ['png', 'jpg', 'jpeg', 'webp', 'ico'], true)) {
+            $ext = $rawExt === 'jpeg' ? 'jpg' : $rawExt;
+        } else {
+            $ext = 'png';
+        }
+
+        $dir = storage_path('app/brand');
+        File::ensureDirectoryExists($dir);
+
+        $filename = $slot.'_'.Str::lower(Str::random(12)).'.'.$ext;
+        $relativePath = 'brand/'.$filename;
+        $file->move($dir, $filename);
+
+        $meta = $slots[$slot];
+        $oldPath = (string) SystemSetting::getValue($meta['path_key'], '');
+        $version = substr(sha1($filename.'|'.microtime(true)), 0, 10);
+
+        SystemSetting::setValue($meta['path_key'], $relativePath, 'system', false, $actorId);
+        SystemSetting::setValue($meta['ver_key'], $version, 'system', false, $actorId);
+
+        $this->deleteStoredFile($oldPath);
+
+        return [
+            'url' => "/brand/asset/{$slot}?v={$version}",
+            'version' => $version,
+        ];
+    }
+
+    public function deleteAsset(string $slot, ?int $actorId = null): bool
+    {
+        $slots = $this->slotMap();
+        if (! isset($slots[$slot])) {
+            return false;
+        }
+
+        $meta = $slots[$slot];
+        $oldPath = (string) SystemSetting::getValue($meta['path_key'], '');
+        $this->deleteStoredFile($oldPath);
+
+        SystemSetting::setValue($meta['path_key'], '', 'system', false, $actorId);
+        SystemSetting::setValue($meta['ver_key'], '', 'system', false, $actorId);
+
+        return true;
+    }
+
+    /**
+     * Serve a custom branding asset directly from storage/app/brand/ with strict path-traversal & SVG CSP protection.
+     */
+    public function serveAsset(string $slot): BinaryFileResponse
+    {
+        $slots = $this->slotMap();
+        if (! isset($slots[$slot])) {
+            abort(404);
+        }
+
+        $relativePath = '';
+        try {
+            if (Schema::hasTable('system_settings')) {
+                $relativePath = (string) SystemSetting::getValue($slots[$slot]['path_key'], '');
+            }
+        } catch (\Throwable) {
+            $relativePath = '';
+        }
+
+        $brandRoot = realpath(storage_path('app/brand'));
+        $target = $relativePath !== '' ? realpath(storage_path('app/'.ltrim($relativePath, '/'))) : false;
+
+        if (! $brandRoot || ! $target || ! str_starts_with($target, $brandRoot.DIRECTORY_SEPARATOR) || ! is_file($target)) {
+            abort(404);
+        }
+
+        $headers = [
+            'Cache-Control' => 'public, max-age=86400',
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
+        if (strtolower(pathinfo($target, PATHINFO_EXTENSION)) === 'svg') {
+            $headers['Content-Type'] = 'image/svg+xml; charset=utf-8';
+            $headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+        }
+
+        return response()->file($target, $headers);
+    }
+
+    private function activeCustomAssetUrl(string $slot): ?string
+    {
+        try {
+            if (! Schema::hasTable('system_settings')) {
+                return null;
+            }
+
+            $slots = $this->slotMap();
+            if (! isset($slots[$slot])) {
+                return null;
+            }
+
+            $relativePath = (string) SystemSetting::getValue($slots[$slot]['path_key'], '');
+            if ($relativePath === '') {
+                return null;
+            }
+
+            $brandRoot = realpath(storage_path('app/brand'));
+            $target = realpath(storage_path('app/'.ltrim($relativePath, '/')));
+            if (! $brandRoot || ! $target || ! str_starts_with($target, $brandRoot.DIRECTORY_SEPARATOR) || ! is_file($target)) {
+                return null;
+            }
+
+            $ver = (string) SystemSetting::getValue($slots[$slot]['ver_key'], substr(md5($relativePath), 0, 8));
+
+            return "/brand/asset/{$slot}?v=".rawurlencode($ver);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function deleteStoredFile(?string $relativePath): void
+    {
+        if (! $relativePath) {
+            return;
+        }
+
+        $brandRoot = realpath(storage_path('app/brand'));
+        $target = realpath(storage_path('app/'.ltrim($relativePath, '/')));
+        if ($brandRoot && $target && str_starts_with($target, $brandRoot.DIRECTORY_SEPARATOR) && is_file($target)) {
+            @unlink($target);
+        }
+    }
+}

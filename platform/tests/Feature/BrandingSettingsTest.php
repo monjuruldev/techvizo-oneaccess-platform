@@ -1,0 +1,301 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\SystemSetting;
+use App\Models\User;
+use App\Services\BrandingService;
+use App\Services\EmailTemplateService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\File;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class BrandingSettingsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $tinyPng;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->tinyPng = (string) base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        // Clean up any files written to storage/app/brand during tests
+        foreach (BrandingService::SLOTS as $slot) {
+            app(BrandingService::class)->deleteAsset($slot);
+        }
+        $brandDir = storage_path('app/brand');
+        if (is_dir($brandDir)) {
+            File::cleanDirectory($brandDir);
+        }
+
+        parent::tearDown();
+    }
+
+    private function createSuperAdmin(): User
+    {
+        return User::query()->create([
+            'name' => 'Super Admin',
+            'email' => 'superadmin@example.test',
+            'password' => 'SuperSecret#2026',
+            'role' => User::ROLE_SUPER_ADMIN,
+            'is_active' => true,
+        ]);
+    }
+
+    private function createServerAdmin(): User
+    {
+        return User::query()->create([
+            'name' => 'Server Admin',
+            'email' => 'serveradmin@example.test',
+            'password' => 'SecretPass#2026',
+            'role' => User::ROLE_ADMIN,
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_default_branding_is_shared_to_inertia_and_blade_views(): void
+    {
+        $response = $this->get('/login');
+
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('Auth/Login')
+            ->where('appName', 'ShieldPass')
+            ->where('organisationName', 'ShieldPass')
+            ->where('branding.platform_name', 'ShieldPass')
+            ->where('branding.organisation_name', 'ShieldPass')
+            ->where('branding.has_custom_icon', false)
+            ->where('branding.has_custom_logo_light', false)
+            ->where('branding.has_custom_logo_dark', false)
+            ->where('branding.icon_url', '/brand/shieldpass-icon.svg')
+            ->where('branding.logo_light_url', '/brand/shieldpass-logo-light.svg')
+            ->where('branding.logo_dark_url', '/brand/shieldpass-logo-dark.svg')
+        );
+    }
+
+    public function test_non_super_admin_cannot_upload_or_delete_brand_assets(): void
+    {
+        $admin = $this->createServerAdmin();
+
+        $file = UploadedFile::fake()->createWithContent('icon.png', $this->tinyPng);
+
+        $this->actingAs($admin)
+            ->post('/settings/brand-asset', [
+                'slot' => BrandingService::SLOT_ICON,
+                'file' => $file,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->delete('/settings/brand-asset/icon')
+            ->assertForbidden();
+    }
+
+    public function test_super_admin_can_upload_serve_and_reset_custom_logos_and_icon(): void
+    {
+        $superAdmin = $this->createSuperAdmin();
+
+        $logoLight = UploadedFile::fake()->createWithContent('logo-light.png', $this->tinyPng);
+        $iconSvg = UploadedFile::fake()->createWithContent(
+            'brand-icon.svg',
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0ea5e9"/></svg>'
+        );
+
+        $this->actingAs($superAdmin)
+            ->post('/settings/brand-asset', [
+                'slot' => BrandingService::SLOT_LOGO_LIGHT,
+                'file' => $logoLight,
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($superAdmin)
+            ->post('/settings/brand-asset', [
+                'slot' => BrandingService::SLOT_ICON,
+                'file' => $iconSvg,
+            ])
+            ->assertRedirect();
+
+        $resolved = app(BrandingService::class)->resolve();
+        $this->assertTrue($resolved['has_custom_logo_light']);
+        $this->assertFalse($resolved['has_custom_logo_dark']);
+        $this->assertTrue($resolved['has_custom_icon']);
+        $this->assertStringStartsWith('/brand/asset/logo_light?v=', $resolved['logo_light_url']);
+        // Dark logo falls back to uploaded light logo when no dark-specific logo is uploaded
+        $this->assertSame($resolved['logo_light_url'], $resolved['logo_dark_url']);
+        $this->assertStringStartsWith('/brand/asset/icon?v=', $resolved['icon_url']);
+
+        // Public serving route works without authentication (for login/register/emails) and includes nosniff + SVG CSP sandbox
+        $this->get($resolved['logo_light_url'])
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        $svgResponse = $this->get($resolved['icon_url']);
+        $svgResponse->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertStringContainsString('sandbox', (string) $svgResponse->headers->get('Content-Security-Policy'));
+
+        // Authenticated dashboard/settings page + unauthenticated login page reflect uploaded branding & favicon
+        $this->actingAs($superAdmin)
+            ->get('/settings')
+            ->assertOk()
+            ->assertSee($resolved['icon_url'], false)
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('branding.has_custom_icon', true)
+                ->where('branding.has_custom_logo_light', true)
+                ->where('branding.icon_url', $resolved['icon_url'])
+                ->where('branding.logo_light_url', $resolved['logo_light_url'])
+            );
+
+        $this->post('/logout')->assertRedirect();
+
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee($resolved['icon_url'], false)
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('branding.has_custom_icon', true)
+                ->where('branding.has_custom_logo_light', true)
+                ->where('branding.icon_url', $resolved['icon_url'])
+                ->where('branding.logo_light_url', $resolved['logo_light_url'])
+            );
+
+        // Reset light logo & verify it restores default and returns 404 on /brand/asset/logo_light
+        $this->actingAs($superAdmin)
+            ->delete('/settings/brand-asset/logo_light')
+            ->assertRedirect();
+
+        $this->get('/brand/asset/logo_light')->assertNotFound();
+
+        $afterReset = app(BrandingService::class)->resolve();
+        $this->assertFalse($afterReset['has_custom_logo_light']);
+        $this->assertSame('/brand/shieldpass-logo-light.svg', $afterReset['logo_light_url']);
+    }
+
+    public function test_malicious_svg_upload_with_script_is_rejected(): void
+    {
+        $superAdmin = $this->createSuperAdmin();
+
+        $evilSvg = UploadedFile::fake()->createWithContent(
+            'evil.svg',
+            '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle cx="10" cy="10" r="8"/></svg>'
+        );
+
+        $this->actingAs($superAdmin)
+            ->post('/settings/brand-asset', [
+                'slot' => BrandingService::SLOT_ICON,
+                'file' => $evilSvg,
+            ])
+            ->assertSessionHasErrors('file');
+
+        $this->assertFalse(app(BrandingService::class)->resolve()['has_custom_icon']);
+    }
+
+    public function test_updating_platform_organisation_and_tagline_propagates_globally(): void
+    {
+        $superAdmin = $this->createSuperAdmin();
+
+        $this->actingAs($superAdmin)
+            ->put('/settings', [
+                'platform_name' => 'NovaGate SSO',
+                'organisation_name' => 'NovaGate Digital Ltd',
+                'brand_tagline' => 'Enterprise Agency Access Hub',
+                'enforce_2fa_all' => false,
+                'enforce_2fa_admins' => false,
+                'audit_retention_days' => 90,
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('NovaGate SSO', SystemSetting::getValue('platform_name'));
+        $this->assertSame('NovaGate Digital Ltd', SystemSetting::getValue('organisation_name'));
+        $this->assertSame('Enterprise Agency Access Hub', SystemSetting::getValue('brand_tagline'));
+
+        // Guest Login, Register, and Home pages reflect custom branding globally
+        $this->post('/logout')->assertRedirect();
+
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee('<title inertia>NovaGate SSO</title>', false)
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('appName', 'NovaGate SSO')
+                ->where('organisationName', 'NovaGate Digital Ltd')
+                ->where('platformName', 'NovaGate SSO')
+                ->where('branding.platform_name', 'NovaGate SSO')
+                ->where('branding.organisation_name', 'NovaGate Digital Ltd')
+                ->where('branding.tagline', 'Enterprise Agency Access Hub')
+            );
+
+        $this->get('/register')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('appName', 'NovaGate SSO')
+                ->where('organisationName', 'NovaGate Digital Ltd')
+                ->where('platformName', 'NovaGate SSO')
+                ->where('branding.tagline', 'Enterprise Agency Access Hub')
+            );
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('platformName', 'NovaGate SSO')
+                ->where('appName', 'NovaGate SSO')
+                ->where('branding.tagline', 'Enterprise Agency Access Hub')
+            );
+
+        // Blade SSO handoff view reflects global branding
+        $handoffHtml = view('sso.handoff', [
+            'websiteName' => 'Client WP',
+            'websiteUrl' => 'https://client.example.test',
+            'callbackUrl' => 'https://client.example.test/wp-login.php',
+            'wpRole' => 'administrator',
+            'wpUserLogin' => 'wpadmin',
+            'ttl' => 60,
+            'siteKey' => 'sp_site_123',
+            'token' => 'tok_123',
+        ])->render();
+        $this->assertStringContainsString('NovaGate SSO', $handoffHtml);
+
+        // WebsiteController validation error uses dynamic platform name
+        $website = \App\Models\Website::query()->create([
+            'name' => 'Test WP',
+            'url' => 'https://existing-site.example.test',
+            'platform' => 'wordpress',
+            'connection_status' => 'connected',
+            'site_key' => 'sp_site_test_1',
+            'site_secret' => 'secret123',
+        ]);
+        $this->actingAs($superAdmin)
+            ->post('/websites', [
+                'name' => 'Duplicate WP',
+                'url' => $website->url,
+                'platform' => 'wordpress',
+            ])
+            ->assertSessionHasErrors([
+                'url' => 'This website URL is already registered in NovaGate SSO.',
+            ]);
+
+        // EmailTemplateService substitutes configured platform_name across default templates
+        $templateService = app(EmailTemplateService::class);
+        $templateService->ensureDefaultTemplates();
+        $welcomeTemplate = \App\Models\EmailTemplate::query()->where('slug', 'employee_welcome')->firstOrFail();
+        $renderedEmail = $templateService->render($welcomeTemplate, [
+            'user_name' => 'Alex',
+            'user_email' => 'alex@example.test',
+            'role_name' => 'Employee',
+            'company_name' => 'Client Co',
+            'branch_name' => 'Main',
+            'login_url' => 'https://portal.example.test/login',
+        ]);
+        $this->assertStringContainsString('NovaGate SSO', $renderedEmail['subject']);
+        $this->assertStringContainsString('Sign In to NovaGate SSO', $renderedEmail['cta_label']);
+        $this->assertStringNotContainsString('ShieldPass', $renderedEmail['subject']);
+    }
+}
