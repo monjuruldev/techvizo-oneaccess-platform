@@ -11,8 +11,11 @@
  * Text Domain:       shieldpass-connect
  */
 
-if ( ! defined( 'ABSPATH' ) || defined( 'SHIELDPASS_CONNECT_VERSION' ) ) {
+if ( ! defined( 'ABSPATH' ) ) {
     exit;
+}
+if ( defined( 'SHIELDPASS_CONNECT_VERSION' ) ) {
+    return;
 }
 
 define( 'SHIELDPASS_CONNECT_VERSION', '1.3.3' );
@@ -40,7 +43,7 @@ require_once SHIELDPASS_CONNECT_DIR . 'includes/class-shieldpax-folder.php';
  * @param array<string, array<string, mixed>> $schedules
  * @return array<string, array<string, mixed>>
  */
-function shieldpass_connect_cron_schedules( $schedules ) {
+add_filter( 'cron_schedules', static function ( $schedules ) {
     if ( ! isset( $schedules['shieldpass_15min'] ) ) {
         $schedules['shieldpass_15min'] = array(
             'interval' => 15 * MINUTE_IN_SECONDS,
@@ -49,13 +52,12 @@ function shieldpass_connect_cron_schedules( $schedules ) {
     }
 
     return $schedules;
-}
-add_filter( 'cron_schedules', 'shieldpass_connect_cron_schedules' );
+} );
 
 /**
  * Plugin activation: create custom tables for atomic replay protection and local audit logs.
  */
-function shieldpass_connect_activate() {
+register_activation_hook( __FILE__, static function () {
     ShieldPass_Storage::install_tables();
     if ( ! wp_next_scheduled( 'shieldpass_connect_cleanup_tokens' ) ) {
         wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', 'shieldpass_connect_cleanup_tokens' );
@@ -66,22 +68,20 @@ function shieldpass_connect_activate() {
             wp_schedule_event( time() + 60, 'shieldpass_15min', 'shieldpass_connect_rotate_passwords' );
         }
     }
-}
-register_activation_hook( __FILE__, 'shieldpass_connect_activate' );
+} );
 
 /**
  * Plugin deactivation: clear scheduled cleanup & rotation events.
  */
-function shieldpass_connect_deactivate() {
+register_deactivation_hook( __FILE__, static function () {
     wp_clear_scheduled_hook( 'shieldpass_connect_cleanup_tokens' );
     wp_clear_scheduled_hook( 'shieldpass_connect_rotate_passwords' );
-}
-register_deactivation_hook( __FILE__, 'shieldpass_connect_deactivate' );
+} );
 
 /**
  * Bootstrap plugin components.
  */
-function shieldpass_connect_init() {
+add_action( 'plugins_loaded', static function () {
     add_action( 'shieldpass_connect_cleanup_tokens', array( 'ShieldPass_Storage', 'cleanup_expired_tokens' ) );
     add_action( 'shieldpass_connect_rotate_passwords', array( 'ShieldPass_SSO', 'rotate_due_passwords' ) );
 
@@ -101,5 +101,4 @@ function shieldpass_connect_init() {
     ShieldPax_Diagnostics::register();
     ShieldPax_Login::register();
     ShieldPax_Folder::register();
-}
-add_action( 'plugins_loaded', 'shieldpass_connect_init' );
+} );
