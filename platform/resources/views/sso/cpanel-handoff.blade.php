@@ -6,6 +6,7 @@
     <meta name="referrer" content="no-referrer">
     <link rel="icon" type="{{ $branding['favicon_mime'] ?? 'image/svg+xml' }}" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
     <title>{{ $errorMessage ? 'cPanel Login Error' : 'Signing in to cPanel' }} — {{ $websiteName }} | {{ $branding['platform_name'] ?? 'ShieldPass' }}</title>
+    @include('partials.typography')
     <style>
         :root { color-scheme: light; }
         body {
@@ -15,7 +16,7 @@
             place-items: center;
             background: #0f172a;
             color: #e2e8f0;
-            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            font-family: var(--font-sans);
             padding: 1.5rem;
         }
         .card {

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" type="{{ $branding['favicon_mime'] ?? 'image/svg+xml' }}" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
     <title>{{ $branding['platform_name'] ?? 'ShieldPass' }} — Shopify App</title>
+    @include('partials.typography')
     @if(!empty($appBridgeClientId))
         <meta name="shopify-api-key" content="{{ $appBridgeClientId }}">
         <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
@@ -17,7 +18,7 @@
             min-height: 100vh;
             background: #f4f4f5;
             color: #18181b;
-            font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+            font-family: var(--font-sans);
             padding: 24px 16px;
         }
         .wrap { max-width: 780px; margin: 0 auto; }

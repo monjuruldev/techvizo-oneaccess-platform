@@ -3,8 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <title>{{ $platformName }} Verification Code</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
-<body style="margin:0;padding:24px;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;">
+<body style="margin:0;padding:24px;background-color:#f4f4f5;font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;">
     <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:16px;padding:28px;">
         @if(! empty($branding['has_custom_logo_light']) || ! empty($branding['has_builtin_lockup']))
             <div style="margin:0 0 18px;">
@@ -26,10 +29,10 @@
                 </tr>
             </table>
         @endif
-        <h1 style="margin:0 0 12px;font-size:20px;font-weight:700;color:#09090b;">
+        <h1 style="margin:0 0 12px;font-family:'Outfit','Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:20px;font-weight:700;color:#09090b;">
             {{ $heading }}
         </h1>
-        <p style="margin:0 0 20px;font-size:14px;line-height:1.55;color:#3f3f46;">
+        <p style="margin:0 0 20px;font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:14px;line-height:1.55;color:#3f3f46;">
             Use the single-use 6-digit verification code below to finish authenticating your account. It expires in <strong>10 minutes</strong>.
         </p>
 

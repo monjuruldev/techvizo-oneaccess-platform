@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <title>Install — ShieldPass</title>
+    @include('partials.typography')
     <style>
         *, *::before, *::after { box-sizing: border-box; }
         body {
@@ -12,7 +13,7 @@
             min-height: 100vh;
             background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
             color: #0f172a;
-            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            font-family: var(--font-sans);
             padding: 2rem 1rem;
             line-height: 1.5;
         }

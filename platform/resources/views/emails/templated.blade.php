@@ -4,8 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $renderedSubject }}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
-<body style="margin:0;padding:24px;background-color:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b;">
+<body style="margin:0;padding:24px;background-color:#f4f5f7;font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b;">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;margin:0 auto;">
         <tr>
             <td style="background-color:#ffffff;border:1px solid #e4e4e7;border-radius:16px;overflow:hidden;">
@@ -29,12 +32,12 @@
                 </div>
                 <div style="padding:28px;">
                     @if($renderedHeading !== '')
-                        <h1 style="margin:0 0 14px;font-size:20px;line-height:1.3;color:#09090b;">{{ $renderedHeading }}</h1>
+                        <h1 style="margin:0 0 14px;font-family:'Outfit','Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:20px;line-height:1.3;color:#09090b;">{{ $renderedHeading }}</h1>
                     @endif
-                    <div style="font-size:14px;line-height:1.65;color:#3f3f46;white-space:pre-line;">{{ $renderedBody }}</div>
+                    <div style="font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.65;color:#3f3f46;white-space:pre-line;">{{ $renderedBody }}</div>
                     @if($ctaLabel !== '' && $ctaUrl !== '')
                         <div style="margin-top:24px;">
-                            <a href="{{ $ctaUrl }}" style="display:inline-block;padding:11px 22px;border-radius:10px;background-color:{{ $brandColor ?: '#09090b' }};color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;">
+                            <a href="{{ $ctaUrl }}" style="display:inline-block;padding:11px 22px;border-radius:10px;background-color:{{ $brandColor ?: '#09090b' }};color:#ffffff;text-decoration:none;font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;font-weight:600;">
                                 {{ $ctaLabel }}
                             </a>
                         </div>

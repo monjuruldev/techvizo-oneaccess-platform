@@ -6,6 +6,7 @@
     <meta name="robots" content="noindex, nofollow">
     <link rel="icon" type="{{ $branding['favicon_mime'] ?? 'image/svg+xml' }}" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
     <title>{{ $title }} — {{ $branding['platform_name'] ?? 'ShieldPass' }}</title>
+    @include('partials.typography')
     <style>
         :root {
             color-scheme: light;
@@ -34,7 +35,7 @@
             padding: 1.5rem;
             background-color: var(--canvas);
             color: var(--ink);
-            font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-family: var(--font-sans);
             -webkit-font-smoothing: antialiased;
         }
         .shell {
@@ -242,6 +243,7 @@
         }
         .cd-num {
             display: inline-block;
+            font-family: var(--font-heading);
             font-variant-numeric: tabular-nums;
             font-size: clamp(1.75rem, 4.2vw, 2.4rem);
             line-height: 1;
