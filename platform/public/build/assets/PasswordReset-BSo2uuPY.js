@@ -1,0 +1,1 @@
+import{t as e}from"./AuthPortal-Bfne4dPN.js";import{t}from"./app-ThmaL3_X.js";var n=t();function r({token:t=``,email:r=``}){return(0,n.jsx)(e,{initialMode:t?`reset`:`forgot`,resetToken:t,resetEmail:r})}export{r as default};

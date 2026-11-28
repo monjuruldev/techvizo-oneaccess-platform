@@ -384,7 +384,7 @@ class CompanyRegistrationController extends Controller
     {
         try {
             $mailer = app(\App\Services\EmailTemplateService::class);
-            $loginUrl = url('/?login=1');
+            $loginUrl = url('/login');
 
             $mailer->send('company_registration_decision', $registration->admin_email, [
                 'admin_name' => $registration->admin_name,
