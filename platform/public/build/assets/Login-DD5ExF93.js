@@ -1,0 +1,1 @@
+import{t as e}from"./AuthPortal-CAKlkyEU.js";import{t}from"./app-BR6KCUqv.js";var n=t();function r({platformName:t}){return(0,n.jsx)(e,{platformName:t,initialMode:`login`})}export{r as default};

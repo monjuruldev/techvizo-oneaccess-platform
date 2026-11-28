@@ -1,0 +1,1 @@
+import{t as e}from"./AuthPortal-CAKlkyEU.js";import{t}from"./app-BR6KCUqv.js";var n=t();function r({token:t=``,email:r=``}){return(0,n.jsx)(e,{initialMode:t?`reset`:`forgot`,resetToken:t,resetEmail:r})}export{r as default};

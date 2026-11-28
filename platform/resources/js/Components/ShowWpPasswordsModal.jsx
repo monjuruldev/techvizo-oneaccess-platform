@@ -232,20 +232,14 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                         </div>
                     )}
 
-                    <div className="space-y-1.5">
-                        <label htmlFor="reveal-wp-current-password" className="block text-xs font-semibold text-zinc-800">
-                            Your Current {brandName} Password <span className="text-rose-600">*</span>
-                        </label>
-                        <PasswordInput
-                            id="reveal-wp-current-password"
-                            value={currentPassword}
-                            onChange={(e) => setCurrentPassword(e.target.value)}
-                            autoComplete="current-password"
-                            placeholder="Enter your current account password"
-                            required
-                            autoFocus
-                        />
-                    </div>
+                    <PasswordInput
+                        id="reveal-wp-current-password"
+                        label={`Your Current ${brandName} Password`}
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        autoComplete="current-password"
+                        required
+                    />
 
                     {website.connection_status === 'connected' && (
                         <label className="flex items-center gap-2 text-xs text-zinc-600">
