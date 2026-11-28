@@ -330,6 +330,7 @@ class ShieldPass_Storage {
             'platform_url'              => '',
             'platform_name'             => 'ShieldPass',
             'brand_tagline'             => '',
+            'use_text_logo'             => false,
             'platform_logo_url'         => '',
             'platform_logo_dark_url'    => '',
             'platform_icon_url'         => '',
@@ -389,6 +390,9 @@ class ShieldPass_Storage {
         if ( array_key_exists( 'brand_tagline', $payload ) ) {
             $settings['brand_tagline'] = sanitize_text_field( (string) $payload['brand_tagline'] );
         }
+        if ( array_key_exists( 'use_text_logo', $payload ) ) {
+            $settings['use_text_logo'] = filter_var( $payload['use_text_logo'], FILTER_VALIDATE_BOOLEAN );
+        }
         if ( array_key_exists( 'platform_logo_url', $payload ) ) {
             $settings['platform_logo_url'] = $payload['platform_logo_url'] !== ''
                 ? esc_url_raw( (string) $payload['platform_logo_url'] )
@@ -404,6 +408,36 @@ class ShieldPass_Storage {
                 ? esc_url_raw( (string) $payload['platform_icon_url'] )
                 : '';
         }
+    }
+
+    /**
+     * Split a dynamic platform name into primary + sky-accented tail segments (e.g. Shield + Pax).
+     *
+     * @return array{primary: string, accent: string}
+     */
+    public static function split_brand_wordmark( $name ) {
+        $clean = trim( (string) $name );
+        if ( $clean === '' ) {
+            $clean = 'ShieldPass';
+        }
+        $last_space = strrpos( $clean, ' ' );
+        if ( $last_space !== false && $last_space > 0 ) {
+            return array(
+                'primary' => substr( $clean, 0, $last_space + 1 ),
+                'accent'  => substr( $clean, $last_space + 1 ),
+            );
+        }
+        if ( preg_match( '/^(.+?)([A-Z][a-z0-9]+)$/', $clean, $m ) ) {
+            return array(
+                'primary' => $m[1],
+                'accent'  => $m[2],
+            );
+        }
+
+        return array(
+            'primary' => $clean,
+            'accent'  => '',
+        );
     }
 
     /**

@@ -946,13 +946,33 @@ class ShieldPass_Admin {
                 <!-- Left Minimalist Navigation Sidebar -->
                 <aside class="sp-sidebar">
                     <?php
-                    $sp_brand_name = ! empty( $settings['platform_name'] ) ? (string) $settings['platform_name'] : 'ShieldPass';
-                    $sp_logo_url   = ! empty( $settings['platform_logo_url'] )
+                    $sp_brand_name   = ! empty( $settings['platform_name'] ) ? (string) $settings['platform_name'] : 'ShieldPass';
+                    $sp_tagline      = ! empty( $settings['brand_tagline'] ) ? (string) $settings['brand_tagline'] : '';
+                    $sp_use_text     = ! empty( $settings['use_text_logo'] );
+                    $sp_icon_url     = ! empty( $settings['platform_icon_url'] )
+                        ? (string) $settings['platform_icon_url']
+                        : ( SHIELDPASS_CONNECT_URL . 'assets/shieldpass-icon.svg' );
+                    $sp_logo_url     = ! empty( $settings['platform_logo_url'] )
                         ? (string) $settings['platform_logo_url']
                         : ( SHIELDPASS_CONNECT_URL . 'assets/shieldpass-logo-light.svg' );
+                    $sp_split        = ShieldPass_Storage::split_brand_wordmark( $sp_brand_name );
                     ?>
                     <div class="sp-brand" style="display:block;padding:18px 18px 14px;">
-                        <img src="<?php echo esc_url( $sp_logo_url ); ?>" alt="<?php echo esc_attr( $sp_brand_name ); ?>" style="height:28px;width:auto;display:block;max-width:100%;object-fit:contain;" />
+                        <?php if ( $sp_use_text ) : ?>
+                            <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+                                <img src="<?php echo esc_url( $sp_icon_url ); ?>" alt="<?php echo esc_attr( $sp_brand_name ); ?>" style="width:32px;height:32px;border-radius:8px;object-fit:contain;display:block;flex-shrink:0;" />
+                                <div style="min-width:0;line-height:1.15;">
+                                    <div style="font-family:'Outfit',ui-sans-serif,system-ui,sans-serif;font-size:17px;font-weight:800;letter-spacing:-0.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                                        <span style="color:#09090b;"><?php echo esc_html( $sp_split['primary'] ); ?></span><?php if ( $sp_split['accent'] !== '' ) : ?><span style="color:#0284c7;"><?php echo esc_html( $sp_split['accent'] ); ?></span><?php endif; ?>
+                                    </div>
+                                    <?php if ( $sp_tagline !== '' ) : ?>
+                                        <div style="margin-top:2px;font-size:10px;font-weight:500;color:#52525b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><?php echo esc_html( $sp_tagline ); ?></div>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        <?php else : ?>
+                            <img src="<?php echo esc_url( $sp_logo_url ); ?>" alt="<?php echo esc_attr( $sp_brand_name ); ?>" style="height:28px;width:auto;display:block;max-width:100%;object-fit:contain;" />
+                        <?php endif; ?>
                         <div class="sp-brand-sub" style="margin-top:6px;"><?php echo esc_html( $sp_brand_name ); ?> Connect • v<?php echo esc_html( SHIELDPASS_CONNECT_VERSION ); ?></div>
                     </div>
 

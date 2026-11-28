@@ -396,4 +396,68 @@ class BrandingSettingsTest extends TestCase
             ->where('branding.logo_light_url', '/brand/shieldpax-logo-light.svg')
         );
     }
+
+    public function test_use_text_logo_toggle_switches_between_full_logo_and_styled_two_tone_text_lockup(): void
+    {
+        $superAdmin = $this->createSuperAdmin();
+
+        $this->actingAs($superAdmin)->put('/settings', [
+            'platform_name' => 'ShieldPax',
+            'organisation_name' => 'ShieldPax Security',
+            'brand_tagline' => 'One Click. Every Website. Securely',
+            'use_text_logo' => true,
+            'enforce_2fa_all' => false,
+            'enforce_2fa_admins' => false,
+            'audit_retention_days' => 90,
+        ])->assertRedirect();
+
+        $resolved = app(BrandingService::class)->resolve();
+        $this->assertTrue($resolved['use_text_logo']);
+        $this->assertFalse($resolved['has_builtin_lockup']);
+        $this->assertSame('Shield', $resolved['wordmark_primary']);
+        $this->assertSame('Pax', $resolved['wordmark_accent']);
+
+        $connectorBrand = app(BrandingService::class)->connectorBranding();
+        $this->assertSame('1', $connectorBrand['use_text_logo']);
+        $this->assertSame('', $connectorBrand['platform_logo_url']);
+        $this->assertStringContainsString('/brand/shieldpax-icon.svg', $connectorBrand['platform_icon_url']);
+
+        // Blade views render icon + two-tone wordmark + tagline when use_text_logo is enabled
+        $handoffHtml = view('sso.handoff', [
+            'websiteName' => 'Client WP',
+            'websiteUrl' => 'https://client.example.test',
+            'callbackUrl' => 'https://client.example.test/wp-login.php',
+            'wpRole' => 'administrator',
+            'wpUserLogin' => 'wpadmin',
+            'ttl' => 60,
+            'siteKey' => 'sp_site_123',
+            'token' => 'tok_123',
+        ])->render();
+        $this->assertStringContainsString('>Shield<', $handoffHtml);
+        $this->assertStringContainsString('>Pax<', $handoffHtml);
+        $this->assertStringContainsString('One Click. Every Website. Securely', $handoffHtml);
+
+        $this->post('/logout')->assertRedirect();
+
+        $this->get('/login')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->where('branding.use_text_logo', true)
+            ->where('branding.wordmark_primary', 'Shield')
+            ->where('branding.wordmark_accent', 'Pax')
+        );
+
+        // Toggle back OFF restores full logo lockup
+        $this->actingAs($superAdmin)->put('/settings', [
+            'platform_name' => 'ShieldPax',
+            'organisation_name' => 'ShieldPax Security',
+            'brand_tagline' => 'One Click. Every Website. Securely',
+            'use_text_logo' => false,
+            'enforce_2fa_all' => false,
+            'enforce_2fa_admins' => false,
+            'audit_retention_days' => 90,
+        ])->assertRedirect();
+
+        $restored = app(BrandingService::class)->resolve();
+        $this->assertFalse($restored['use_text_logo']);
+        $this->assertTrue($restored['has_builtin_lockup']);
+    }
 }

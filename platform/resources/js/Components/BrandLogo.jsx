@@ -59,21 +59,46 @@ const SIZE_CLASSES = {
     xl: 'h-11',
 };
 
-const ICON_SIZE_CLASSES = {
-    xs: 'h-6 w-6',
-    sm: 'h-7 w-7',
-    md: 'h-8 w-8',
-    lg: 'h-10 w-10',
-    xl: 'h-11 w-11',
+const TEXT_LOCKUP_STYLES = {
+    xs: { icon: 'h-6 w-6', gap: 'gap-2', title: 'text-[15px]', tagline: 'text-[9.5px]' },
+    sm: { icon: 'h-8 w-8', gap: 'gap-2.5', title: 'text-[18px]', tagline: 'text-[10.5px]' },
+    md: { icon: 'h-9 w-9', gap: 'gap-2.5', title: 'text-[21px]', tagline: 'text-[11px]' },
+    lg: { icon: 'h-11 w-11', gap: 'gap-3', title: 'text-[25px]', tagline: 'text-[12px]' },
+    xl: { icon: 'h-12 w-12', gap: 'gap-3.5', title: 'text-[27px]', tagline: 'text-[12.5px]' },
 };
 
 const BUILTIN_BRAND_NAMES = new Set(['', 'shieldpass', 'shieldpax']);
+
+export function splitBrandWordmark(name) {
+    const clean = (name || 'ShieldPass').trim() || 'ShieldPass';
+    const lastSpace = clean.lastIndexOf(' ');
+    if (lastSpace > 0) {
+        return {
+            primary: clean.slice(0, lastSpace + 1),
+            accent: clean.slice(lastSpace + 1),
+        };
+    }
+
+    const camelMatch = clean.match(/^(.+?)([A-Z][a-z0-9]+)$/);
+    if (camelMatch) {
+        return {
+            primary: camelMatch[1],
+            accent: camelMatch[2],
+        };
+    }
+
+    return {
+        primary: clean,
+        accent: '',
+    };
+}
 
 export default function BrandLogo({
     name = null,
     subtitle = null,
     size = 'md',
     dark = false,
+    forceTextLogo = null,
     className = '',
 }) {
     const page = usePage();
@@ -83,7 +108,8 @@ export default function BrandLogo({
     const isShieldPax = normalizedBrand === 'shieldpax';
     const isBuiltinBrand = BUILTIN_BRAND_NAMES.has(normalizedBrand);
     const heightClass = SIZE_CLASSES[size] || SIZE_CLASSES.md;
-    const iconSizeClass = ICON_SIZE_CLASSES[size] || ICON_SIZE_CLASSES.md;
+    const textStyle = TEXT_LOCKUP_STYLES[size] || TEXT_LOCKUP_STYLES.md;
+    const useTextLogo = forceTextLogo !== null ? Boolean(forceTextLogo) : Boolean(branding.use_text_logo);
 
     const customLogoUrl = dark
         ? (branding.has_custom_logo_dark
@@ -103,8 +129,8 @@ export default function BrandLogo({
             ? subtitle
             : null;
 
-    // 1. Custom uploaded full logo always takes priority globally (works on light or dark themes)
-    if (customLogoUrl) {
+    // 1. Custom uploaded full logo when Text Logo Mode is OFF
+    if (!useTextLogo && customLogoUrl) {
         return (
             <div className={`inline-flex min-w-0 flex-col justify-center ${className}`}>
                 <img
@@ -126,8 +152,8 @@ export default function BrandLogo({
         );
     }
 
-    // 2. Built-in vector lockups (ShieldPass or ShieldPax) when no custom override logo is uploaded
-    if (isBuiltinBrand && (!branding.has_custom_icon || isShieldPax)) {
+    // 2. Built-in vector lockups (ShieldPass or ShieldPax) when Text Logo Mode is OFF & no custom override logo is uploaded
+    if (!useTextLogo && isBuiltinBrand && (!branding.has_custom_icon || isShieldPax)) {
         const builtinSrc = dark
             ? (branding.logo_dark_url || (isShieldPax ? '/brand/shieldpax-logo-dark.svg' : '/brand/shieldpass-logo-dark.svg'))
             : (branding.logo_light_url || (isShieldPax ? '/brand/shieldpax-logo-light.svg' : '/brand/shieldpass-logo-light.svg'));
@@ -153,21 +179,32 @@ export default function BrandLogo({
         );
     }
 
-    // 3. White-label dynamic name + (custom or default) icon mark
+    // 3. Text Logo Mode OR white-label lockup: Square Emblem on left + styled two-tone Outfit wordmark + Poppins tagline on right
+    const wordmark =
+        cleanName === branding.platform_name && branding.wordmark_primary
+            ? { primary: branding.wordmark_primary, accent: branding.wordmark_accent || '' }
+            : splitBrandWordmark(cleanName);
+    const resolvedTagline = subtitle !== null ? subtitle : (branding.tagline || '');
+
     return (
-        <div className={`flex min-w-0 items-center gap-2.5 ${className}`}>
-            <BrandMark className={`${iconSizeClass} shadow-2xs`} alt={cleanName} />
+        <div className={`flex min-w-0 items-center ${textStyle.gap} ${className}`}>
+            <BrandMark className={`${textStyle.icon} shadow-2xs`} alt={cleanName} />
             <div className="min-w-0 leading-tight">
                 <p
-                    className={`truncate font-extrabold tracking-tight ${
-                        size === 'lg' || size === 'xl' ? 'text-lg' : 'text-sm'
-                    } ${dark ? 'text-white' : 'text-zinc-950'}`}
+                    className={`font-heading truncate font-extrabold tracking-[-0.03em] leading-none ${textStyle.title}`}
                 >
-                    {cleanName}
+                    <span className={dark ? 'text-white' : 'text-[#09090B]'}>{wordmark.primary}</span>
+                    {wordmark.accent && (
+                        <span className={dark ? 'text-[#38BDF8]' : 'text-[#0284C7]'}>{wordmark.accent}</span>
+                    )}
                 </p>
-                {subtitle && (
-                    <p className={`truncate text-[11px] font-medium ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                        {subtitle}
+                {resolvedTagline && (
+                    <p
+                        className={`mt-1 truncate font-medium leading-tight tracking-[0.01em] ${textStyle.tagline} ${
+                            dark ? 'text-[#94A3B8]' : 'text-[#52525B]'
+                        }`}
+                    >
+                        {resolvedTagline}
                     </p>
                 )}
             </div>

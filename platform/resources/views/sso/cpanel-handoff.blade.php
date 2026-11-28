@@ -97,7 +97,7 @@
 <body>
     <main class="card">
         <div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.15rem;">
-            <img src="{{ $branding['logo_dark_url'] ?? '/brand/shieldpass-logo-dark.svg' }}" alt="{{ $branding['platform_name'] ?? 'ShieldPass' }}" style="height:32px;max-width:220px;width:auto;display:block;object-fit:contain;">
+            @include('partials.brand-lockup', ['dark' => true, 'height' => '32px', 'maxWidth' => '220px', 'iconSize' => '36px', 'titleSize' => '1.35rem', 'taglineSize' => '0.7rem'])
         </div>
         @if ($errorMessage)
             <div class="badge" aria-hidden="true">cP</div>

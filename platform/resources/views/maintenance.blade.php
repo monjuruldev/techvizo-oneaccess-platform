@@ -392,10 +392,8 @@
     $orgName = $branding['organisation_name'] ?? $platformName;
     $hasCustomLogoDark = ! empty($branding['has_custom_logo_dark']);
     $hasCustomLogoLight = ! empty($branding['has_custom_logo_light']);
-    $hasCustomIcon = ! empty($branding['has_custom_icon']);
-    $isDefaultName = ! empty($branding['has_builtin_lockup'])
-        || in_array(strtolower(trim((string) $platformName)), ['', 'shieldpass', 'shieldpax'], true);
-    $useLightHeader = !$hasCustomLogoDark && $hasCustomLogoLight;
+    $useTextLogo = ! empty($branding['use_text_logo']);
+    $useLightHeader = !$useTextLogo && !$hasCustomLogoDark && $hasCustomLogoLight;
 @endphp
 <main class="shell">
     @if(!empty($is_preview))
@@ -409,31 +407,14 @@
         <!-- Architectural Header (adapts surface automatically for dark or light custom logo) -->
         <div class="top-bar" @if($useLightHeader) style="background-color:#ffffff;color:#09090b;border-bottom:1px solid #e4e4e7;" @endif>
             <div class="brand-lockup">
-                @if($hasCustomLogoDark || $hasCustomLogoLight)
-                    <img
-                        src="{{ $hasCustomLogoDark ? $branding['logo_dark_url'] : $branding['logo_light_url'] }}"
-                        alt="{{ $platformName }}"
-                        class="brand-logo-img"
-                    >
-                @elseif($isDefaultName && !$hasCustomIcon)
-                    <img
-                        src="{{ $branding['logo_dark_url'] ?? '/brand/shieldpass-logo-dark.svg' }}"
-                        alt="{{ $platformName }}"
-                        class="brand-logo-img"
-                    >
-                @else
-                    <img
-                        src="{{ $branding['icon_url'] ?? '/brand/shieldpass-icon.svg' }}"
-                        alt="{{ $platformName }}"
-                        class="brand-icon-img"
-                    >
-                    <div class="brand-text-wrap">
-                        <span class="brand-name">{{ $platformName }}</span>
-                        @if($orgName && $orgName !== $platformName)
-                            <span class="brand-sub">{{ $orgName }}</span>
-                        @endif
-                    </div>
-                @endif
+                @include('partials.brand-lockup', [
+                    'dark' => ! $useLightHeader,
+                    'height' => '34px',
+                    'maxWidth' => '230px',
+                    'iconSize' => '36px',
+                    'titleSize' => '1.35rem',
+                    'taglineSize' => '0.72rem',
+                ])
             </div>
 
             <span class="status-pill" @if($useLightHeader) style="background-color:#fffbeb;border-color:#fde68a;color:#92400e;" @endif>

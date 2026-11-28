@@ -21,6 +21,7 @@ import {
     Trash2,
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import BrandLogo from '@/Components/BrandLogo';
 import ModalDialog from '@/Components/ModalDialog';
 import PasswordInput from '@/Components/PasswordInput';
 import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
@@ -591,15 +592,11 @@ export default function EmailSettingsIndex({
                                     className="flex items-center px-5 py-3.5 text-sm font-bold text-white"
                                     style={{ backgroundColor: settingsForm.data.mail_brand_color || '#09090b' }}
                                 >
-                                    {branding?.has_custom_logo_dark || branding?.has_custom_logo_light ? (
-                                        <img
-                                            src={branding.logo_dark_url || branding.logo_light_url}
-                                            alt={settingsForm.data.mail_header_logo_text || appName || 'Platform'}
-                                            className="h-7 w-auto max-w-[200px] object-contain"
-                                        />
-                                    ) : (
-                                        <span>{settingsForm.data.mail_header_logo_text || appName}</span>
-                                    )}
+                                    <BrandLogo
+                                        size="sm"
+                                        dark
+                                        name={settingsForm.data.mail_header_logo_text || appName}
+                                    />
                                 </div>
                                 <div className="space-y-3 p-5 text-xs text-zinc-700">
                                     {formRef.data.heading && (

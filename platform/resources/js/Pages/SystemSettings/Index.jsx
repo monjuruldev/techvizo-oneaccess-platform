@@ -26,6 +26,7 @@ import {
     Wrench,
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
+import BrandLogo from '@/Components/BrandLogo';
 import ModalDialog from '@/Components/ModalDialog';
 import PasswordInput from '@/Components/PasswordInput';
 import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
@@ -64,6 +65,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
         platform_name: settings?.platform_name || 'ShieldPass',
         organisation_name: settings?.organisation_name || 'ShieldPass',
         brand_tagline: settings?.brand_tagline || 'Zero-Password SSO Control Plane',
+        use_text_logo: Boolean(settings?.use_text_logo ?? false),
         audit_retention_days: initialRetentionDays,
         audit_auto_clear_enabled: Boolean(settings?.audit_auto_clear_enabled ?? false),
         two_factor_server_enabled: Boolean(settings?.two_factor_server_enabled ?? true),
@@ -527,7 +529,59 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                             </div>
                         </div>
 
-                        <div className="p-6 space-y-4">
+                        <div className="p-6 space-y-5">
+                            <div className="rounded-xl border border-zinc-200/90 bg-zinc-50/70 p-4 space-y-3.5">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <div>
+                                        <p className="text-xs font-bold text-zinc-950">Use Styled Text Logo (Icon + Brand Name + Tagline)</p>
+                                        <p className="mt-0.5 text-[11px] text-zinc-500">
+                                            When turned ON, full graphic logos are switched to your Square Icon alongside styled two-tone Platform Name &amp; Tagline text globally. Turn OFF to show full logos.
+                                        </p>
+                                    </div>
+                                    <ToggleSwitch
+                                        id="s-use-text-logo"
+                                        label="Use Styled Text Logo"
+                                        checked={Boolean(policyForm.data.use_text_logo)}
+                                        onChange={(next) => {
+                                            policyForm.setData('use_text_logo', next);
+                                            router.put(
+                                                '/settings',
+                                                {
+                                                    ...policyForm.data,
+                                                    use_text_logo: next,
+                                                },
+                                                { preserveScroll: true }
+                                            );
+                                        }}
+                                    />
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3">
+                                        <BrandLogo
+                                            name={policyForm.data.platform_name}
+                                            subtitle={policyForm.data.brand_tagline}
+                                            size="md"
+                                            forceTextLogo={Boolean(policyForm.data.use_text_logo)}
+                                        />
+                                        <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-500">
+                                            Light Preview
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3">
+                                        <BrandLogo
+                                            name={policyForm.data.platform_name}
+                                            subtitle={policyForm.data.brand_tagline}
+                                            size="md"
+                                            dark
+                                            forceTextLogo={Boolean(policyForm.data.use_text_logo)}
+                                        />
+                                        <span className="shrink-0 rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                                            Dark Preview
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
                             {pageErrors?.file && (
                                 <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
                                     {pageErrors.file}

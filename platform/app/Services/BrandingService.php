@@ -97,6 +97,52 @@ class BrandingService
         }
     }
 
+    public function useTextLogo(): bool
+    {
+        try {
+            if (! Schema::hasTable('system_settings')) {
+                return false;
+            }
+
+            return SystemSetting::getBool('use_text_logo', false);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Split a multi-word or CamelCase brand name into primary + sky-accented tail segments
+     * so text-only lockups mirror the dual-tone vector logo (e.g. "Shield" + "Pax").
+     *
+     * @return array{primary: string, accent: string}
+     */
+    public static function splitWordmark(string $name): array
+    {
+        $clean = trim($name) !== '' ? trim($name) : 'ShieldPass';
+
+        if (str_contains($clean, ' ')) {
+            $pos = strrpos($clean, ' ');
+            if ($pos !== false && $pos > 0) {
+                return [
+                    'primary' => substr($clean, 0, $pos + 1),
+                    'accent' => substr($clean, $pos + 1),
+                ];
+            }
+        }
+
+        if (preg_match('/^(.+?)([A-Z][a-z0-9]+)$/u', $clean, $matches)) {
+            return [
+                'primary' => $matches[1],
+                'accent' => $matches[2],
+            ];
+        }
+
+        return [
+            'primary' => $clean,
+            'accent' => '',
+        ];
+    }
+
     /**
      * Resolve full branding payload for Inertia shared props and Blade views.
      *
@@ -107,6 +153,8 @@ class BrandingService
         $platformName = $this->platformName();
         $organisationName = $this->organisationName();
         $tagline = $this->tagline();
+        $useTextLogo = $this->useTextLogo();
+        $split = self::splitWordmark($platformName);
 
         $customIcon = $this->activeCustomAssetUrl(self::SLOT_ICON);
         $customLogoLight = $this->activeCustomAssetUrl(self::SLOT_LOGO_LIGHT);
@@ -124,10 +172,13 @@ class BrandingService
             'platform_name' => $platformName,
             'organisation_name' => $organisationName,
             'tagline' => $tagline,
+            'use_text_logo' => $useTextLogo,
+            'wordmark_primary' => $split['primary'],
+            'wordmark_accent' => $split['accent'],
             'has_custom_icon' => $customIcon !== null,
             'has_custom_logo_light' => $customLogoLight !== null,
             'has_custom_logo_dark' => $customLogoDark !== null,
-            'has_builtin_lockup' => $isShieldPax || in_array(strtolower(trim($platformName)), ['', 'shieldpass'], true),
+            'has_builtin_lockup' => ! $useTextLogo && ($isShieldPax || in_array(strtolower(trim($platformName)), ['', 'shieldpass'], true)),
             'icon_url' => $customIcon ?? $defaultIconUrl,
             'favicon_url' => $customIcon ?? $defaultFaviconUrl,
             'favicon_mime' => $this->assetMimeType(self::SLOT_ICON, 'image/svg+xml'),
@@ -149,19 +200,21 @@ class BrandingService
     public function connectorBranding(): array
     {
         $b = $this->resolve();
-        $useBuiltinAsset = strtolower(trim((string) $b['platform_name'])) === 'shieldpax';
+        $useTextLogo = ! empty($b['use_text_logo']);
+        $useBuiltinAsset = ! $useTextLogo && strtolower(trim((string) $b['platform_name'])) === 'shieldpax';
 
         return [
             'platform_name' => $b['platform_name'],
             'organisation_name' => $b['organisation_name'],
             'brand_tagline' => $b['tagline'],
-            'platform_logo_url' => ($b['has_custom_logo_light'] || $b['has_custom_logo_dark'] || $useBuiltinAsset)
+            'use_text_logo' => $useTextLogo ? '1' : '0',
+            'platform_logo_url' => (! $useTextLogo && ($b['has_custom_logo_light'] || $b['has_custom_logo_dark'] || $useBuiltinAsset))
                 ? url($b['has_custom_logo_light'] || ! $b['has_custom_logo_dark'] ? $b['logo_light_url'] : $b['logo_dark_url'])
                 : '',
-            'platform_logo_dark_url' => ($b['has_custom_logo_dark'] || $b['has_custom_logo_light'] || $useBuiltinAsset)
+            'platform_logo_dark_url' => (! $useTextLogo && ($b['has_custom_logo_dark'] || $b['has_custom_logo_light'] || $useBuiltinAsset))
                 ? url($b['logo_dark_url'])
                 : '',
-            'platform_icon_url' => ($b['has_custom_icon'] || $useBuiltinAsset) ? url($b['icon_url']) : '',
+            'platform_icon_url' => ($useTextLogo || $b['has_custom_icon'] || $useBuiltinAsset) ? url($b['icon_url']) : '',
         ];
     }
 

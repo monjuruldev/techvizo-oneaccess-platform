@@ -57,7 +57,7 @@
         <section class="card">
             <div class="header">
                 <div style="display:flex;align-items:center;gap:12px;">
-                    <img src="{{ $branding['logo_light_url'] ?? '/brand/shieldpass-logo-light.svg' }}" alt="{{ $branding['platform_name'] ?? 'ShieldPass' }}" style="height:30px;max-width:210px;width:auto;object-fit:contain;">
+                    @include('partials.brand-lockup', ['dark' => false, 'height' => '30px', 'maxWidth' => '210px', 'iconSize' => '34px', 'titleSize' => '1.25rem', 'taglineSize' => '0.68rem'])
                 </div>
                 @if($website && $website->connection_status === 'connected')
                     <span class="badge badge-ok">● Connected to {{ $branding['platform_name'] ?? 'ShieldPass' }}</span>

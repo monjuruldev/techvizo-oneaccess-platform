@@ -66,6 +66,7 @@ class SystemSettingsController extends Controller
                 'platform_name' => $brandData['platform_name'],
                 'organisation_name' => $brandData['organisation_name'],
                 'brand_tagline' => $brandData['tagline'],
+                'use_text_logo' => $brandData['use_text_logo'],
                 'two_factor_server_enabled' => SystemSetting::getBool('two_factor_server_enabled', true),
                 'allow_2fa_app' => SystemSetting::getBool('allow_2fa_app', true),
                 'allow_2fa_email' => SystemSetting::getBool('allow_2fa_email', true),
@@ -127,6 +128,7 @@ class SystemSettingsController extends Controller
             'platform_name' => ['required', 'string', 'max:120'],
             'organisation_name' => ['required', 'string', 'max:120'],
             'brand_tagline' => ['nullable', 'string', 'max:140'],
+            'use_text_logo' => ['sometimes', 'boolean'],
             'two_factor_server_enabled' => ['sometimes', 'boolean'],
             'allow_2fa_app' => ['sometimes', 'boolean'],
             'allow_2fa_email' => ['sometimes', 'boolean'],
@@ -236,6 +238,9 @@ class SystemSettingsController extends Controller
         if (array_key_exists('allow_2fa_email', $validated)) {
             SystemSetting::setValue('allow_2fa_email', $allowEmail ? '1' : '0', 'security', false, $actor->id);
         }
+        if (array_key_exists('use_text_logo', $validated)) {
+            SystemSetting::setValue('use_text_logo', (bool) $validated['use_text_logo'] ? '1' : '0', 'system', false, $actor->id);
+        }
         if (array_key_exists('audit_auto_clear_enabled', $validated)) {
             SystemSetting::setValue('audit_auto_clear_enabled', (bool) $validated['audit_auto_clear_enabled'] ? '1' : '0', 'system', false, $actor->id);
         }
@@ -252,7 +257,7 @@ class SystemSettingsController extends Controller
             SystemSetting::setValue('mail_password', (string) $validated['mail_password'], 'mail', true, $actor->id);
         }
 
-        $skipGenericKeys = array_merge($wpKeys, $mailKeys, ['mail_password', 'clear_mail_password']);
+        $skipGenericKeys = array_merge($wpKeys, $mailKeys, ['mail_password', 'clear_mail_password', 'use_text_logo']);
         foreach ($validated as $key => $value) {
             if (in_array($key, $skipGenericKeys, true) || is_array($value)) {
                 continue;

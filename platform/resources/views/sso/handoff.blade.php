@@ -69,7 +69,7 @@
 <body>
     <main class="card">
         <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:1.25rem;">
-            <img src="{{ $branding['logo_dark_url'] ?? '/brand/shieldpass-logo-dark.svg' }}" alt="{{ $branding['platform_name'] ?? 'ShieldPass' }}" style="height:34px;max-width:220px;width:auto;display:block;object-fit:contain;">
+            @include('partials.brand-lockup', ['dark' => true, 'height' => '34px', 'maxWidth' => '220px', 'iconSize' => '36px', 'titleSize' => '1.35rem', 'taglineSize' => '0.7rem'])
         </div>
         <div class="spinner" aria-hidden="true"></div>
         <h1>Authenticating with {{ $websiteName }}</h1>

@@ -305,9 +305,26 @@ class ShieldPass_SSO {
             header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
         }
 
+        $platform_icon = ! empty( $settings['platform_icon_url'] )
+            ? (string) $settings['platform_icon_url']
+            : ( SHIELDPASS_CONNECT_URL . 'assets/shieldpass-icon.svg' );
         $platform_logo = ! empty( $settings['platform_logo_url'] )
             ? (string) $settings['platform_logo_url']
             : ( SHIELDPASS_CONNECT_URL . 'assets/shieldpass-logo-light.svg' );
+        $use_text_logo = ! empty( $settings['use_text_logo'] );
+        $tagline_text  = ! empty( $settings['brand_tagline'] ) ? (string) $settings['brand_tagline'] : '';
+        $brand_split   = ShieldPass_Storage::split_brand_wordmark( $platform_name );
+
+        $logo_markup = $use_text_logo
+            ? '<div style="margin:0 auto 18px;display:inline-flex;align-items:center;gap:10px;text-align:left;">'
+                . '<img src="' . esc_url( $platform_icon ) . '" alt="' . esc_attr( $platform_name ) . '" style="width:40px;height:40px;border-radius:10px;object-fit:contain;display:block;flex-shrink:0;">'
+                . '<div style="line-height:1.15;">'
+                . '<div style="font-size:21px;font-weight:800;letter-spacing:-0.03em;"><span style="color:#09090b;">' . esc_html( $brand_split['primary'] ) . '</span>'
+                . ( $brand_split['accent'] !== '' ? '<span style="color:#0284c7;">' . esc_html( $brand_split['accent'] ) . '</span>' : '' )
+                . '</div>'
+                . ( $tagline_text !== '' ? '<div style="margin-top:2px;font-size:11px;font-weight:500;color:#52525b;">' . esc_html( $tagline_text ) . '</div>' : '' )
+                . '</div></div>'
+            : '<div style="margin:0 auto 18px;display:flex;justify-content:center;"><img src="' . esc_url( $platform_logo ) . '" alt="' . esc_attr( $platform_name ) . '" style="height:36px;max-width:240px;width:auto;display:block;object-fit:contain;"></div>';
 
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             . '<meta name="robots" content="noindex,nofollow">'
@@ -330,7 +347,7 @@ class ShieldPass_SSO {
             . '.url{margin-top:12px;font-size:11px;color:#71717a;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}'
             . '.foot{margin-top:22px;padding-top:16px;border-top:1px solid #f4f4f5;font-size:11px;color:#a1a1aa;}'
             . '</style></head><body><main class="card">'
-            . '<div style="margin:0 auto 18px;display:flex;justify-content:center;"><img src="' . esc_url( $platform_logo ) . '" alt="' . esc_attr( $platform_name ) . '" style="height:36px;max-width:240px;width:auto;display:block;object-fit:contain;"></div>'
+            . $logo_markup
             . '<p class="site">' . esc_html( $site_name ) . '</p>'
             . '<h1>' . esc_html( $title ) . '</h1>'
             . '<div class="msg">' . nl2br( esc_html( $message ) ) . '</div>';
