@@ -109,9 +109,9 @@ class InstallController extends Controller
 
         $requireHttps = $request->boolean('require_https');
         $isHttpsUrl = str_starts_with(strtolower($validated['app_url']), 'https://');
+        $appHost = strtolower((string) parse_url($validated['app_url'], PHP_URL_HOST));
 
-        // Keep session & cache drivers on file until Step 3 creates the database tables
-        $this->updateEnvFile($envPath, [
+        $envPairs = [
             'APP_NAME' => '"'.str_replace('"', '\"', $validated['app_name']).'"',
             'APP_ENV' => 'production',
             'APP_KEY' => $existingKey,
@@ -128,7 +128,20 @@ class InstallController extends Controller
             'SESSION_ENCRYPT' => 'true',
             'SESSION_SECURE_COOKIE' => $isHttpsUrl ? 'true' : 'false',
             'SHIELDPASS_REQUIRE_HTTPS' => $requireHttps ? 'true' : 'false',
-        ]);
+        ];
+
+        $currentFrom = strtolower(trim((string) env('MAIL_FROM_ADDRESS', '')));
+        if (
+            $appHost !== ''
+            && ! in_array($appHost, ['localhost', '127.0.0.1', '::1'], true)
+            && ! filter_var($appHost, FILTER_VALIDATE_IP)
+            && ($currentFrom === '' || str_ends_with($currentFrom, '@example.com'))
+        ) {
+            $envPairs['MAIL_FROM_ADDRESS'] = '"no-reply@'.$appHost.'"';
+        }
+
+        // Keep session & cache drivers on file until Step 3 creates the database tables
+        $this->updateEnvFile($envPath, $envPairs);
 
         Artisan::call('config:clear');
 

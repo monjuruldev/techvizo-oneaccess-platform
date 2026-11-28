@@ -363,8 +363,10 @@ class EmployeeController extends Controller
         $msg = "Employee '{$employee->name}' created. You can now assign client websites and projects below.";
         if ($mailResult['ok'] && empty($mailResult['skipped'])) {
             $msg .= " Welcome email sent to {$employee->email}.";
+        } elseif (! empty($mailResult['skipped'])) {
+            $msg .= ' (Welcome email skipped — notifications or Welcome template are disabled in Email & Templates.)';
         } elseif (! $mailResult['ok']) {
-            $msg .= ' (Welcome email failed to send — check Email & Templates SMTP settings or Activity Logs.)';
+            $msg .= ' (Welcome email failed: '.$mailResult['message'].')';
         }
 
         return redirect()->route('employees.show', $employee)

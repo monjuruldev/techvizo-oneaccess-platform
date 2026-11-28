@@ -326,6 +326,7 @@ class EmailTemplateService
         $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpax.platform_name', 'ShieldPax'));
         $mailHost = (string) SystemSetting::getValue('mail_host', '');
         $envHost = (string) config('mail.mailers.smtp.host', '127.0.0.1');
+        $effectiveFrom = $this->resolveSenderAddress();
 
         return [
             'mail_mailer' => (string) SystemSetting::getValue('mail_mailer', 'env'),
@@ -339,6 +340,8 @@ class EmailTemplateService
             'mail_verify_peer' => SystemSetting::getBool('mail_verify_peer', ! SmtpProviderCatalog::isLoopbackHost($mailHost !== '' ? $mailHost : $envHost)),
             'mail_failover_enabled' => SystemSetting::getBool('mail_failover_enabled', true),
             'mail_from_address' => (string) SystemSetting::getValue('mail_from_address', ''),
+            'effective_from_address' => $effectiveFrom,
+            'from_address_is_placeholder' => $this->isPlaceholderFromAddress($effectiveFrom),
             'mail_from_name' => (string) SystemSetting::getValue('mail_from_name', $platformName),
             'mail_reply_to_address' => (string) SystemSetting::getValue('mail_reply_to_address', ''),
             'mail_reply_to_name' => (string) SystemSetting::getValue('mail_reply_to_name', ''),
@@ -613,7 +616,7 @@ class EmailTemplateService
             $profiles[] = $saved;
         }
 
-        $this->persistSmtpProfiles($profiles, $actorId, promoteMailerToSmtp: $existingIndex === null && $isActive);
+        $this->persistSmtpProfiles($profiles, $actorId, promoteMailerToSmtp: $isActive);
 
         return $saved;
     }
@@ -707,7 +710,8 @@ class EmailTemplateService
 
         SystemSetting::setValue('mail_smtp_profiles', json_encode(array_values($profiles), JSON_UNESCAPED_SLASHES), 'mail', true, $actorId);
 
-        if ($promoteMailerToSmtp && (string) SystemSetting::getValue('mail_mailer', 'env') === 'env') {
+        $currentMode = (string) SystemSetting::getValue('mail_mailer', 'env');
+        if ($promoteMailerToSmtp && in_array($currentMode, ['', 'env', 'log'], true)) {
             SystemSetting::setValue('mail_mailer', 'smtp', 'mail', false, $actorId);
         }
 
@@ -772,6 +776,67 @@ class EmailTemplateService
         ];
     }
 
+    public function isPlaceholderFromAddress(?string $address): bool
+    {
+        $clean = strtolower(trim((string) $address));
+        if ($clean === '' || ! filter_var($clean, FILTER_VALIDATE_EMAIL)) {
+            return true;
+        }
+
+        $domain = substr($clean, strpos($clean, '@') + 1);
+
+        return in_array($domain, ['example.com', 'example.org', 'example.net', 'shieldpass.local', 'shieldpax.local', 'localhost'], true);
+    }
+
+    /**
+     * Resolve the safest non-placeholder From email address so cPanel/SMTP relays do not reject no-reply@example.com.
+     *
+     * @param  array<string, mixed>|null  $overrideProfile
+     */
+    public function resolveSenderAddress(?array $overrideProfile = null): string
+    {
+        if ($overrideProfile !== null) {
+            $profileFrom = trim((string) ($overrideProfile['from_address'] ?? ''));
+            if ($profileFrom !== '' && filter_var($profileFrom, FILTER_VALIDATE_EMAIL)) {
+                return $profileFrom;
+            }
+        }
+
+        $settingFrom = trim((string) SystemSetting::getValue('mail_from_address', ''));
+        if ($settingFrom !== '' && filter_var($settingFrom, FILTER_VALIDATE_EMAIL)) {
+            return $settingFrom;
+        }
+
+        $configFrom = trim((string) config('mail.from.address', ''));
+        if (! $this->isPlaceholderFromAddress($configFrom)) {
+            return $configFrom;
+        }
+
+        if ($overrideProfile !== null) {
+            $profileUser = trim((string) ($overrideProfile['username'] ?? ''));
+            if ($profileUser !== '' && filter_var($profileUser, FILTER_VALIDATE_EMAIL)) {
+                return $profileUser;
+            }
+        }
+
+        $settingUser = trim((string) SystemSetting::getValue('mail_username', ''));
+        if ($settingUser !== '' && filter_var($settingUser, FILTER_VALIDATE_EMAIL)) {
+            return $settingUser;
+        }
+
+        $envUser = trim((string) config('mail.mailers.smtp.username', ''));
+        if ($envUser !== '' && filter_var($envUser, FILTER_VALIDATE_EMAIL)) {
+            return $envUser;
+        }
+
+        $supportEmail = trim((string) SystemSetting::getValue('support_email', ''));
+        if (! $this->isPlaceholderFromAddress($supportEmail)) {
+            return $supportEmail;
+        }
+
+        return $configFrom;
+    }
+
     /**
      * Apply configured SMTP / mail settings in runtime (skipping Mail::purge during Mail::fake() tests).
      *
@@ -783,18 +848,14 @@ class EmailTemplateService
             return;
         }
 
-        $fromAddr = trim((string) SystemSetting::getValue('mail_from_address', ''));
+        $fromAddr = $this->resolveSenderAddress($overrideProfile);
         $fromName = trim((string) SystemSetting::getValue('mail_from_name', ''));
 
         if ($overrideProfile !== null && trim((string) ($overrideProfile['host'] ?? '')) !== '') {
             Config::set('mail.default', 'smtp');
             Config::set('mail.mailers.smtp', $this->buildSmtpMailerConfig($overrideProfile));
 
-            $profileFromAddr = trim((string) ($overrideProfile['from_address'] ?? ''));
             $profileFromName = trim((string) ($overrideProfile['from_name'] ?? ''));
-            if ($profileFromAddr !== '') {
-                $fromAddr = $profileFromAddr;
-            }
             if ($profileFromName !== '') {
                 $fromName = $profileFromName;
             }
@@ -904,7 +965,7 @@ class EmailTemplateService
         }
 
         $mode = (string) SystemSetting::getValue('mail_mailer', 'env');
-        $activeProfiles = $mode === 'smtp' ? $this->orderedActiveSmtpProfiles() : [];
+        $activeProfiles = in_array($mode, ['', 'smtp', 'env'], true) ? $this->orderedActiveSmtpProfiles() : [];
 
         if ($activeProfiles !== []) {
             $failoverEnabled = SystemSetting::getBool('mail_failover_enabled', true);
@@ -991,6 +1052,13 @@ class EmailTemplateService
             if ($provider === 'brevo') {
                 return $rawMessage.' — Tip: Brevo requires your Brevo SMTP Key (xsmtpsib-...) from SMTP & API → SMTP tab.';
             }
+        }
+
+        if (str_contains($lower, '550') || str_contains($lower, '553') || str_contains($lower, 'sender verify') || str_contains($lower, 'unroutable address')) {
+            return $rawMessage.' — Tip: Your SMTP server rejected the From Email Address. Open Email & Templates → Sender & Branding and set From Email Address to a verified mailbox on your domain (not no-reply@example.com).';
+        }
+        if (str_contains($lower, 'connection could not be established') || str_contains($lower, 'timed out') || str_contains($lower, 'connection refused')) {
+            return $rawMessage.' — Tip: Could not connect to the SMTP host/port. If .env points to 127.0.0.1:587 without SMTP credentials, add an SMTP connection in Email & Templates (cPanel Mail, Google, Brevo, AWS SES, or SendGrid).';
         }
 
         return $rawMessage;

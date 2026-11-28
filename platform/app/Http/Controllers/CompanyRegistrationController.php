@@ -144,13 +144,14 @@ class CompanyRegistrationController extends Controller
             $request
         );
 
-        $this->notifyRegistrationSubmitted($registration);
+        $mailOutcome = $this->notifyRegistrationSubmitted($registration);
         $brandName = app(\App\Services\BrandingService::class)->platformName();
 
-        return back()->with(
-            'registration_submitted',
-            "Registration received for {$registration->company_name}. A confirmation email has been dispatched to {$registration->admin_email}, and a {$brandName} Administrator will review your workspace shortly."
-        );
+        $confirmation = (! empty($mailOutcome['ok']) && empty($mailOutcome['skipped']))
+            ? "Registration received for {$registration->company_name}. A confirmation email has been dispatched to {$registration->admin_email}, and a {$brandName} Administrator will review your workspace shortly."
+            : "Registration received for {$registration->company_name}. Your request is pending {$brandName} Administrator review.";
+
+        return back()->with('registration_submitted', $confirmation);
     }
 
     /**
@@ -271,12 +272,16 @@ class CompanyRegistrationController extends Controller
             $request
         );
 
-        $this->notifyApplicant($registration, true, $company->code);
+        $mailResult = $this->notifyApplicant($registration, true, $company->code);
 
-        return back()->with(
-            'success',
-            "Approved '{$company->name}' ({$company->code}) and activated Master Admin account {$masterAdmin->email}."
-        );
+        $msg = "Approved '{$company->name}' ({$company->code}) and activated Master Admin account {$masterAdmin->email}.";
+        if (empty($mailResult['ok'])) {
+            $msg .= ' (Approval email failed: '.$mailResult['message'].')';
+        } elseif (! empty($mailResult['skipped'])) {
+            $msg .= ' (Approval email skipped — notifications or template disabled in Email & Templates.)';
+        }
+
+        return back()->with('success', $msg);
     }
 
     /**
@@ -324,12 +329,20 @@ class CompanyRegistrationController extends Controller
             $request
         );
 
-        $this->notifyApplicant($registration, false);
+        $mailResult = $this->notifyApplicant($registration, false);
 
-        return back()->with('success', "Rejected company registration request for '{$registration->company_name}'.");
+        $msg = "Rejected company registration request for '{$registration->company_name}'.";
+        if (empty($mailResult['ok'])) {
+            $msg .= ' (Notification email failed: '.$mailResult['message'].')';
+        }
+
+        return back()->with('success', $msg);
     }
 
-    private function notifyRegistrationSubmitted(CompanyRegistration $registration): void
+    /**
+     * @return array{ok: bool, skipped?: bool, message: string}
+     */
+    private function notifyRegistrationSubmitted(CompanyRegistration $registration): array
     {
         try {
             $mailer = app(\App\Services\EmailTemplateService::class);
@@ -337,7 +350,7 @@ class CompanyRegistrationController extends Controller
             $queueUrl = rtrim((string) config('app.url'), '/').'/companies?tab=registrations';
 
             // 1. Send confirmation email to the registering applicant
-            $mailer->send('company_registration_received', $registration->admin_email, [
+            $applicantResult = $mailer->send('company_registration_received', $registration->admin_email, [
                 'admin_name' => $registration->admin_name,
                 'admin_email' => $registration->admin_email,
                 'company_name' => $registration->company_name,
@@ -375,18 +388,36 @@ class CompanyRegistrationController extends Controller
                     'action_url' => $queueUrl,
                 ]);
             }
-        } catch (\Throwable) {
-            // Mail failures must never interrupt public registration submissions
+
+            return $applicantResult;
+        } catch (\Throwable $e) {
+            try {
+                $this->audit->log(
+                    'system',
+                    'email.delivery_failed',
+                    'Company registration email exception: '.Str::limit($e->getMessage(), 260),
+                    ['metadata' => ['registration_id' => $registration->id, 'recipient' => $registration->admin_email]],
+                    'warning',
+                    'failure'
+                );
+            } catch (\Throwable) {
+                // Audit logging must never interrupt public registration submissions
+            }
+
+            return ['ok' => false, 'skipped' => false, 'message' => $e->getMessage()];
         }
     }
 
-    private function notifyApplicant(CompanyRegistration $registration, bool $approved, ?string $companyCode = null): void
+    /**
+     * @return array{ok: bool, skipped?: bool, message: string}
+     */
+    private function notifyApplicant(CompanyRegistration $registration, bool $approved, ?string $companyCode = null): array
     {
         try {
             $mailer = app(\App\Services\EmailTemplateService::class);
             $loginUrl = url('/login');
 
-            $mailer->send('company_registration_decision', $registration->admin_email, [
+            return $mailer->send('company_registration_decision', $registration->admin_email, [
                 'admin_name' => $registration->admin_name,
                 'admin_email' => $registration->admin_email,
                 'company_name' => $registration->company_name,
@@ -399,8 +430,8 @@ class CompanyRegistrationController extends Controller
                 'cta_label_text' => $approved ? 'Sign In to '.app(\App\Services\BrandingService::class)->platformName() : 'Visit Portal',
                 'login_url' => $loginUrl,
             ]);
-        } catch (\Throwable) {
-            // Mail failures must never interrupt approval/rejection transactions
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'skipped' => false, 'message' => $e->getMessage()];
         }
     }
 }

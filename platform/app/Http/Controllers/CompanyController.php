@@ -523,8 +523,10 @@ class CompanyController extends Controller
             $msg .= ' Initial Master Admin account was also provisioned';
             if ($mailResult['ok'] && empty($mailResult['skipped'])) {
                 $msg .= " and welcome email sent to {$masterAdmin->email}.";
+            } elseif (! empty($mailResult['skipped'])) {
+                $msg .= ' (welcome email skipped — notifications or Welcome template disabled in Email & Templates).';
             } else {
-                $msg .= '.';
+                $msg .= ' (welcome email failed: '.$mailResult['message'].').';
             }
         }
 

@@ -526,4 +526,56 @@ class MultiSmtpDeliveryTest extends TestCase
             && str_contains($mail->renderedSubject, '[Security Alert] Employee Offboarded & Revoked')
         );
     }
+
+    public function test_sender_fallback_promotes_log_driver_to_smtp_and_surfaces_delivery_status(): void
+    {
+        $service = app(EmailTemplateService::class);
+        Config::set('mail.from.address', 'no-reply@example.com');
+
+        // 1. Placeholder From Address falls back cleanly to authenticated SMTP username email
+        SystemSetting::setValue('mail_mailer', 'log', 'mail');
+        $service->upsertSmtpProfile([
+            'name' => 'wmihosting Mail',
+            'provider' => 'cpanel',
+            'host' => 'mail.wmihosting.com',
+            'port' => 465,
+            'encryption' => 'ssl',
+            'username' => 'noreply@wmihosting.com',
+            'password' => 'secret-pass',
+            'verify_peer' => false,
+            'is_active' => true,
+            'is_default' => true,
+        ]);
+
+        // Creating an active SMTP profile promotes mail_mailer out of 'log'/'env' to 'smtp'
+        $this->assertSame('smtp', SystemSetting::getValue('mail_mailer'));
+
+        $profile = $service->rawSmtpProfiles()[0];
+        $this->assertSame('noreply@wmihosting.com', $service->resolveSenderAddress($profile));
+
+        // 2. When mailer is left on 'env', dispatchWithFailover still uses active SMTP profiles
+        SystemSetting::setValue('mail_mailer', 'env', 'mail');
+        $usedHost = null;
+        $envFallbackDispatch = $service->dispatchWithFailover(function (?array $active) use (&$usedHost): void {
+            $usedHost = $active['host'] ?? null;
+        });
+        $this->assertTrue($envFallbackDispatch['ok']);
+        $this->assertSame('mail.wmihosting.com', $usedHost);
+
+        // 3. When notifications are disabled, registration does not falsely claim confirmation email dispatched
+        SystemSetting::setValue('mail_enable_notifications', '0', 'mail');
+        $res = $this->post('/register-company', [
+            'company_name' => 'Delta Cloud',
+            'company_code' => 'DELTA',
+            'contact_email' => 'hello@delta.test',
+            'admin_name' => 'Samir Roy',
+            'admin_email' => 'samir@delta.test',
+            'admin_password' => 'DeltaPass#2026',
+            'admin_password_confirmation' => 'DeltaPass#2026',
+        ]);
+        $res->assertRedirect();
+        $flash = (string) session('registration_submitted');
+        $this->assertStringContainsString('pending', $flash);
+        $this->assertStringNotContainsString('confirmation email has been dispatched', $flash);
+    }
 }

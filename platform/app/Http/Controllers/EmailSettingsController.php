@@ -135,17 +135,28 @@ class EmailSettingsController extends Controller
             'action_url' => rtrim((string) config('app.url'), '/').'/email-settings',
         ], true, $forceProfileId);
 
+        $flashMessage = $result['message'];
+        if ($result['ok']) {
+            if (! $mailSettings['mail_enable_notifications']) {
+                $flashMessage .= ' Note: Platform Email Notifications toggle is currently OFF — enable it so Registration & Welcome emails are delivered.';
+            } elseif ($mailSettings['mail_mailer'] === 'log' || ($mailSettings['mail_mailer'] === 'env' && $mailSettings['env_mail_mailer'] === 'log')) {
+                $flashMessage .= ' Note: Mail Driver is set to LOG (saved only to storage/logs/laravel.log, not sent to a real inbox).';
+            } elseif (! empty($mailSettings['from_address_is_placeholder']) && ! $forceProfileId) {
+                $flashMessage .= ' Warning: From Email Address is still placeholder ('.$mailSettings['effective_from_address'].'). Configure a real domain From Email under Sender & Branding.';
+            }
+        }
+
         $this->audit->log(
             'system',
             'email.test_sent',
-            $result['message'],
+            $flashMessage,
             ['actor_id' => $actor->id, 'metadata' => ['recipient' => $recipient, 'smtp_profile_id' => $forceProfileId]],
             $result['ok'] ? 'info' : 'warning',
             $result['ok'] ? 'success' : 'failure',
             $request
         );
 
-        return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
+        return back()->with($result['ok'] ? 'success' : 'error', $flashMessage);
     }
 
     public function storeSmtpProfile(Request $request): RedirectResponse
@@ -235,6 +246,7 @@ class EmailSettingsController extends Controller
 
         $recipient = ! empty($validated['test_email']) ? (string) $validated['test_email'] : $actor->email;
 
+        $mailSettings = $this->emailService->settingsForUi();
         $result = $this->emailService->send('test_email', $recipient, [
             'recipient_email' => $recipient,
             'mailer' => strtoupper($profile['provider'])." ({$profile['name']})",
@@ -243,17 +255,22 @@ class EmailSettingsController extends Controller
             'action_url' => rtrim((string) config('app.url'), '/').'/email-settings',
         ], true, $profileId);
 
+        $flashMessage = $result['message'];
+        if ($result['ok'] && ! $mailSettings['mail_enable_notifications']) {
+            $flashMessage .= ' Note: Platform Email Notifications toggle is currently OFF — enable it so Registration & Welcome emails actually send.';
+        }
+
         $this->audit->log(
             'system',
             'email.smtp_profile_tested',
-            $result['message'],
+            $flashMessage,
             ['actor_id' => $actor->id, 'metadata' => ['profile_id' => $profileId, 'recipient' => $recipient]],
             $result['ok'] ? 'info' : 'warning',
             $result['ok'] ? 'success' : 'failure',
             $request
         );
 
-        return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
+        return back()->with($result['ok'] ? 'success' : 'error', $flashMessage);
     }
 
     public function destroySmtpProfile(Request $request, string $profileId): RedirectResponse

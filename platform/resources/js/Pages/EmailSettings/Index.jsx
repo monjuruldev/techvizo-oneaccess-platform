@@ -757,6 +757,44 @@ export default function EmailSettingsIndex({
                                     </div>
 
                                     <div className="space-y-5 p-6">
+                                        {!settingsForm.data.mail_enable_notifications && (
+                                            <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900">
+                                                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+                                                <div>
+                                                    <p className="font-semibold">Outbound Registration &amp; User Welcome Emails Are Paused</p>
+                                                    <p className="mt-0.5 text-rose-800">
+                                                        &ldquo;Enable Platform Email Notifications&rdquo; is currently OFF. Turn it ON and save so Company Registration and Add User welcome emails deliver to users.
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {(settingsForm.data.mail_mailer === 'log' || (settingsForm.data.mail_mailer === 'env' && mailSettings?.env_mail_mailer === 'log')) && (
+                                            <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+                                                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                                                <div>
+                                                    <p className="font-semibold">Mail Driver Is Set to LOG (Test-Only Mode)</p>
+                                                    <p className="mt-0.5 text-amber-900">
+                                                        Emails are written to <code className="font-mono">storage/logs/laravel.log</code> instead of real inboxes. Switch Mail Driver to <strong>Custom SMTP Server</strong> and configure an SMTP provider below.
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {mailSettings?.from_address_is_placeholder && !settingsForm.data.mail_from_address && (
+                                            <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+                                                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                                                <div>
+                                                    <p className="font-semibold">
+                                                        From Email Address Is Still Placeholder (<code className="font-mono">{mailSettings.effective_from_address || 'no-reply@example.com'}</code>)
+                                                    </p>
+                                                    <p className="mt-0.5 text-amber-900">
+                                                        Shared-host cPanel Exim and cloud SMTP relays reject unverified <code className="font-mono">@example.com</code> senders. Open <strong>Sender &amp; Branding</strong> and enter a verified domain From Email Address.
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        )}
+
                                         <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-4 py-3">
                                             <ToggleSwitch
                                                 id="mail-enable-notifs"
