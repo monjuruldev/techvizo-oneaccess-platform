@@ -275,6 +275,11 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::get('/email-settings', [EmailSettingsController::class, 'index'])->name('email-settings.index');
         Route::put('/email-settings', [EmailSettingsController::class, 'updateSettings'])->name('email-settings.update');
         Route::post('/email-settings/test', [EmailSettingsController::class, 'sendTest'])->name('email-settings.test');
+        Route::post('/email-settings/smtp-profiles', [EmailSettingsController::class, 'storeSmtpProfile'])->name('email-settings.smtp-profiles.store');
+        Route::put('/email-settings/smtp-profiles/{profileId}', [EmailSettingsController::class, 'updateSmtpProfile'])->name('email-settings.smtp-profiles.update');
+        Route::post('/email-settings/smtp-profiles/{profileId}/default', [EmailSettingsController::class, 'setDefaultSmtpProfile'])->name('email-settings.smtp-profiles.default');
+        Route::post('/email-settings/smtp-profiles/{profileId}/test', [EmailSettingsController::class, 'testSmtpProfile'])->name('email-settings.smtp-profiles.test');
+        Route::delete('/email-settings/smtp-profiles/{profileId}', [EmailSettingsController::class, 'destroySmtpProfile'])->name('email-settings.smtp-profiles.destroy');
         Route::post('/email-settings/templates', [EmailSettingsController::class, 'storeTemplate'])->name('email-templates.store');
         Route::put('/email-settings/templates/{emailTemplate}', [EmailSettingsController::class, 'updateTemplate'])->name('email-templates.update');
         Route::post('/email-settings/templates/{emailTemplate}/reset', [EmailSettingsController::class, 'resetTemplate'])->name('email-templates.reset');

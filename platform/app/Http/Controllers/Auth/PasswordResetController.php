@@ -30,8 +30,9 @@ class PasswordResetController extends Controller
 
         if ($user && $this->companyAllowsReset($user)) {
             try {
-                $mailer->applyServerMailConfig();
-                Password::sendResetLink(['email' => $email, 'is_active' => true]);
+                app(\App\Services\EmailTemplateService::class)->dispatchWithFailover(function () use ($email): void {
+                    Password::sendResetLink(['email' => $email, 'is_active' => true]);
+                });
             } catch (Throwable) {
                 // Email failures must not disclose account existence or password reset tokens.
             }

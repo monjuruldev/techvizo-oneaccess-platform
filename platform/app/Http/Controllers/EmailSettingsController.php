@@ -6,6 +6,7 @@ use App\Models\EmailTemplate;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\EmailTemplateService;
+use App\Services\SmtpProviderCatalog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -55,6 +56,8 @@ class EmailSettingsController extends Controller
 
         return Inertia::render('EmailSettings/Index', [
             'mailSettings' => $this->emailService->settingsForUi(),
+            'smtpProfiles' => $this->emailService->smtpProfilesForUi(),
+            'smtpProviders' => SmtpProviderCatalog::providers(),
             'templates' => $templates,
             'categories' => EmailTemplateService::CATEGORIES,
             'initialTab' => in_array((string) $request->query('tab', 'settings'), ['settings', 'templates'], true)
@@ -71,6 +74,7 @@ class EmailSettingsController extends Controller
 
         $validated = $request->validate([
             'mail_mailer' => ['required', 'in:env,smtp,sendmail,log'],
+            'mail_provider' => ['nullable', Rule::in(SmtpProviderCatalog::providerIds())],
             'mail_host' => ['nullable', 'string', 'max:190'],
             'mail_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
             'mail_encryption' => ['nullable', 'in:tls,ssl,none'],
@@ -78,6 +82,8 @@ class EmailSettingsController extends Controller
             'mail_password' => ['nullable', 'string', 'max:255'],
             'clear_mail_password' => ['sometimes', 'boolean'],
             'mail_timeout' => ['nullable', 'integer', 'min:5', 'max:120'],
+            'mail_verify_peer' => ['sometimes', 'boolean'],
+            'mail_failover_enabled' => ['sometimes', 'boolean'],
             'mail_from_address' => ['nullable', 'email', 'max:190'],
             'mail_from_name' => ['nullable', 'string', 'max:120'],
             'mail_reply_to_address' => ['nullable', 'email', 'max:190'],
@@ -95,7 +101,10 @@ class EmailSettingsController extends Controller
             'actor_id' => $actor->id,
             'metadata' => [
                 'mail_mailer' => $validated['mail_mailer'],
+                'mail_provider' => $validated['mail_provider'] ?? null,
                 'mail_host' => $validated['mail_host'] ?? null,
+                'mail_verify_peer' => $validated['mail_verify_peer'] ?? null,
+                'mail_failover_enabled' => $validated['mail_failover_enabled'] ?? null,
                 'password_changed' => ! empty($validated['mail_password']) || ! empty($validated['clear_mail_password']),
             ],
         ], 'warning', 'success', $request);
@@ -111,9 +120,11 @@ class EmailSettingsController extends Controller
 
         $validated = $request->validate([
             'test_email' => ['nullable', 'email', 'max:190'],
+            'smtp_profile_id' => ['nullable', 'string', 'max:64'],
         ]);
 
         $recipient = ! empty($validated['test_email']) ? (string) $validated['test_email'] : $actor->email;
+        $forceProfileId = ! empty($validated['smtp_profile_id']) ? (string) $validated['smtp_profile_id'] : null;
         $mailSettings = $this->emailService->settingsForUi();
 
         $result = $this->emailService->send('test_email', $recipient, [
@@ -122,19 +133,173 @@ class EmailSettingsController extends Controller
             'sent_at' => now()->toDayDateTimeString(),
             'ip_address' => (string) $request->ip(),
             'action_url' => rtrim((string) config('app.url'), '/').'/email-settings',
-        ], true);
+        ], true, $forceProfileId);
 
         $this->audit->log(
             'system',
             'email.test_sent',
             $result['message'],
-            ['actor_id' => $actor->id, 'metadata' => ['recipient' => $recipient]],
+            ['actor_id' => $actor->id, 'metadata' => ['recipient' => $recipient, 'smtp_profile_id' => $forceProfileId]],
             $result['ok'] ? 'info' : 'warning',
             $result['ok'] ? 'success' : 'failure',
             $request
         );
 
         return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
+    }
+
+    public function storeSmtpProfile(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        $validated = $this->validateSmtpProfile($request);
+        $saved = $this->emailService->upsertSmtpProfile($validated, null, $actor->id);
+
+        $this->audit->log('system', 'email.smtp_profile_created', "Added SMTP connection '{$saved['name']}' ({$saved['provider']} — {$saved['host']}:{$saved['port']}).", [
+            'actor_id' => $actor->id,
+            'metadata' => [
+                'profile_id' => $saved['id'],
+                'provider' => $saved['provider'],
+                'host' => $saved['host'],
+                'port' => $saved['port'],
+                'is_default' => $saved['is_default'],
+            ],
+        ], 'warning', 'success', $request);
+
+        return back()->with('success', "SMTP connection '{$saved['name']}' saved.");
+    }
+
+    public function updateSmtpProfile(Request $request, string $profileId): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        if ($this->emailService->findSmtpProfile($profileId) === null) {
+            return back()->with('error', 'SMTP connection profile not found.');
+        }
+
+        $validated = $this->validateSmtpProfile($request);
+        $saved = $this->emailService->upsertSmtpProfile($validated, $profileId, $actor->id);
+
+        $this->audit->log('system', 'email.smtp_profile_updated', "Updated SMTP connection '{$saved['name']}' ({$saved['provider']} — {$saved['host']}:{$saved['port']}).", [
+            'actor_id' => $actor->id,
+            'metadata' => [
+                'profile_id' => $saved['id'],
+                'provider' => $saved['provider'],
+                'host' => $saved['host'],
+                'port' => $saved['port'],
+                'is_default' => $saved['is_default'],
+                'is_active' => $saved['is_active'],
+            ],
+        ], 'warning', 'success', $request);
+
+        return back()->with('success', "SMTP connection '{$saved['name']}' updated.");
+    }
+
+    public function setDefaultSmtpProfile(Request $request, string $profileId): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        $saved = $this->emailService->setDefaultSmtpProfile($profileId, $actor->id);
+        if ($saved === null) {
+            return back()->with('error', 'SMTP connection profile not found.');
+        }
+
+        $this->audit->log('system', 'email.smtp_profile_default', "Set '{$saved['name']}' ({$saved['provider']}) as the Primary SMTP server.", [
+            'actor_id' => $actor->id,
+            'metadata' => ['profile_id' => $saved['id'], 'provider' => $saved['provider'], 'host' => $saved['host']],
+        ], 'warning', 'success', $request);
+
+        return back()->with('success', "'{$saved['name']}' is now your Primary SMTP server.");
+    }
+
+    public function testSmtpProfile(Request $request, string $profileId): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        $profile = $this->emailService->findSmtpProfile($profileId);
+        if ($profile === null) {
+            return back()->with('error', 'SMTP connection profile not found.');
+        }
+
+        $validated = $request->validate([
+            'test_email' => ['nullable', 'email', 'max:190'],
+        ]);
+
+        $recipient = ! empty($validated['test_email']) ? (string) $validated['test_email'] : $actor->email;
+
+        $result = $this->emailService->send('test_email', $recipient, [
+            'recipient_email' => $recipient,
+            'mailer' => strtoupper($profile['provider'])." ({$profile['name']})",
+            'sent_at' => now()->toDayDateTimeString(),
+            'ip_address' => (string) $request->ip(),
+            'action_url' => rtrim((string) config('app.url'), '/').'/email-settings',
+        ], true, $profileId);
+
+        $this->audit->log(
+            'system',
+            'email.smtp_profile_tested',
+            $result['message'],
+            ['actor_id' => $actor->id, 'metadata' => ['profile_id' => $profileId, 'recipient' => $recipient]],
+            $result['ok'] ? 'info' : 'warning',
+            $result['ok'] ? 'success' : 'failure',
+            $request
+        );
+
+        return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
+    }
+
+    public function destroySmtpProfile(Request $request, string $profileId): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        $existing = $this->emailService->findSmtpProfile($profileId);
+        if ($existing === null) {
+            return back()->with('error', 'SMTP connection profile not found.');
+        }
+
+        $this->emailService->deleteSmtpProfile($profileId, $actor->id);
+
+        $this->audit->log('system', 'email.smtp_profile_deleted', "Deleted SMTP connection '{$existing['name']}' ({$existing['provider']}).", [
+            'actor_id' => $actor->id,
+            'metadata' => ['profile_id' => $profileId, 'provider' => $existing['provider']],
+        ], 'warning', 'success', $request);
+
+        return back()->with('warning', "Deleted SMTP connection '{$existing['name']}'.");
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateSmtpProfile(Request $request): array
+    {
+        return $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'provider' => ['required', Rule::in(SmtpProviderCatalog::providerIds())],
+            'region' => ['nullable', 'string', 'max:64'],
+            'host' => ['required', 'string', 'max:190'],
+            'port' => ['required', 'integer', 'min:1', 'max:65535'],
+            'encryption' => ['required', 'in:tls,ssl,none'],
+            'username' => ['nullable', 'string', 'max:190'],
+            'password' => ['nullable', 'string', 'max:255'],
+            'clear_password' => ['sometimes', 'boolean'],
+            'from_address' => ['nullable', 'email', 'max:190'],
+            'from_name' => ['nullable', 'string', 'max:120'],
+            'timeout' => ['nullable', 'integer', 'min:5', 'max:120'],
+            'verify_peer' => ['sometimes', 'boolean'],
+            'priority' => ['nullable', 'integer', 'min:1', 'max:999'],
+            'is_active' => ['sometimes', 'boolean'],
+            'is_default' => ['sometimes', 'boolean'],
+        ]);
     }
 
     public function storeTemplate(Request $request): RedirectResponse

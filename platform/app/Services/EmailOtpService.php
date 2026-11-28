@@ -48,22 +48,23 @@ class EmailOtpService
             ? 'Verify Email Two-Factor Setup'
             : 'Sign-In Verification Code';
 
-        try {
-            $this->applyServerMailConfig();
+        $dispatch = app(EmailTemplateService::class)->dispatchWithFailover(function () use ($user, $code, $platformName, $heading, $ipAddress): void {
             Mail::to($user->email)->send(new TwoFactorOtpMail($code, $platformName, $heading, $ipAddress));
+        });
 
+        if ($dispatch['ok']) {
             return [
                 'ok' => true,
                 'sent' => true,
                 'message' => 'A 6-digit verification code has been emailed to '.$this->maskEmail($user->email).'.',
             ];
-        } catch (\Throwable $e) {
-            return [
-                'ok' => false,
-                'sent' => false,
-                'message' => 'Could not deliver OTP email: '.$e->getMessage(),
-            ];
         }
+
+        return [
+            'ok' => false,
+            'sent' => false,
+            'message' => 'Could not deliver OTP email: '.($dispatch['error'] ?: 'Unknown mail transport error.'),
+        ];
     }
 
     /**
@@ -75,20 +76,23 @@ class EmailOtpService
     {
         $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
 
-        try {
-            $this->applyServerMailConfig();
+        $dispatch = app(EmailTemplateService::class)->dispatchWithFailover(function () use ($recipientEmail, $platformName, $ipAddress): void {
             Mail::to($recipientEmail)->send(new TwoFactorOtpMail('123456', $platformName, 'Test 2FA Mail Configuration', $ipAddress));
+        });
+
+        if ($dispatch['ok']) {
+            $via = $dispatch['provider_name'] ? " via {$dispatch['provider_name']}" : '';
 
             return [
                 'ok' => true,
-                'message' => "Test verification email dispatched to {$recipientEmail}.",
-            ];
-        } catch (\Throwable $e) {
-            return [
-                'ok' => false,
-                'message' => 'Failed to send test email: '.$e->getMessage(),
+                'message' => "Test verification email dispatched to {$recipientEmail}{$via}.",
             ];
         }
+
+        return [
+            'ok' => false,
+            'message' => 'Failed to send test email: '.($dispatch['error'] ?: 'Unknown mail transport error.'),
+        ];
     }
 
     public function verifyCode(User $user, string $rawCode): bool

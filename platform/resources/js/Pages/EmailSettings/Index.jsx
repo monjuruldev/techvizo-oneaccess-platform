@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
+    AlertTriangle,
     Check,
     Code2,
     Copy,
@@ -21,7 +22,9 @@ import {
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
+import PasswordInput from '@/Components/PasswordInput';
 import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
+import SmtpProfilesPanel from '@/Components/SmtpProfilesPanel';
 import ToggleSwitch from '@/Components/ToggleSwitch';
 
 function substituteSample(text, vars = [], platformName = 'ShieldPass') {
@@ -40,6 +43,8 @@ function substituteSample(text, vars = [], platformName = 'ShieldPass') {
 
 export default function EmailSettingsIndex({
     mailSettings = {},
+    smtpProfiles = [],
+    smtpProviders = {},
     templates = [],
     categories = {},
     initialTab = 'settings',
@@ -60,6 +65,7 @@ export default function EmailSettingsIndex({
 
     const settingsForm = useForm({
         mail_mailer: mailSettings.mail_mailer || 'env',
+        mail_provider: mailSettings.mail_provider || 'custom',
         mail_host: mailSettings.mail_host || '',
         mail_port: mailSettings.mail_port ?? 587,
         mail_encryption: mailSettings.mail_encryption || 'tls',
@@ -67,6 +73,8 @@ export default function EmailSettingsIndex({
         mail_password: '',
         clear_mail_password: false,
         mail_timeout: mailSettings.mail_timeout ?? 15,
+        mail_verify_peer: Boolean(mailSettings.mail_verify_peer ?? true),
+        mail_failover_enabled: Boolean(mailSettings.mail_failover_enabled ?? true),
         mail_from_address: mailSettings.mail_from_address || '',
         mail_from_name: mailSettings.mail_from_name || '',
         mail_reply_to_address: mailSettings.mail_reply_to_address || '',
@@ -80,7 +88,22 @@ export default function EmailSettingsIndex({
 
     const testForm = useForm({
         test_email: auth?.user?.email || '',
+        smtp_profile_id: '',
     });
+
+    const applyLegacyPreset = (providerId) => {
+        const meta = smtpProviders[providerId] || smtpProviders.custom;
+        if (!meta) return;
+        settingsForm.setData((prev) => ({
+            ...prev,
+            mail_provider: providerId,
+            mail_host: meta.host || prev.mail_host,
+            mail_port: meta.port ?? 587,
+            mail_encryption: meta.encryption || 'tls',
+            mail_username: meta.default_username || prev.mail_username,
+            mail_verify_peer: meta.verify_peer !== undefined ? Boolean(meta.verify_peer) : true,
+        }));
+    };
 
     const tplTestForm = useForm({
         test_email: auth?.user?.email || '',
@@ -688,16 +711,25 @@ export default function EmailSettingsIndex({
                 sidebarFooter={
                     <div className="px-2.5 py-1.5 text-[11px] text-zinc-500">
                         <p className="font-semibold text-zinc-700">Active Transport</p>
-                        <p className="mt-0.5 font-mono text-[11px] uppercase text-zinc-600">
-                            {settingsForm.data.mail_mailer === 'env'
-                                ? 'Server .env Default'
-                                : settingsForm.data.mail_mailer}
+                        <p className="mt-0.5 truncate font-mono text-[11px] uppercase text-zinc-600">
+                            {settingsForm.data.mail_mailer === 'smtp' && smtpProfiles.length > 0
+                                ? (smtpProfiles.find((p) => p.is_default && p.is_active)?.name || smtpProfiles[0].name)
+                                : settingsForm.data.mail_mailer === 'env'
+                                  ? 'Server .env Default'
+                                  : settingsForm.data.mail_mailer}
                         </p>
+                        {settingsForm.data.mail_mailer === 'smtp' && smtpProfiles.filter((p) => p.is_active).length > 1 && (
+                            <p className="mt-0.5 text-[10.5px] font-medium text-emerald-700">
+                                {smtpProfiles.filter((p) => p.is_active).length} active SMTP servers
+                                {settingsForm.data.mail_failover_enabled ? ' (failover on)' : ''}
+                            </p>
+                        )}
                     </div>
                 }
             >
                 {/* SETTINGS PANES (Left Categories: SMTP & Delivery | Sender & Branding) */}
                 {isSettingsTab && (
+                    <div className="space-y-6">
                     <form id="email-settings-form" onSubmit={handleSaveSettings} className="space-y-6">
                         {activeSection === 'delivery' && (
                             <>
@@ -763,122 +795,142 @@ export default function EmailSettingsIndex({
                                             </div>
                                         </div>
 
-                                        {settingsForm.data.mail_mailer === 'smtp' && (
-                                            <div className="grid gap-4 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4 sm:grid-cols-2 lg:grid-cols-5">
-                                                <div className="space-y-1 lg:col-span-2">
-                                                    <label htmlFor="em-host" className="block text-xs font-semibold text-zinc-700">SMTP Host</label>
-                                                    <input
-                                                        id="em-host"
-                                                        type="text"
-                                                        value={settingsForm.data.mail_host}
-                                                        onChange={(e) => settingsForm.setData('mail_host', e.target.value)}
-                                                        placeholder="mail.yourdomain.com"
-                                                        className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm"
-                                                    />
-                                                </div>
+                                        {settingsForm.data.mail_mailer === 'env' && mailSettings?.env_is_loopback && (
+                                            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-950">
+                                                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
                                                 <div className="space-y-1">
-                                                    <label htmlFor="em-port" className="block text-xs font-semibold text-zinc-700">Port</label>
-                                                    <input
-                                                        id="em-port"
-                                                        type="number"
-                                                        min={1}
-                                                        max={65535}
-                                                        value={settingsForm.data.mail_port}
-                                                        onChange={(e) => settingsForm.setData('mail_port', Number(e.target.value) || 587)}
-                                                        className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm"
-                                                    />
+                                                    <p className="font-semibold">
+                                                        Server <code className="font-mono">.env</code> points to local SMTP (<code className="font-mono">{mailSettings.env_mail_host}:{mailSettings.env_mail_port}</code>)
+                                                    </p>
+                                                    <p className="leading-relaxed text-amber-900">
+                                                        ShieldPass automatically relaxes loopback TLS certificate verification to prevent cPanel <code className="font-mono">STARTTLS subjectAltName</code> errors. For reliable inbox delivery, add a dedicated SMTP provider below (Google / Gmail, AWS SES, Brevo, Mailgun, SendGrid, Postmark, or Zoho).
+                                                    </p>
                                                 </div>
-                                                <div className="space-y-1">
-                                                    <label htmlFor="em-enc" className="block text-xs font-semibold text-zinc-700">Encryption</label>
-                                                    <select
-                                                        id="em-enc"
-                                                        value={settingsForm.data.mail_encryption}
-                                                        onChange={(e) => settingsForm.setData('mail_encryption', e.target.value)}
-                                                        className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm"
-                                                    >
-                                                        <option value="tls">STARTTLS (587)</option>
-                                                        <option value="ssl">SSL / TLS (465)</option>
-                                                        <option value="none">None</option>
-                                                    </select>
-                                                </div>
-                                                <div className="space-y-1">
-                                                    <label htmlFor="em-user" className="block text-xs font-semibold text-zinc-700">SMTP Username</label>
-                                                    <input
-                                                        id="em-user"
-                                                        type="text"
-                                                        value={settingsForm.data.mail_username}
-                                                        onChange={(e) => settingsForm.setData('mail_username', e.target.value)}
-                                                        placeholder="smtp-user"
-                                                        className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm"
-                                                    />
-                                                </div>
-                                                <div className="space-y-1 sm:col-span-2 lg:col-span-5">
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <label htmlFor="em-pass" className="block text-xs font-semibold text-zinc-700">
-                                                            SMTP Password{' '}
-                                                            {mailSettings?.mail_password_set && (
-                                                                <span className="font-semibold text-emerald-700">(Encrypted &amp; saved)</span>
-                                                            )}
+                                            </div>
+                                        )}
+
+                                        {settingsForm.data.mail_mailer === 'smtp' && smtpProfiles.length === 0 && (
+                                            <div className="space-y-4 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4">
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <p className="text-xs font-semibold text-zinc-800">
+                                                        Quick Single-SMTP Configuration
+                                                    </p>
+                                                    <div className="flex items-center gap-2">
+                                                        <label htmlFor="em-preset" className="text-[11px] font-medium text-zinc-500">
+                                                            Fill Preset:
                                                         </label>
-                                                        {mailSettings?.mail_password_set && (
-                                                            <label className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={settingsForm.data.clear_mail_password}
-                                                                    onChange={(e) => settingsForm.setData('clear_mail_password', e.target.checked)}
-                                                                />
-                                                                <span>Clear saved password</span>
-                                                            </label>
-                                                        )}
+                                                        <select
+                                                            id="em-preset"
+                                                            value={settingsForm.data.mail_provider}
+                                                            onChange={(e) => applyLegacyPreset(e.target.value)}
+                                                            className="min-h-[32px] rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800"
+                                                        >
+                                                            {Object.values(smtpProviders).map((prov) => (
+                                                                <option key={prov.id} value={prov.id}>{prov.name}</option>
+                                                            ))}
+                                                        </select>
                                                     </div>
-                                                    <input
-                                                        id="em-pass"
-                                                        type="password"
-                                                        autoComplete="new-password"
-                                                        value={settingsForm.data.mail_password}
-                                                        onChange={(e) => settingsForm.setData('mail_password', e.target.value)}
-                                                        placeholder={
-                                                            mailSettings?.mail_password_set
-                                                                ? 'Leave blank to keep encrypted password'
-                                                                : 'Enter SMTP password'
-                                                        }
-                                                        className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm"
+                                                </div>
+
+                                                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                                                    <div className="space-y-1 lg:col-span-2">
+                                                        <label htmlFor="em-host" className="block text-xs font-semibold text-zinc-700">SMTP Host</label>
+                                                        <input
+                                                            id="em-host"
+                                                            type="text"
+                                                            autoCorrect="off"
+                                                            autoCapitalize="none"
+                                                            spellCheck={false}
+                                                            value={settingsForm.data.mail_host}
+                                                            onChange={(e) => settingsForm.setData('mail_host', e.target.value)}
+                                                            placeholder="smtp.gmail.com / email-smtp.us-east-1.amazonaws.com"
+                                                            className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 font-mono text-xs"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <label htmlFor="em-port" className="block text-xs font-semibold text-zinc-700">Port</label>
+                                                        <input
+                                                            id="em-port"
+                                                            type="number"
+                                                            min={1}
+                                                            max={65535}
+                                                            value={settingsForm.data.mail_port}
+                                                            onChange={(e) => settingsForm.setData('mail_port', Number(e.target.value) || 587)}
+                                                            className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm tabular-nums"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <label htmlFor="em-enc" className="block text-xs font-semibold text-zinc-700">Encryption</label>
+                                                        <select
+                                                            id="em-enc"
+                                                            value={settingsForm.data.mail_encryption}
+                                                            onChange={(e) => settingsForm.setData('mail_encryption', e.target.value)}
+                                                            className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm"
+                                                        >
+                                                            <option value="tls">STARTTLS (587)</option>
+                                                            <option value="ssl">SSL / TLS (465)</option>
+                                                            <option value="none">None (Plain)</option>
+                                                        </select>
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <label htmlFor="em-user" className="block text-xs font-semibold text-zinc-700">SMTP Username</label>
+                                                        <input
+                                                            id="em-user"
+                                                            type="text"
+                                                            autoCorrect="off"
+                                                            autoCapitalize="none"
+                                                            spellCheck={false}
+                                                            value={settingsForm.data.mail_username}
+                                                            onChange={(e) => settingsForm.setData('mail_username', e.target.value)}
+                                                            placeholder="smtp-user"
+                                                            className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 font-mono text-xs"
+                                                        />
+                                                    </div>
+                                                    <div className="space-y-1 sm:col-span-2 lg:col-span-5">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <label htmlFor="em-pass" className="block text-xs font-semibold text-zinc-700">
+                                                                SMTP Password / App Key{' '}
+                                                                {mailSettings?.mail_password_set && (
+                                                                    <span className="font-semibold text-emerald-700">(Encrypted &amp; saved)</span>
+                                                                )}
+                                                            </label>
+                                                            {mailSettings?.mail_password_set && (
+                                                                <label className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={settingsForm.data.clear_mail_password}
+                                                                        onChange={(e) => settingsForm.setData('clear_mail_password', e.target.checked)}
+                                                                    />
+                                                                    <span>Clear saved password</span>
+                                                                </label>
+                                                            )}
+                                                        </div>
+                                                        <PasswordInput
+                                                            id="em-pass"
+                                                            autoComplete="new-password"
+                                                            value={settingsForm.data.mail_password}
+                                                            onChange={(e) => settingsForm.setData('mail_password', e.target.value)}
+                                                            placeholder={
+                                                                mailSettings?.mail_password_set
+                                                                    ? 'Leave blank to keep encrypted password'
+                                                                    : 'Enter SMTP password or provider API key'
+                                                            }
+                                                            className="min-h-[38px] w-full rounded-lg border border-zinc-200 bg-white px-3 font-mono text-xs"
+                                                        />
+                                                    </div>
+                                                </div>
+
+                                                <div className="border-t border-zinc-200/70 pt-3">
+                                                    <ToggleSwitch
+                                                        id="em-verify-peer"
+                                                        checked={Boolean(settingsForm.data.mail_verify_peer)}
+                                                        onChange={(next) => settingsForm.setData('mail_verify_peer', next)}
+                                                        label="Verify TLS Server Certificate"
+                                                        description="Keep enabled for Google, AWS SES, Brevo, SendGrid, and Postmark. Disable for cPanel shared-host SMTP certs or localhost/127.0.0.1 relays."
                                                     />
                                                 </div>
                                             </div>
                                         )}
-                                    </div>
-                                </section>
-
-                                {/* Quick Test Email Dispatch */}
-                                <section className="rounded-2xl border border-zinc-200/80 bg-white p-6">
-                                    <h3 className="text-sm font-semibold text-zinc-950">Verify Outbound Email Delivery</h3>
-                                    <p className="mt-0.5 text-xs text-zinc-500">
-                                        Save any transport changes above, then dispatch a test email using the built-in test template.
-                                    </p>
-                                    <div className="mt-4 flex flex-wrap items-end gap-3">
-                                        <div className="min-w-[240px] flex-1 space-y-1">
-                                            <label htmlFor="em-test-addr" className="block text-xs font-semibold text-zinc-700">
-                                                Test Recipient Email
-                                            </label>
-                                            <input
-                                                id="em-test-addr"
-                                                type="email"
-                                                value={testForm.data.test_email}
-                                                onChange={(e) => testForm.setData('test_email', e.target.value)}
-                                                placeholder="admin@yourdomain.com"
-                                                className="min-h-[38px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
-                                            />
-                                        </div>
-                                        <button
-                                            type="button"
-                                            disabled={testForm.processing}
-                                            onClick={handleSendGlobalTest}
-                                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-4 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-60"
-                                        >
-                                            <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                                            <span>{testForm.processing ? 'Sending…' : 'Send Test Email'}</span>
-                                        </button>
                                     </div>
                                 </section>
                             </>
@@ -1002,6 +1054,75 @@ export default function EmailSettingsIndex({
                             </section>
                         )}
                     </form>
+
+                    {activeSection === 'delivery' && (
+                        <>
+                            {/* Multi-SMTP Connections Manager (outside main form to avoid nested <form> modals) */}
+                            <SmtpProfilesPanel
+                                profiles={smtpProfiles}
+                                providers={smtpProviders}
+                                failoverEnabled={settingsForm.data.mail_failover_enabled}
+                                onToggleFailover={(next) => settingsForm.setData('mail_failover_enabled', next)}
+                                defaultTestEmail={testForm.data.test_email}
+                            />
+
+                            {/* Quick Test Email Dispatch */}
+                            <section className="rounded-2xl border border-zinc-200/80 bg-white p-6">
+                                <h3 className="text-sm font-semibold text-zinc-950">Verify Outbound Email Delivery</h3>
+                                <p className="mt-0.5 text-xs text-zinc-500">
+                                    Save any transport changes above, then dispatch a test email using the active transport (with failover) or a specific SMTP server.
+                                </p>
+                                <div className="mt-4 flex flex-wrap items-end gap-3">
+                                    <div className="min-w-[220px] flex-1 space-y-1">
+                                        <label htmlFor="em-test-addr" className="block text-xs font-semibold text-zinc-700">
+                                            Test Recipient Email
+                                        </label>
+                                        <input
+                                            id="em-test-addr"
+                                            type="email"
+                                            autoCorrect="off"
+                                            autoCapitalize="none"
+                                            spellCheck={false}
+                                            value={testForm.data.test_email}
+                                            onChange={(e) => testForm.setData('test_email', e.target.value)}
+                                            placeholder="admin@yourdomain.com"
+                                            className="min-h-[38px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                                        />
+                                    </div>
+                                    {smtpProfiles.length > 0 && (
+                                        <div className="min-w-[200px] space-y-1">
+                                            <label htmlFor="em-test-profile" className="block text-xs font-semibold text-zinc-700">
+                                                SMTP Server to Test
+                                            </label>
+                                            <select
+                                                id="em-test-profile"
+                                                value={testForm.data.smtp_profile_id}
+                                                onChange={(e) => testForm.setData('smtp_profile_id', e.target.value)}
+                                                className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800"
+                                            >
+                                                <option value="">Active Primary (with Failover)</option>
+                                                {smtpProfiles.map((p) => (
+                                                    <option key={p.id} value={p.id}>
+                                                        {p.name} ({p.provider_label})
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                    )}
+                                    <button
+                                        type="button"
+                                        disabled={testForm.processing}
+                                        onClick={handleSendGlobalTest}
+                                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-4 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-60"
+                                    >
+                                        <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>{testForm.processing ? 'Sending…' : 'Send Test Email'}</span>
+                                    </button>
+                                </div>
+                            </section>
+                        </>
+                    )}
+                    </div>
                 )}
 
                 {/* TEMPLATES CARD GRID PANE */}

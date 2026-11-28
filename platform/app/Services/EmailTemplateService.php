@@ -8,6 +8,8 @@ use App\Models\SystemSetting;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Illuminate\Support\Testing\Fakes\MailFake;
 
 class EmailTemplateService
 {
@@ -234,15 +236,20 @@ class EmailTemplateService
     public function settingsForUi(): array
     {
         $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
+        $mailHost = (string) SystemSetting::getValue('mail_host', '');
+        $envHost = (string) config('mail.mailers.smtp.host', '127.0.0.1');
 
         return [
             'mail_mailer' => (string) SystemSetting::getValue('mail_mailer', 'env'),
-            'mail_host' => (string) SystemSetting::getValue('mail_host', ''),
+            'mail_provider' => (string) SystemSetting::getValue('mail_provider', 'custom'),
+            'mail_host' => $mailHost,
             'mail_port' => SystemSetting::getInt('mail_port', 587),
             'mail_encryption' => (string) SystemSetting::getValue('mail_encryption', 'tls'),
             'mail_username' => (string) SystemSetting::getValue('mail_username', ''),
             'mail_password_set' => SystemSetting::getValue('mail_password', '') !== '',
             'mail_timeout' => max(5, min(120, SystemSetting::getInt('mail_timeout', 15))),
+            'mail_verify_peer' => SystemSetting::getBool('mail_verify_peer', ! SmtpProviderCatalog::isLoopbackHost($mailHost !== '' ? $mailHost : $envHost)),
+            'mail_failover_enabled' => SystemSetting::getBool('mail_failover_enabled', true),
             'mail_from_address' => (string) SystemSetting::getValue('mail_from_address', ''),
             'mail_from_name' => (string) SystemSetting::getValue('mail_from_name', $platformName),
             'mail_reply_to_address' => (string) SystemSetting::getValue('mail_reply_to_address', ''),
@@ -252,6 +259,10 @@ class EmailTemplateService
             'mail_header_logo_text' => (string) SystemSetting::getValue('mail_header_logo_text', $platformName),
             'mail_footer_text' => (string) SystemSetting::getValue('mail_footer_text', "Sent securely by {$platformName}. Please do not forward security emails."),
             'mail_enable_notifications' => SystemSetting::getBool('mail_enable_notifications', true),
+            'env_mail_mailer' => (string) config('mail.default', 'smtp'),
+            'env_mail_host' => $envHost,
+            'env_mail_port' => (int) config('mail.mailers.smtp.port', 587),
+            'env_is_loopback' => SmtpProviderCatalog::isLoopbackHost($envHost),
         ];
     }
 
@@ -262,6 +273,7 @@ class EmailTemplateService
     {
         $plainKeys = [
             'mail_mailer',
+            'mail_provider',
             'mail_host',
             'mail_port',
             'mail_encryption',
@@ -283,14 +295,16 @@ class EmailTemplateService
             }
         }
 
-        if (array_key_exists('mail_enable_notifications', $validated)) {
-            SystemSetting::setValue(
-                'mail_enable_notifications',
-                (bool) $validated['mail_enable_notifications'] ? '1' : '0',
-                'mail',
-                false,
-                $actorId
-            );
+        foreach (['mail_enable_notifications', 'mail_verify_peer', 'mail_failover_enabled'] as $boolKey) {
+            if (array_key_exists($boolKey, $validated)) {
+                SystemSetting::setValue(
+                    $boolKey,
+                    (bool) $validated[$boolKey] ? '1' : '0',
+                    'mail',
+                    false,
+                    $actorId
+                );
+            }
         }
 
         if (! empty($validated['clear_mail_password'])) {
@@ -301,11 +315,411 @@ class EmailTemplateService
     }
 
     /**
-     * Apply configured SMTP / mail settings in runtime (skipping unit tests to preserve Mail::fake()).
+     * Retrieve all stored SMTP profiles (decrypted in memory — NEVER return directly to UI).
+     *
+     * @return list<array<string, mixed>>
      */
-    public function applyServerMailConfig(): void
+    public function rawSmtpProfiles(): array
     {
-        if (app()->runningUnitTests()) {
+        $raw = (string) SystemSetting::getValue('mail_smtp_profiles', '');
+        if ($raw === '') {
+            return [];
+        }
+
+        $decoded = json_decode($raw, true);
+        if (! is_array($decoded)) {
+            return [];
+        }
+
+        $profiles = [];
+        foreach ($decoded as $item) {
+            if (! is_array($item) || empty($item['id']) || empty($item['host'])) {
+                continue;
+            }
+            $host = trim((string) $item['host']);
+            $provider = (string) ($item['provider'] ?? 'custom');
+            $providerMeta = SmtpProviderCatalog::get($provider);
+            $profiles[] = [
+                'id' => (string) $item['id'],
+                'name' => trim((string) ($item['name'] ?? $providerMeta['name'])),
+                'provider' => $providerMeta['id'],
+                'region' => trim((string) ($item['region'] ?? '')),
+                'host' => $host,
+                'port' => max(1, min(65535, (int) ($item['port'] ?? 587))),
+                'encryption' => in_array((string) ($item['encryption'] ?? 'tls'), ['tls', 'ssl', 'none'], true)
+                    ? (string) $item['encryption']
+                    : 'tls',
+                'username' => (string) ($item['username'] ?? ''),
+                'password' => (string) ($item['password'] ?? ''),
+                'from_address' => trim((string) ($item['from_address'] ?? '')),
+                'from_name' => trim((string) ($item['from_name'] ?? '')),
+                'timeout' => max(5, min(120, (int) ($item['timeout'] ?? 15))),
+                'verify_peer' => array_key_exists('verify_peer', $item)
+                    ? (bool) $item['verify_peer']
+                    : ! SmtpProviderCatalog::isLoopbackHost($host),
+                'priority' => max(1, min(999, (int) ($item['priority'] ?? 10))),
+                'is_active' => array_key_exists('is_active', $item) ? (bool) $item['is_active'] : true,
+                'is_default' => (bool) ($item['is_default'] ?? false),
+                'last_tested_at' => $item['last_tested_at'] ?? null,
+                'last_test_status' => $item['last_test_status'] ?? null,
+                'last_test_error' => $item['last_test_error'] ?? null,
+            ];
+        }
+
+        usort($profiles, static function (array $a, array $b): int {
+            if ($a['is_default'] !== $b['is_default']) {
+                return $a['is_default'] ? -1 : 1;
+            }
+            if ($a['priority'] !== $b['priority']) {
+                return $a['priority'] <=> $b['priority'];
+            }
+
+            return strcasecmp($a['name'], $b['name']);
+        });
+
+        return $profiles;
+    }
+
+    /**
+     * Safe UI representation of all saved SMTP connections (never exposes plaintext passwords).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function smtpProfilesForUi(): array
+    {
+        return array_map(static function (array $profile): array {
+            $meta = SmtpProviderCatalog::get((string) $profile['provider']);
+
+            return [
+                'id' => $profile['id'],
+                'name' => $profile['name'],
+                'provider' => $profile['provider'],
+                'provider_label' => $meta['short_name'],
+                'provider_name' => $meta['name'],
+                'badge_color' => $meta['badge_color'],
+                'region' => $profile['region'],
+                'host' => $profile['host'],
+                'port' => $profile['port'],
+                'encryption' => $profile['encryption'],
+                'username' => $profile['username'],
+                'password_set' => $profile['password'] !== '',
+                'from_address' => $profile['from_address'],
+                'from_name' => $profile['from_name'],
+                'timeout' => $profile['timeout'],
+                'verify_peer' => $profile['verify_peer'],
+                'is_loopback' => SmtpProviderCatalog::isLoopbackHost($profile['host']),
+                'priority' => $profile['priority'],
+                'is_active' => $profile['is_active'],
+                'is_default' => $profile['is_default'],
+                'last_tested_at' => $profile['last_tested_at'],
+                'last_test_status' => $profile['last_test_status'],
+                'last_test_error' => $profile['last_test_error'],
+            ];
+        }, $this->rawSmtpProfiles());
+    }
+
+    /**
+     * Active SMTP profiles ordered by Primary first, then ascending failover priority.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function orderedActiveSmtpProfiles(): array
+    {
+        return array_values(array_filter(
+            $this->rawSmtpProfiles(),
+            static fn (array $p): bool => (bool) $p['is_active'] && trim((string) $p['host']) !== ''
+        ));
+    }
+
+    /**
+     * Find a single decrypted SMTP profile by ID.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findSmtpProfile(string $profileId): ?array
+    {
+        foreach ($this->rawSmtpProfiles() as $profile) {
+            if ($profile['id'] === $profileId) {
+                return $profile;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Create or update a named SMTP connection profile (stored encrypted at rest).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function upsertSmtpProfile(array $data, ?string $profileId = null, ?int $actorId = null): array
+    {
+        $profiles = $this->rawSmtpProfiles();
+        $existingIndex = null;
+        $existing = null;
+
+        if ($profileId !== null) {
+            foreach ($profiles as $idx => $p) {
+                if ($p['id'] === $profileId) {
+                    $existingIndex = $idx;
+                    $existing = $p;
+                    break;
+                }
+            }
+        }
+
+        $provider = (string) ($data['provider'] ?? $existing['provider'] ?? 'custom');
+        $providerMeta = SmtpProviderCatalog::get($provider);
+        $host = trim((string) ($data['host'] ?? $existing['host'] ?? $providerMeta['host']));
+        $isLoopback = SmtpProviderCatalog::isLoopbackHost($host);
+
+        $password = $existing['password'] ?? '';
+        if (! empty($data['clear_password'])) {
+            $password = '';
+        } elseif (isset($data['password']) && (string) $data['password'] !== '') {
+            $password = (string) $data['password'];
+        }
+
+        $isActive = array_key_exists('is_active', $data) ? (bool) $data['is_active'] : ($existing['is_active'] ?? true);
+        $makeDefault = array_key_exists('is_default', $data)
+            ? (bool) $data['is_default']
+            : ($existing['is_default'] ?? ($profiles === []));
+
+        $saved = [
+            'id' => $existing['id'] ?? ('smtp_'.Str::lower(Str::random(10))),
+            'name' => trim((string) ($data['name'] ?? $existing['name'] ?? $providerMeta['name'])),
+            'provider' => $providerMeta['id'],
+            'region' => trim((string) ($data['region'] ?? $existing['region'] ?? '')),
+            'host' => $host,
+            'port' => max(1, min(65535, (int) ($data['port'] ?? $existing['port'] ?? $providerMeta['port']))),
+            'encryption' => in_array((string) ($data['encryption'] ?? $existing['encryption'] ?? $providerMeta['encryption']), ['tls', 'ssl', 'none'], true)
+                ? (string) ($data['encryption'] ?? $existing['encryption'] ?? $providerMeta['encryption'])
+                : 'tls',
+            'username' => trim((string) ($data['username'] ?? $existing['username'] ?? '')),
+            'password' => $password,
+            'from_address' => trim((string) ($data['from_address'] ?? $existing['from_address'] ?? '')),
+            'from_name' => trim((string) ($data['from_name'] ?? $existing['from_name'] ?? '')),
+            'timeout' => max(5, min(120, (int) ($data['timeout'] ?? $existing['timeout'] ?? 15))),
+            'verify_peer' => array_key_exists('verify_peer', $data)
+                ? (bool) $data['verify_peer']
+                : ($existing['verify_peer'] ?? (! $isLoopback && (bool) $providerMeta['verify_peer'])),
+            'priority' => max(1, min(999, (int) ($data['priority'] ?? $existing['priority'] ?? (count($profiles) + 1)))),
+            'is_active' => $isActive,
+            'is_default' => $makeDefault && $isActive,
+            'last_tested_at' => $existing['last_tested_at'] ?? null,
+            'last_test_status' => $existing['last_test_status'] ?? null,
+            'last_test_error' => $existing['last_test_error'] ?? null,
+        ];
+
+        if ($saved['is_default']) {
+            foreach ($profiles as &$p) {
+                $p['is_default'] = false;
+            }
+            unset($p);
+        }
+
+        if ($existingIndex !== null) {
+            $profiles[$existingIndex] = $saved;
+        } else {
+            $profiles[] = $saved;
+        }
+
+        $this->persistSmtpProfiles($profiles, $actorId, promoteMailerToSmtp: $existingIndex === null && $isActive);
+
+        return $saved;
+    }
+
+    /**
+     * Promote a stored SMTP profile to Primary (Default) and activate SMTP mode.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function setDefaultSmtpProfile(string $profileId, ?int $actorId = null): ?array
+    {
+        $profiles = $this->rawSmtpProfiles();
+        $found = null;
+
+        foreach ($profiles as &$p) {
+            if ($p['id'] === $profileId) {
+                $p['is_default'] = true;
+                $p['is_active'] = true;
+                $found = $p;
+            } else {
+                $p['is_default'] = false;
+            }
+        }
+        unset($p);
+
+        if ($found === null) {
+            return null;
+        }
+
+        $this->persistSmtpProfiles($profiles, $actorId, promoteMailerToSmtp: true);
+
+        return $found;
+    }
+
+    public function deleteSmtpProfile(string $profileId, ?int $actorId = null): bool
+    {
+        $profiles = $this->rawSmtpProfiles();
+        $filtered = array_values(array_filter($profiles, static fn (array $p): bool => $p['id'] !== $profileId));
+
+        if (count($filtered) === count($profiles)) {
+            return false;
+        }
+
+        $this->persistSmtpProfiles($filtered, $actorId, promoteMailerToSmtp: false);
+
+        return true;
+    }
+
+    public function recordSmtpProfileTestResult(string $profileId, bool $ok, ?string $error = null): void
+    {
+        $profiles = $this->rawSmtpProfiles();
+        $updated = false;
+        foreach ($profiles as &$p) {
+            if ($p['id'] === $profileId) {
+                $p['last_tested_at'] = now()->toIso8601String();
+                $p['last_test_status'] = $ok ? 'ok' : 'failed';
+                $p['last_test_error'] = $ok ? null : Str::limit((string) $error, 300);
+                $updated = true;
+                break;
+            }
+        }
+        unset($p);
+
+        if ($updated) {
+            SystemSetting::setValue('mail_smtp_profiles', json_encode(array_values($profiles), JSON_UNESCAPED_SLASHES), 'mail', true);
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $profiles
+     */
+    private function persistSmtpProfiles(array $profiles, ?int $actorId, bool $promoteMailerToSmtp): void
+    {
+        // Ensure at least one active profile is marked default
+        $hasDefault = false;
+        foreach ($profiles as $p) {
+            if (! empty($p['is_default']) && ! empty($p['is_active'])) {
+                $hasDefault = true;
+                break;
+            }
+        }
+        if (! $hasDefault) {
+            foreach ($profiles as &$p) {
+                if (! empty($p['is_active'])) {
+                    $p['is_default'] = true;
+                    break;
+                }
+            }
+            unset($p);
+        }
+
+        SystemSetting::setValue('mail_smtp_profiles', json_encode(array_values($profiles), JSON_UNESCAPED_SLASHES), 'mail', true, $actorId);
+
+        if ($promoteMailerToSmtp && (string) SystemSetting::getValue('mail_mailer', 'env') === 'env') {
+            SystemSetting::setValue('mail_mailer', 'smtp', 'mail', false, $actorId);
+        }
+
+        // Keep legacy summary settings synced to the Primary active profile for seamless backward compatibility
+        $primary = null;
+        foreach ($profiles as $p) {
+            if (! empty($p['is_default']) && ! empty($p['is_active'])) {
+                $primary = $p;
+                break;
+            }
+        }
+        if ($primary !== null) {
+            SystemSetting::setValue('mail_provider', (string) $primary['provider'], 'mail', false, $actorId);
+            SystemSetting::setValue('mail_host', (string) $primary['host'], 'mail', false, $actorId);
+            SystemSetting::setValue('mail_port', (string) $primary['port'], 'mail', false, $actorId);
+            SystemSetting::setValue('mail_encryption', (string) $primary['encryption'], 'mail', false, $actorId);
+            SystemSetting::setValue('mail_username', (string) $primary['username'], 'mail', false, $actorId);
+            SystemSetting::setValue('mail_timeout', (string) $primary['timeout'], 'mail', false, $actorId);
+            SystemSetting::setValue('mail_verify_peer', $primary['verify_peer'] ? '1' : '0', 'mail', false, $actorId);
+            if ($primary['password'] !== '') {
+                SystemSetting::setValue('mail_password', (string) $primary['password'], 'mail', true, $actorId);
+            }
+        }
+    }
+
+    /**
+     * Build a complete Laravel/Symfony SMTP mailer config array with safe STARTTLS, auto_tls, and verify_peer handling.
+     * Prevents Symfony Mailer's "Peer certificate subjectAltName did not match expected name '127.0.0.1'" crash
+     * on loopback/cPanel Exim relays and stops forced opportunistic STARTTLS when encryption is set to 'none'.
+     *
+     * @param  array<string, mixed>  $profile
+     * @return array<string, mixed>
+     */
+    public function buildSmtpMailerConfig(array $profile): array
+    {
+        $host = trim((string) ($profile['host'] ?? ''));
+        $port = max(1, min(65535, (int) ($profile['port'] ?? 587)));
+        $enc = strtolower(trim((string) ($profile['encryption'] ?? 'tls')));
+        $timeout = max(5, min(120, (int) ($profile['timeout'] ?? 15)));
+        $isLoopback = SmtpProviderCatalog::isLoopbackHost($host);
+        $verifyPeer = array_key_exists('verify_peer', $profile) ? (bool) $profile['verify_peer'] : ! $isLoopback;
+
+        $scheme = $enc === 'ssl' ? 'smtps' : 'smtp';
+        $autoTls = $enc !== 'none';
+
+        $username = trim((string) ($profile['username'] ?? ''));
+        $password = (string) ($profile['password'] ?? '');
+
+        return [
+            'transport' => 'smtp',
+            'scheme' => $scheme,
+            'url' => null,
+            'host' => $host,
+            'port' => $port,
+            'username' => $username !== '' ? $username : null,
+            'password' => $password !== '' ? $password : null,
+            'timeout' => $timeout,
+            'auto_tls' => $autoTls,
+            'verify_peer' => $isLoopback ? false : $verifyPeer,
+            'local_domain' => config('mail.mailers.smtp.local_domain')
+                ?: (parse_url((string) config('app.url', 'http://localhost'), PHP_URL_HOST) ?: 'localhost'),
+        ];
+    }
+
+    /**
+     * Apply configured SMTP / mail settings in runtime (skipping Mail::purge during Mail::fake() tests).
+     *
+     * @param  array<string, mixed>|null  $overrideProfile
+     */
+    public function applyServerMailConfig(?array $overrideProfile = null): void
+    {
+        if (app()->runningUnitTests() && $overrideProfile === null && Mail::getFacadeRoot() instanceof MailFake) {
+            return;
+        }
+
+        $fromAddr = trim((string) SystemSetting::getValue('mail_from_address', ''));
+        $fromName = trim((string) SystemSetting::getValue('mail_from_name', ''));
+
+        if ($overrideProfile !== null && trim((string) ($overrideProfile['host'] ?? '')) !== '') {
+            Config::set('mail.default', 'smtp');
+            Config::set('mail.mailers.smtp', $this->buildSmtpMailerConfig($overrideProfile));
+
+            $profileFromAddr = trim((string) ($overrideProfile['from_address'] ?? ''));
+            $profileFromName = trim((string) ($overrideProfile['from_name'] ?? ''));
+            if ($profileFromAddr !== '') {
+                $fromAddr = $profileFromAddr;
+            }
+            if ($profileFromName !== '') {
+                $fromName = $profileFromName;
+            }
+
+            if ($fromAddr !== '') {
+                Config::set('mail.from.address', $fromAddr);
+            }
+            if ($fromName !== '') {
+                Config::set('mail.from.name', $fromName);
+            }
+
+            $this->purgeResolvedMailers();
+
             return;
         }
 
@@ -315,28 +729,183 @@ class EmailTemplateService
         }
 
         if ($mode === 'smtp') {
+            $activeProfiles = $this->orderedActiveSmtpProfiles();
+            if ($activeProfiles !== []) {
+                $this->applyServerMailConfig($activeProfiles[0]);
+
+                return;
+            }
+
             $host = trim((string) SystemSetting::getValue('mail_host', ''));
-            $port = SystemSetting::getInt('mail_port', 587);
-            $enc = trim((string) SystemSetting::getValue('mail_encryption', 'tls'));
-            $timeout = max(5, min(120, SystemSetting::getInt('mail_timeout', 15)));
             if ($host !== '') {
-                Config::set('mail.mailers.smtp.host', $host);
-                Config::set('mail.mailers.smtp.port', $port > 0 ? $port : 587);
-                Config::set('mail.mailers.smtp.scheme', $enc === 'ssl' ? 'smtps' : ($enc === 'none' ? null : 'smtp'));
-                Config::set('mail.mailers.smtp.username', SystemSetting::getValue('mail_username') ?: null);
-                Config::set('mail.mailers.smtp.password', SystemSetting::getValue('mail_password') ?: null);
-                Config::set('mail.mailers.smtp.timeout', $timeout);
+                $smtpConfig = $this->buildSmtpMailerConfig([
+                    'host' => $host,
+                    'port' => SystemSetting::getInt('mail_port', 587),
+                    'encryption' => trim((string) SystemSetting::getValue('mail_encryption', 'tls')),
+                    'username' => (string) SystemSetting::getValue('mail_username', ''),
+                    'password' => (string) SystemSetting::getValue('mail_password', ''),
+                    'timeout' => SystemSetting::getInt('mail_timeout', 15),
+                    'verify_peer' => SystemSetting::getBool('mail_verify_peer', ! SmtpProviderCatalog::isLoopbackHost($host)),
+                ]);
+                Config::set('mail.mailers.smtp', $smtpConfig);
+            }
+        } elseif ($mode === 'env' && (string) config('mail.default') === 'smtp') {
+            // Protect fresh cPanel .env setups (MAIL_HOST=127.0.0.1 / localhost) from STARTTLS SAN mismatch crashes
+            $envHost = trim((string) config('mail.mailers.smtp.host', '127.0.0.1'));
+            $isLoopback = SmtpProviderCatalog::isLoopbackHost($envHost);
+            $verifyPeer = SystemSetting::getBool('mail_verify_peer', ! $isLoopback);
+            if ($isLoopback || ! $verifyPeer) {
+                Config::set('mail.mailers.smtp.verify_peer', false);
+            }
+            if ($isLoopback && (int) config('mail.mailers.smtp.port', 587) === 25 && config('mail.mailers.smtp.scheme') === null) {
+                Config::set('mail.mailers.smtp.auto_tls', false);
             }
         }
 
-        $fromAddr = trim((string) SystemSetting::getValue('mail_from_address', ''));
-        $fromName = trim((string) SystemSetting::getValue('mail_from_name', ''));
         if ($fromAddr !== '') {
             Config::set('mail.from.address', $fromAddr);
         }
         if ($fromName !== '') {
             Config::set('mail.from.name', $fromName);
         }
+
+        $this->purgeResolvedMailers();
+    }
+
+    /**
+     * Dispatch any mail closure through configured SMTP profile(s) with automatic failover across active profiles.
+     *
+     * @param  callable(?array<string, mixed>): void  $sendCallback
+     * @return array{ok: bool, provider_name: ?string, failover_used: bool, error: ?string}
+     */
+    public function dispatchWithFailover(callable $sendCallback, ?string $forceProfileId = null): array
+    {
+        if ($forceProfileId !== null) {
+            $profile = $this->findSmtpProfile($forceProfileId);
+            if ($profile === null) {
+                return [
+                    'ok' => false,
+                    'provider_name' => null,
+                    'failover_used' => false,
+                    'error' => 'Selected SMTP connection profile was not found.',
+                ];
+            }
+
+            try {
+                $this->applyServerMailConfig($profile);
+                $sendCallback($profile);
+                $this->recordSmtpProfileTestResult($profile['id'], true);
+
+                return [
+                    'ok' => true,
+                    'provider_name' => $profile['name'],
+                    'failover_used' => false,
+                    'error' => null,
+                ];
+            } catch (\Throwable $e) {
+                $friendly = $this->formatMailError($e->getMessage(), $profile);
+                $this->recordSmtpProfileTestResult($profile['id'], false, $friendly);
+
+                return [
+                    'ok' => false,
+                    'provider_name' => $profile['name'],
+                    'failover_used' => false,
+                    'error' => $friendly,
+                ];
+            }
+        }
+
+        $mode = (string) SystemSetting::getValue('mail_mailer', 'env');
+        $activeProfiles = $mode === 'smtp' ? $this->orderedActiveSmtpProfiles() : [];
+
+        if ($activeProfiles !== []) {
+            $failoverEnabled = SystemSetting::getBool('mail_failover_enabled', true);
+            $candidates = $failoverEnabled ? $activeProfiles : [$activeProfiles[0]];
+            $failures = [];
+
+            foreach ($candidates as $index => $profile) {
+                try {
+                    $this->applyServerMailConfig($profile);
+                    $sendCallback($profile);
+
+                    return [
+                        'ok' => true,
+                        'provider_name' => $profile['name'],
+                        'failover_used' => $index > 0,
+                        'error' => null,
+                    ];
+                } catch (\Throwable $e) {
+                    $failures[] = "{$profile['name']} ({$profile['host']}): ".$this->formatMailError($e->getMessage(), $profile);
+                }
+            }
+
+            return [
+                'ok' => false,
+                'provider_name' => $candidates[0]['name'] ?? null,
+                'failover_used' => count($candidates) > 1,
+                'error' => implode(' | ', $failures),
+            ];
+        }
+
+        try {
+            $this->applyServerMailConfig();
+            $sendCallback(null);
+
+            return [
+                'ok' => true,
+                'provider_name' => null,
+                'failover_used' => false,
+                'error' => null,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'ok' => false,
+                'provider_name' => null,
+                'failover_used' => false,
+                'error' => $this->formatMailError($e->getMessage()),
+            ];
+        }
+    }
+
+    private function purgeResolvedMailers(): void
+    {
+        if (Mail::getFacadeRoot() instanceof MailFake) {
+            return;
+        }
+
+        try {
+            Mail::purge('smtp');
+            Mail::purge();
+        } catch (\Throwable) {
+            // Safe no-op if mail manager is not yet resolved
+        }
+    }
+
+    /**
+     * Append actionable hints for common SMTP failures (STARTTLS cert mismatch, auth, ports).
+     *
+     * @param  array<string, mixed>|null  $profile
+     */
+    private function formatMailError(string $rawMessage, ?array $profile = null): string
+    {
+        $lower = strtolower($rawMessage);
+        if (str_contains($lower, 'subjectaltname') || str_contains($lower, 'peer certificate') || str_contains($lower, 'certificate verify failed')) {
+            return $rawMessage.' — Tip: If using cPanel/local SMTP with a shared-host certificate, disable "Verify TLS Certificate" on that SMTP connection or switch to a cloud SMTP provider (Google, AWS SES, Brevo, SendGrid).';
+        }
+        if (str_contains($lower, '535') || str_contains($lower, 'authentication') || str_contains($lower, 'username and password not accepted')) {
+            $provider = (string) ($profile['provider'] ?? '');
+            if ($provider === 'google') {
+                return $rawMessage.' — Tip: Google requires a 16-character App Password (with 2-Step Verification enabled), not your regular Gmail password.';
+            }
+            if ($provider === 'aws_ses') {
+                return $rawMessage.' — Tip: AWS SES requires IAM SMTP Credentials generated inside the SES console (not raw AWS API keys) and a verified From domain/address.';
+            }
+            if ($provider === 'brevo') {
+                return $rawMessage.' — Tip: Brevo requires your Brevo SMTP Key (xsmtpsib-...) from SMTP & API → SMTP tab.';
+            }
+        }
+
+        return $rawMessage;
     }
 
     /**
@@ -376,13 +945,18 @@ class EmailTemplateService
     }
 
     /**
-     * Dispatch a templated email by slug or EmailTemplate instance.
+     * Dispatch a templated email by slug or EmailTemplate instance (automatically uses multi-SMTP failover when configured).
      *
      * @param  array<string, string|int|null>  $variables
      * @return array{ok: bool, message: string}
      */
-    public function send(string|EmailTemplate $templateOrSlug, string $recipientEmail, array $variables = [], bool $ignoreMasterToggle = false): array
-    {
+    public function send(
+        string|EmailTemplate $templateOrSlug,
+        string $recipientEmail,
+        array $variables = [],
+        bool $ignoreMasterToggle = false,
+        ?string $forceProfileId = null
+    ): array {
         $this->ensureDefaultTemplates();
 
         $template = $templateOrSlug instanceof EmailTemplate
@@ -404,8 +978,7 @@ class EmailTemplateService
         $rendered = $this->render($template, $variables);
         $mailSettings = $this->settingsForUi();
 
-        try {
-            $this->applyServerMailConfig();
+        $dispatch = $this->dispatchWithFailover(function () use ($recipientEmail, $rendered, $mailSettings): void {
             Mail::to($recipientEmail)->send(new TemplatedEmailMail(
                 renderedSubject: $rendered['subject'],
                 renderedHeading: $rendered['heading'],
@@ -419,10 +992,15 @@ class EmailTemplateService
                 replyToAddress: $mailSettings['mail_reply_to_address'] ?: null,
                 replyToName: $mailSettings['mail_reply_to_name'] ?: null,
             ));
+        }, $forceProfileId);
 
-            return ['ok' => true, 'message' => "Email '{$template->name}' dispatched to {$recipientEmail}."];
-        } catch (\Throwable $e) {
-            return ['ok' => false, 'message' => 'Failed to dispatch email: '.$e->getMessage()];
+        if ($dispatch['ok']) {
+            $via = $dispatch['provider_name'] ? " via {$dispatch['provider_name']}" : '';
+            $failoverNote = $dispatch['failover_used'] ? ' (automatic failover)' : '';
+
+            return ['ok' => true, 'message' => "Email '{$template->name}' dispatched to {$recipientEmail}{$via}{$failoverNote}."];
         }
+
+        return ['ok' => false, 'message' => 'Failed to dispatch email: '.($dispatch['error'] ?: 'Unknown mail transport error.')];
     }
 }

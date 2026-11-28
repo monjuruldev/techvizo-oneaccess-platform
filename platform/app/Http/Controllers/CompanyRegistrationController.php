@@ -327,8 +327,10 @@ class CompanyRegistrationController extends Controller
                     .($registration->review_note ? "\nReason: {$registration->review_note}\n" : '')
                     ."\nIf you believe this was a mistake, please contact your platform administrator.\n\n— {$platformName} Team";
 
-            Mail::raw($body, function ($message) use ($registration, $subject): void {
-                $message->to($registration->admin_email, $registration->admin_name)->subject($subject);
+            app(\App\Services\EmailTemplateService::class)->dispatchWithFailover(function () use ($body, $registration, $subject): void {
+                Mail::raw($body, function ($message) use ($registration, $subject): void {
+                    $message->to($registration->admin_email, $registration->admin_name)->subject($subject);
+                });
             });
         } catch (\Throwable) {
             // Mail failures must never interrupt approval/rejection transactions

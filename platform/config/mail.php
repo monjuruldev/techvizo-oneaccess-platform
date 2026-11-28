@@ -46,6 +46,11 @@ return [
             'username' => env('MAIL_USERNAME'),
             'password' => env('MAIL_PASSWORD'),
             'timeout' => null,
+            'auto_tls' => env('MAIL_AUTO_TLS', true),
+            'verify_peer' => env(
+                'MAIL_VERIFY_PEER',
+                ! in_array(strtolower(trim((string) env('MAIL_HOST', '127.0.0.1'))), ['127.0.0.1', 'localhost', '::1', '0.0.0.0'], true)
+            ),
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 
