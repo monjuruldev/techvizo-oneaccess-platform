@@ -9,10 +9,13 @@ use App\Services\AuditLogger;
 use App\Services\AuditLogPrunerService;
 use App\Services\BrandingService;
 use App\Services\GitHubPlatformUpdater;
+use App\Services\MaintenanceService;
 use App\Services\SuperAdminAuthorizer;
 use App\Services\WpSecurityPolicyService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -44,6 +47,7 @@ class SystemSettingsController extends Controller
         private readonly AuditLogPrunerService $logPruner,
         private readonly BrandingService $branding,
         private readonly GitHubPlatformUpdater $githubUpdater,
+        private readonly MaintenanceService $maintenance,
         private readonly SuperAdminAuthorizer $superAdminAuth,
         private readonly WpSecurityPolicyService $wpSecurity,
     ) {}
@@ -93,6 +97,8 @@ class SystemSettingsController extends Controller
             'wpRoles' => $this->wpSecurity->availableRoles(),
             'github' => $this->githubUpdater->getConfig(),
             'githubStatus' => $this->githubUpdater->currentStatus(),
+            'maintenance' => $this->maintenance->configForUi(),
+            'timezones' => timezone_identifiers_list(),
             'diagnostics' => [
                 'php_version' => PHP_VERSION,
                 'laravel_version' => app()->version(),
@@ -360,7 +366,33 @@ class SystemSettingsController extends Controller
 
         $validated = $request->validate([
             'slot' => ['required', Rule::in(BrandingService::SLOTS)],
-            'file' => ['required', 'file', 'mimes:png,jpg,jpeg,webp,svg,ico', 'max:2048'],
+            'file' => [
+                'required',
+                'file',
+                'max:2048',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! $value instanceof \Illuminate\Http\UploadedFile) {
+                        $fail('Invalid uploaded file.');
+
+                        return;
+                    }
+                    $ext = strtolower((string) $value->getClientOriginalExtension());
+                    $mime = strtolower((string) ($value->getMimeType() ?: $value->getClientMimeType()));
+                    $allowedExt = ['png', 'jpg', 'jpeg', 'webp', 'svg', 'ico'];
+                    $allowedMime = [
+                        'image/png',
+                        'image/jpeg',
+                        'image/webp',
+                        'image/svg+xml',
+                        'image/x-icon',
+                        'image/vnd.microsoft.icon',
+                    ];
+
+                    if (! in_array($ext, $allowedExt, true) && ! in_array($mime, $allowedMime, true)) {
+                        $fail('The file must be a PNG, JPG, WebP, SVG, or ICO image.');
+                    }
+                },
+            ],
         ]);
 
         try {
@@ -404,5 +436,130 @@ class SystemSettingsController extends Controller
     public function serveBrandAsset(string $slot): BinaryFileResponse
     {
         return $this->branding->serveAsset($slot);
+    }
+
+    public function updateMaintenance(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        $validated = $request->validate([
+            'maintenance_mode' => ['required', Rule::in(MaintenanceService::MODES)],
+            'maintenance_timezone' => ['required', 'string', Rule::in(timezone_identifiers_list())],
+            'maintenance_specific_date' => ['nullable', 'date_format:Y-m-d', 'required_if:maintenance_mode,'.MaintenanceService::MODE_SPECIFIC_DATE],
+            'maintenance_specific_start_time' => ['nullable', 'date_format:H:i'],
+            'maintenance_specific_end_time' => ['nullable', 'date_format:H:i'],
+            'maintenance_range_start' => ['nullable', 'string', 'max:32', 'required_if:maintenance_mode,'.MaintenanceService::MODE_DATE_RANGE],
+            'maintenance_range_end' => ['nullable', 'string', 'max:32', 'required_if:maintenance_mode,'.MaintenanceService::MODE_DATE_RANGE],
+            'maintenance_manual_until' => ['nullable', 'string', 'max:32'],
+            'maintenance_title' => ['nullable', 'string', 'max:120'],
+            'maintenance_message' => ['nullable', 'string', 'max:1000'],
+            'maintenance_allow_super_admin' => ['sometimes', 'boolean'],
+            'maintenance_show_countdown' => ['sometimes', 'boolean'],
+        ]);
+
+        $tz = (string) $validated['maintenance_timezone'];
+
+        if ($validated['maintenance_mode'] === MaintenanceService::MODE_SPECIFIC_DATE) {
+            $date = (string) ($validated['maintenance_specific_date'] ?? '');
+            $startT = (string) ($validated['maintenance_specific_start_time'] ?? '00:00');
+            $endT = (string) ($validated['maintenance_specific_end_time'] ?? '23:59');
+            $start = CarbonImmutable::parse("{$date}T{$startT}", $tz);
+            $end = CarbonImmutable::parse("{$date}T{$endT}:59", $tz);
+            if ($end->lte($start)) {
+                return back()->withErrors([
+                    'maintenance_specific_end_time' => 'End time must be after start time on the selected date.',
+                ]);
+            }
+        }
+
+        if ($validated['maintenance_mode'] === MaintenanceService::MODE_DATE_RANGE) {
+            try {
+                $rangeStart = CarbonImmutable::parse((string) $validated['maintenance_range_start'], $tz);
+                $rangeEnd = CarbonImmutable::parse((string) $validated['maintenance_range_end'], $tz);
+            } catch (\Throwable) {
+                return back()->withErrors([
+                    'maintenance_range_start' => 'Enter valid start and end date-time values.',
+                ]);
+            }
+
+            if ($rangeEnd->lte($rangeStart)) {
+                return back()->withErrors([
+                    'maintenance_range_end' => 'End date & time must be strictly after start date & time.',
+                ]);
+            }
+        }
+
+        if ($validated['maintenance_mode'] === MaintenanceService::MODE_ALWAYS && ! empty($validated['maintenance_manual_until'])) {
+            try {
+                CarbonImmutable::parse((string) $validated['maintenance_manual_until'], $tz);
+            } catch (\Throwable) {
+                return back()->withErrors([
+                    'maintenance_manual_until' => 'Enter a valid expected completion date & time.',
+                ]);
+            }
+        }
+
+        $this->maintenance->updateSettings($validated, $actor->id);
+        $eval = $this->maintenance->evaluate();
+
+        $this->audit->log('system', 'system.maintenance_updated', "Updated maintenance mode to '{$eval['mode']}' ({$eval['status']}).", [
+            'actor_id' => $actor->id,
+            'metadata' => [
+                'mode' => $eval['mode'],
+                'status' => $eval['status'],
+                'timezone' => $eval['timezone'],
+                'starts_at' => $eval['starts_at_iso'],
+                'ends_at' => $eval['ends_at_iso'],
+            ],
+        ], 'warning', 'success', $request);
+
+        $flashMsg = match ($eval['status']) {
+            'active' => 'Maintenance Mode is now ACTIVE. Visitors see the countdown maintenance page.',
+            'scheduled' => "Maintenance window scheduled ({$eval['starts_at_formatted']} → {$eval['ends_at_formatted']}).",
+            'completed' => 'Maintenance settings saved (selected schedule window is in the past).',
+            default => 'Maintenance Mode turned off. Normal traffic enabled.',
+        };
+
+        return back()->with('success', $flashMsg);
+    }
+
+    public function rotateMaintenanceBypass(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        $token = $this->maintenance->rotateBypassToken($actor->id);
+        $request->session()->put('maintenance_bypass_token', $token);
+
+        $this->audit->log('security', 'system.maintenance_bypass_rotated', 'Rotated emergency maintenance bypass link.', [
+            'actor_id' => $actor->id,
+        ], 'warning', 'success', $request);
+
+        return back()->with('success', 'Generated a new secret maintenance bypass URL.');
+    }
+
+    public function previewMaintenance(Request $request): HttpResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->isSuperAdmin(), 403);
+
+        return response()->view('maintenance', $this->maintenance->viewPayload(null, true));
+    }
+
+    public function bypassMaintenance(Request $request, string $token): RedirectResponse
+    {
+        if (! $this->maintenance->matchesBypassToken($token)) {
+            abort(403, 'Invalid or expired maintenance bypass link.');
+        }
+
+        $request->session()->put('maintenance_bypass_token', $token);
+
+        $target = $request->user() ? route('dashboard') : route('login');
+
+        return redirect($target)->with('success', 'Emergency maintenance bypass activated for your browser session.');
     }
 }

@@ -119,12 +119,14 @@ class BrandingService
             'has_custom_icon' => $customIcon !== null,
             'has_custom_logo_light' => $customLogoLight !== null,
             'has_custom_logo_dark' => $customLogoDark !== null,
-            'icon_url' => $customIcon ?? '/brand/shieldpass-icon.svg',
-            'favicon_url' => $customIcon ?? '/favicon.svg',
-            'apple_touch_url' => $customIcon ?? '/apple-touch-icon.png',
-            'logo_light_url' => $customLogoLight ?? '/brand/shieldpass-logo-light.svg',
-            'logo_dark_url' => $customLogoDark ?? $customLogoLight ?? '/brand/shieldpass-logo-dark.svg',
-            'email_logo_light_url' => $customLogoLight ? url($customLogoLight) : url('/brand/shieldpass-logo-light.png'),
+            'icon_url' => $customIcon ?? $this->baseUrl('/brand/shieldpass-icon.svg'),
+            'favicon_url' => $customIcon ?? $this->baseUrl('/favicon.svg'),
+            'favicon_mime' => $this->assetMimeType(self::SLOT_ICON, 'image/svg+xml'),
+            'apple_touch_url' => $customIcon ?? $this->baseUrl('/apple-touch-icon.png'),
+            'logo_light_url' => $customLogoLight ?? $this->baseUrl('/brand/shieldpass-logo-light.svg'),
+            'logo_dark_url' => $customLogoDark ?? $customLogoLight ?? $this->baseUrl('/brand/shieldpass-logo-dark.svg'),
+            'raw_logo_dark_url' => $customLogoDark ?? $this->baseUrl('/brand/shieldpass-logo-dark.svg'),
+            'email_logo_light_url' => ($customLogoLight ?? $customLogoDark) ? url($customLogoLight ?? $customLogoDark) : url('/brand/shieldpass-logo-light.png'),
             'email_logo_dark_url' => ($customLogoDark ?? $customLogoLight) ? url($customLogoDark ?? $customLogoLight) : url('/brand/shieldpass-logo-dark.png'),
             'email_icon_url' => $customIcon ? url($customIcon) : url('/brand/shieldpass-icon-64.png'),
         ];
@@ -143,7 +145,9 @@ class BrandingService
         }
 
         $mime = strtolower((string) ($file->getMimeType() ?: $file->getClientMimeType()));
-        $rawExt = strtolower((string) ($file->extension() ?: $file->getClientOriginalExtension()));
+        $origExt = strtolower((string) $file->getClientOriginalExtension());
+        $guessedExt = strtolower((string) $file->extension());
+        $rawExt = $origExt !== '' ? $origExt : $guessedExt;
         $isSvg = $rawExt === 'svg' || str_contains($mime, 'svg');
 
         if ($isSvg) {
@@ -154,8 +158,10 @@ class BrandingService
             $ext = 'svg';
         } elseif (in_array($rawExt, ['png', 'jpg', 'jpeg', 'webp', 'ico'], true)) {
             $ext = $rawExt === 'jpeg' ? 'jpg' : $rawExt;
+        } elseif (in_array($guessedExt, ['png', 'jpg', 'jpeg', 'webp', 'ico'], true)) {
+            $ext = $guessedExt === 'jpeg' ? 'jpg' : $guessedExt;
         } else {
-            $ext = 'png';
+            throw new \InvalidArgumentException('Unsupported image format. Upload PNG, JPG, WebP, SVG, or ICO.');
         }
 
         $dir = storage_path('app/brand');
@@ -175,7 +181,7 @@ class BrandingService
         $this->deleteStoredFile($oldPath);
 
         return [
-            'url' => "/brand/asset/{$slot}?v={$version}",
+            'url' => $this->baseUrl("/brand/asset/{$slot}?v={$version}"),
             'version' => $version,
         ];
     }
@@ -230,7 +236,7 @@ class BrandingService
 
         if (strtolower(pathinfo($target, PATHINFO_EXTENSION)) === 'svg') {
             $headers['Content-Type'] = 'image/svg+xml; charset=utf-8';
-            $headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+            $headers['Content-Security-Policy'] = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox";
         }
 
         return response()->file($target, $headers);
@@ -261,10 +267,50 @@ class BrandingService
 
             $ver = (string) SystemSetting::getValue($slots[$slot]['ver_key'], substr(md5($relativePath), 0, 8));
 
-            return "/brand/asset/{$slot}?v=".rawurlencode($ver);
+            return $this->baseUrl("/brand/asset/{$slot}?v=".rawurlencode($ver));
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    private function assetMimeType(string $slot, string $default): string
+    {
+        try {
+            $slots = $this->slotMap();
+            if (! isset($slots[$slot]) || ! Schema::hasTable('system_settings')) {
+                return $default;
+            }
+
+            $relativePath = (string) SystemSetting::getValue($slots[$slot]['path_key'], '');
+            if ($relativePath === '') {
+                return $default;
+            }
+
+            return match (strtolower(pathinfo($relativePath, PATHINFO_EXTENSION))) {
+                'png' => 'image/png',
+                'jpg', 'jpeg' => 'image/jpeg',
+                'webp' => 'image/webp',
+                'ico' => 'image/x-icon',
+                'svg' => 'image/svg+xml',
+                default => $default,
+            };
+        } catch (\Throwable) {
+            return $default;
+        }
+    }
+
+    private function baseUrl(string $path): string
+    {
+        $base = '';
+        try {
+            if (app()->bound('request')) {
+                $base = rtrim((string) request()->getBasePath(), '/');
+            }
+        } catch (\Throwable) {
+            $base = '';
+        }
+
+        return $base.'/'.ltrim($path, '/');
     }
 
     private function deleteStoredFile(?string $relativePath): void

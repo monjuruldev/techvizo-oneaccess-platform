@@ -46,6 +46,9 @@ Route::get('/', [HomeController::class, 'index'])->name('home');
 Route::get('/brand/asset/{slot}', [SystemSettingsController::class, 'serveBrandAsset'])
     ->where('slot', 'icon|logo_light|logo_dark')
     ->name('brand.asset');
+Route::get('/maintenance-access/{token}', [SystemSettingsController::class, 'bypassMaintenance'])
+    ->where('token', '[A-Za-z0-9_-]+')
+    ->name('maintenance.bypass');
 Route::post('/register-company', [CompanyRegistrationController::class, 'store'])
     ->middleware('throttle:10,1')
     ->name('company-registrations.store');
@@ -297,6 +300,9 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::delete('/settings/brand-asset/{slot}', [SystemSettingsController::class, 'deleteBrandAsset'])
             ->where('slot', 'icon|logo_light|logo_dark')
             ->name('settings.brand-asset.delete');
+        Route::put('/settings/maintenance', [SystemSettingsController::class, 'updateMaintenance'])->name('settings.maintenance.update');
+        Route::post('/settings/maintenance/rotate-bypass', [SystemSettingsController::class, 'rotateMaintenanceBypass'])->name('settings.maintenance.rotate-bypass');
+        Route::get('/settings/maintenance/preview', [SystemSettingsController::class, 'previewMaintenance'])->name('settings.maintenance.preview');
         Route::post('/settings/mail/test', [SystemSettingsController::class, 'sendTestEmail'])->name('settings.mail.test');
         Route::post('/settings/prune-logs', [SystemSettingsController::class, 'pruneLogs'])->name('settings.prune-logs');
         Route::put('/settings/github', [SystemSettingsController::class, 'saveGitHubConfig'])->name('settings.github.save');

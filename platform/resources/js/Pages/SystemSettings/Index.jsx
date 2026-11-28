@@ -4,7 +4,11 @@ import {
     AlertTriangle,
     ArrowUpRight,
     Building2,
+    Calendar,
+    Check,
+    Clock,
     Copy,
+    Eye,
     GitBranch,
     Globe,
     Image as ImageIcon,
@@ -19,6 +23,7 @@ import {
     Smartphone,
     Trash2,
     Upload,
+    Wrench,
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
@@ -42,11 +47,12 @@ function formatDaysLabel(days) {
     return d === 1 ? '1 day' : `${d} days`;
 }
 
-export default function SystemSettingsIndex({ settings, wpRoles = {}, github, githubStatus, diagnostics }) {
+export default function SystemSettingsIndex({ settings, wpRoles = {}, github, githubStatus, diagnostics, maintenance = {}, timezones = [] }) {
     const { branding = {}, errors: pageErrors = {} } = usePage().props;
     const [activeTab, setActiveTab] = useState('general');
     const [showWebhookModal, setShowWebhookModal] = useState(false);
     const [copiedWebhook, setCopiedWebhook] = useState(false);
+    const [copiedBypass, setCopiedBypass] = useState(false);
     const [uploadingSlot, setUploadingSlot] = useState(null);
 
     const initialRetentionDays = Number(settings?.audit_retention_days ?? 90);
@@ -89,6 +95,50 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
     const webhookRotateForm = useForm({
         super_admin_password: '',
     });
+
+    const maintForm = useForm({
+        maintenance_mode: maintenance?.mode || 'off',
+        maintenance_timezone: maintenance?.timezone || 'UTC',
+        maintenance_specific_date: maintenance?.specific_date || '',
+        maintenance_specific_start_time: maintenance?.specific_start_time || '00:00',
+        maintenance_specific_end_time: maintenance?.specific_end_time || '23:59',
+        maintenance_range_start: maintenance?.range_start || '',
+        maintenance_range_end: maintenance?.range_end || '',
+        maintenance_manual_until: maintenance?.manual_until || '',
+        maintenance_title: maintenance?.title || 'Scheduled Platform Maintenance',
+        maintenance_message: maintenance?.message || '',
+        maintenance_allow_super_admin: Boolean(maintenance?.allow_super_admin ?? true),
+        maintenance_show_countdown: Boolean(maintenance?.show_countdown ?? true),
+    });
+
+    const saveMaintenance = (e) => {
+        if (e && typeof e.preventDefault === 'function') {
+            e.preventDefault();
+        }
+        maintForm.put('/settings/maintenance', { preserveScroll: true });
+    };
+
+    const copyBypassUrl = async () => {
+        if (!maintenance?.bypass_url) return;
+        try {
+            await navigator.clipboard.writeText(maintenance.bypass_url);
+            setCopiedBypass(true);
+            setTimeout(() => setCopiedBypass(false), 1800);
+        } catch {
+            // Clipboard API restricted outside secure contexts
+        }
+    };
+
+    const applyBrowserTimezone = () => {
+        try {
+            const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+            if (tz && (timezones.length === 0 || timezones.includes(tz))) {
+                maintForm.setData('maintenance_timezone', tz);
+            }
+        } catch {
+            // Ignore when browser timezone unavailable
+        }
+    };
 
     const savePolicySettings = (e) => {
         if (e && typeof e.preventDefault === 'function') {
@@ -203,8 +253,9 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
         {
             id: 'diagnostics',
             label: 'Runtime & Maintenance',
-            description: 'Server status & pruning',
+            description: 'Maintenance window, status & pruning',
             icon: Server,
+            badge: maintenance?.is_active ? 'Maint. On' : maintenance?.is_scheduled ? 'Scheduled' : null,
         },
     ];
 
@@ -498,7 +549,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                         slot: 'logo_dark',
                                         title: 'Logo (Dark Backgrounds)',
                                         desc: 'Used in dark auth panels, footer, SSO handoff cards, and dark email headers.',
-                                        previewUrl: branding?.logo_dark_url || '/brand/shieldpass-logo-dark.svg',
+                                        previewUrl: branding?.raw_logo_dark_url || '/brand/shieldpass-logo-dark.svg',
                                         hasCustom: Boolean(branding?.has_custom_logo_dark),
                                         darkBg: true,
                                         accept: '.png,.jpg,.jpeg,.webp,.svg',
@@ -913,50 +964,390 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
 
                 {/* TAB 5: RUNTIME DIAGNOSTICS & MAINTENANCE */}
                 {activeTab === 'diagnostics' && (
-                    <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 space-y-5">
-                        <div className="flex items-center gap-3 border-b border-zinc-100 pb-3">
-                            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700">
-                                <Server className="h-4.5 w-4.5" aria-hidden="true" />
-                            </span>
-                            <div>
-                                <h2 className="text-sm font-semibold text-zinc-950">Runtime Diagnostics &amp; Maintenance</h2>
-                                <p className="text-xs text-zinc-500">Environment versions, transport security, and audit log cleanup.</p>
-                            </div>
-                        </div>
-
-                        <dl className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
-                            {Object.entries(diagnostics || {}).map(([key, val]) => (
-                                <div key={key} className="rounded-xl border border-zinc-200/70 bg-zinc-50/60 px-3.5 py-3">
-                                    <dt className="text-[11px] font-medium capitalize text-zinc-500">
-                                        {key.replaceAll('_', ' ')}
-                                    </dt>
-                                    <dd className="mt-0.5 truncate font-mono text-xs font-semibold text-zinc-900">
-                                        {typeof val === 'boolean' ? (val ? 'Yes' : 'No') : String(val ?? '—')}
-                                    </dd>
+                    <div className="space-y-6">
+                        {/* Maintenance Mode Scheduler & Countdown Control */}
+                        <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white">
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-6 py-4">
+                                <div className="flex items-center gap-3">
+                                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-white">
+                                        <Wrench className="h-4.5 w-4.5" aria-hidden="true" />
+                                    </span>
+                                    <div>
+                                        <div className="flex items-center gap-2">
+                                            <h2 className="text-sm font-semibold text-zinc-950">Maintenance Mode &amp; Scheduled Window</h2>
+                                            <span
+                                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                                    maintenance?.is_active
+                                                        ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300'
+                                                        : maintenance?.is_scheduled
+                                                          ? 'bg-sky-100 text-sky-900 ring-1 ring-sky-300'
+                                                          : 'bg-zinc-100 text-zinc-600'
+                                                }`}
+                                            >
+                                                {maintenance?.is_active
+                                                    ? 'Active Now'
+                                                    : maintenance?.is_scheduled
+                                                      ? 'Scheduled'
+                                                      : 'Off'}
+                                            </span>
+                                        </div>
+                                        <p className="text-xs text-zinc-500">
+                                            Schedule maintenance for a specific date or a date-time range with an automatic HTTP 503 page and live countdown timer.
+                                        </p>
+                                    </div>
                                 </div>
-                            ))}
-                        </dl>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200/80 bg-rose-50/40 px-4 py-3.5">
-                            <div>
-                                <p className="text-xs font-semibold text-zinc-900">
-                                    Activity Log Retention ({policyForm.data.audit_auto_clear_enabled ? 'Auto-Clear Enabled' : 'Manual Only'})
-                                </p>
-                                <p className="text-[11px] text-zinc-600">
-                                    Delete audit log rows older than {formatDaysLabel(policyForm.data.audit_retention_days)}.
-                                    {settings?.audit_last_auto_cleared_at ? ` Last cleared: ${formatDateTime(settings.audit_last_auto_cleared_at)}.` : ''}
-                                </p>
+                                <a
+                                    href="/settings/maintenance/preview"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-800 hover:bg-zinc-50"
+                                >
+                                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Preview Page</span>
+                                </a>
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => router.post('/settings/prune-logs')}
-                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700"
-                            >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Prune Logs Now</span>
-                            </button>
-                        </div>
-                    </section>
+
+                            <form onSubmit={saveMaintenance} className="space-y-5 p-6">
+                                {/* Mode Selector */}
+                                <div className="space-y-2">
+                                    <span className="block text-xs font-semibold text-zinc-800">Schedule Mode</span>
+                                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                                        {[
+                                            { id: 'off', label: 'Off', desc: 'Portal running normally' },
+                                            { id: 'always', label: 'Immediate / Manual', desc: 'Active right now until disabled' },
+                                            { id: 'specific_date', label: 'Specific Date', desc: 'Single calendar day + time window' },
+                                            { id: 'date_range', label: 'Date Range', desc: 'Start date-time through end date-time' },
+                                        ].map((opt) => {
+                                            const selected = maintForm.data.maintenance_mode === opt.id;
+                                            return (
+                                                <button
+                                                    key={opt.id}
+                                                    type="button"
+                                                    onClick={() => maintForm.setData('maintenance_mode', opt.id)}
+                                                    className={`rounded-xl border p-3 text-left transition ${
+                                                        selected
+                                                            ? 'border-zinc-950 bg-zinc-950 text-white shadow-xs'
+                                                            : 'border-zinc-200 bg-zinc-50/50 text-zinc-800 hover:border-zinc-300 hover:bg-white'
+                                                    }`}
+                                                >
+                                                    <p className="text-xs font-bold">{opt.label}</p>
+                                                    <p className={`mt-0.5 text-[11px] ${selected ? 'text-zinc-300' : 'text-zinc-500'}`}>
+                                                        {opt.desc}
+                                                    </p>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    {maintForm.errors.maintenance_mode && (
+                                        <p className="text-xs text-rose-600">{maintForm.errors.maintenance_mode}</p>
+                                    )}
+                                </div>
+
+                                {/* Schedule Inputs per Selected Mode */}
+                                {maintForm.data.maintenance_mode === 'specific_date' && (
+                                    <div className="space-y-3 rounded-xl border border-sky-200/80 bg-sky-50/50 p-4">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <p className="flex items-center gap-1.5 text-xs font-semibold text-sky-950">
+                                                <Calendar className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+                                                <span>Specific Date Maintenance Window</span>
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    maintForm.setData((prev) => ({
+                                                        ...prev,
+                                                        maintenance_specific_start_time: '00:00',
+                                                        maintenance_specific_end_time: '23:59',
+                                                    }));
+                                                }}
+                                                className="rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"
+                                            >
+                                                Set Full Day (00:00 – 23:59)
+                                            </button>
+                                        </div>
+                                        <div className="grid gap-3.5 sm:grid-cols-3">
+                                            <div className="space-y-1">
+                                                <label htmlFor="maint-spec-date" className="block text-xs font-semibold text-zinc-800">
+                                                    Maintenance Date *
+                                                </label>
+                                                <input
+                                                    id="maint-spec-date"
+                                                    type="date"
+                                                    required
+                                                    value={maintForm.data.maintenance_specific_date}
+                                                    onChange={(e) => maintForm.setData('maintenance_specific_date', e.target.value)}
+                                                    className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                                                />
+                                                {maintForm.errors.maintenance_specific_date && (
+                                                    <p className="text-xs text-rose-600">{maintForm.errors.maintenance_specific_date}</p>
+                                                )}
+                                            </div>
+                                            <div className="space-y-1">
+                                                <label htmlFor="maint-spec-start" className="block text-xs font-semibold text-zinc-800">
+                                                    Start Time
+                                                </label>
+                                                <input
+                                                    id="maint-spec-start"
+                                                    type="time"
+                                                    value={maintForm.data.maintenance_specific_start_time}
+                                                    onChange={(e) => maintForm.setData('maintenance_specific_start_time', e.target.value)}
+                                                    className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                                                />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <label htmlFor="maint-spec-end" className="block text-xs font-semibold text-zinc-800">
+                                                    End Time (Countdown Target)
+                                                </label>
+                                                <input
+                                                    id="maint-spec-end"
+                                                    type="time"
+                                                    value={maintForm.data.maintenance_specific_end_time}
+                                                    onChange={(e) => maintForm.setData('maintenance_specific_end_time', e.target.value)}
+                                                    className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                                                />
+                                                {maintForm.errors.maintenance_specific_end_time && (
+                                                    <p className="text-xs text-rose-600">{maintForm.errors.maintenance_specific_end_time}</p>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {maintForm.data.maintenance_mode === 'date_range' && (
+                                    <div className="space-y-3 rounded-xl border border-sky-200/80 bg-sky-50/50 p-4">
+                                        <p className="flex items-center gap-1.5 text-xs font-semibold text-sky-950">
+                                            <Calendar className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+                                            <span>Date Range Window</span>
+                                        </p>
+                                        <div className="grid gap-3.5 sm:grid-cols-2">
+                                            <div className="space-y-1">
+                                                <label htmlFor="maint-range-start" className="block text-xs font-semibold text-zinc-800">
+                                                    Start Date &amp; Time *
+                                                </label>
+                                                <input
+                                                    id="maint-range-start"
+                                                    type="datetime-local"
+                                                    required
+                                                    value={maintForm.data.maintenance_range_start}
+                                                    onChange={(e) => maintForm.setData('maintenance_range_start', e.target.value)}
+                                                    className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                                                />
+                                                {maintForm.errors.maintenance_range_start && (
+                                                    <p className="text-xs text-rose-600">{maintForm.errors.maintenance_range_start}</p>
+                                                )}
+                                            </div>
+                                            <div className="space-y-1">
+                                                <label htmlFor="maint-range-end" className="block text-xs font-semibold text-zinc-800">
+                                                    End Date &amp; Time (Countdown Target) *
+                                                </label>
+                                                <input
+                                                    id="maint-range-end"
+                                                    type="datetime-local"
+                                                    required
+                                                    value={maintForm.data.maintenance_range_end}
+                                                    onChange={(e) => maintForm.setData('maintenance_range_end', e.target.value)}
+                                                    className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                                                />
+                                                {maintForm.errors.maintenance_range_end && (
+                                                    <p className="text-xs text-rose-600">{maintForm.errors.maintenance_range_end}</p>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {maintForm.data.maintenance_mode === 'always' && (
+                                    <div className="space-y-2 rounded-xl border border-amber-200/80 bg-amber-50/50 p-4">
+                                        <label htmlFor="maint-manual-until" className="flex items-center gap-1.5 text-xs font-semibold text-amber-950">
+                                            <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                                            <span>Optional Countdown ETA (Expected Resume Date &amp; Time)</span>
+                                        </label>
+                                        <input
+                                            id="maint-manual-until"
+                                            type="datetime-local"
+                                            value={maintForm.data.maintenance_manual_until}
+                                            onChange={(e) => maintForm.setData('maintenance_manual_until', e.target.value)}
+                                            className="min-h-[38px] w-full max-w-sm rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                                        />
+                                        <p className="text-[11px] text-amber-900/80">
+                                            Leave blank if restoration time is unknown, or enter a target timestamp to show a live countdown on the maintenance page.
+                                        </p>
+                                        {maintForm.errors.maintenance_manual_until && (
+                                            <p className="text-xs text-rose-600">{maintForm.errors.maintenance_manual_until}</p>
+                                        )}
+                                    </div>
+                                )}
+
+                                {/* Timezone + Headline + Custom Message */}
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="space-y-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <label htmlFor="maint-tz" className="block text-xs font-semibold text-zinc-800">
+                                                Schedule Timezone (IANA)
+                                            </label>
+                                            <button
+                                                type="button"
+                                                onClick={applyBrowserTimezone}
+                                                className="text-[11px] font-semibold text-sky-700 hover:underline"
+                                            >
+                                                Use My Browser TZ
+                                            </button>
+                                        </div>
+                                        <select
+                                            id="maint-tz"
+                                            value={maintForm.data.maintenance_timezone}
+                                            onChange={(e) => maintForm.setData('maintenance_timezone', e.target.value)}
+                                            className="min-h-[38px] w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
+                                        >
+                                            {(timezones.length > 0 ? timezones : ['UTC']).map((tz) => (
+                                                <option key={tz} value={tz}>{tz}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label htmlFor="maint-title" className="block text-xs font-semibold text-zinc-800">
+                                            Maintenance Page Headline
+                                        </label>
+                                        <input
+                                            id="maint-title"
+                                            type="text"
+                                            maxLength={120}
+                                            value={maintForm.data.maintenance_title}
+                                            onChange={(e) => maintForm.setData('maintenance_title', e.target.value)}
+                                            className="min-h-[38px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="space-y-1">
+                                    <label htmlFor="maint-msg" className="block text-xs font-semibold text-zinc-800">
+                                        Visitor Status Message
+                                    </label>
+                                    <textarea
+                                        id="maint-msg"
+                                        rows={2}
+                                        maxLength={1000}
+                                        value={maintForm.data.maintenance_message}
+                                        onChange={(e) => maintForm.setData('maintenance_message', e.target.value)}
+                                        className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+                                    />
+                                </div>
+
+                                <div className="grid gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-4 sm:grid-cols-2">
+                                    <ToggleSwitch
+                                        id="maint-show-countdown"
+                                        checked={Boolean(maintForm.data.maintenance_show_countdown)}
+                                        onChange={(next) => maintForm.setData('maintenance_show_countdown', next)}
+                                        label="Show Live Countdown Timer"
+                                        description="Displays live Days, Hours, Minutes, and Seconds until completion."
+                                    />
+                                    <ToggleSwitch
+                                        id="maint-allow-superadmin"
+                                        checked={Boolean(maintForm.data.maintenance_allow_super_admin)}
+                                        onChange={(next) => maintForm.setData('maintenance_allow_super_admin', next)}
+                                        label="Allow Super Admin Access"
+                                        description="Signed-in Super Administrators bypass the 503 maintenance screen."
+                                    />
+                                </div>
+
+                                {/* Emergency Bypass Link */}
+                                {maintenance?.bypass_url && (
+                                    <div className="rounded-xl border border-zinc-200/80 bg-zinc-50 p-3.5">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span className="text-xs font-semibold text-zinc-800">
+                                                Emergency Admin Bypass URL (save before enabling Maintenance)
+                                            </span>
+                                            <div className="flex items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={copyBypassUrl}
+                                                    className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-100"
+                                                >
+                                                    {copiedBypass ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                                    <span>{copiedBypass ? 'Copied' : 'Copy Link'}</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => router.post('/settings/maintenance/rotate-bypass', {}, { preserveScroll: true })}
+                                                    className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-100"
+                                                >
+                                                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                                    <span>Rotate Link</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <code className="mt-1.5 block truncate font-mono text-[11px] text-zinc-600">
+                                            {maintenance.bypass_url}
+                                        </code>
+                                    </div>
+                                )}
+
+                                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4">
+                                    {maintenance?.starts_at_formatted || maintenance?.ends_at_formatted ? (
+                                        <p className="text-xs text-zinc-500">
+                                            Saved window: <strong>{maintenance.starts_at_formatted || 'Now'}</strong> &rarr;{' '}
+                                            <strong>{maintenance.ends_at_formatted || 'Manual restore'}</strong> ({maintenance.timezone})
+                                        </p>
+                                    ) : (
+                                        <span />
+                                    )}
+                                    <button
+                                        type="submit"
+                                        disabled={maintForm.processing}
+                                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                                    >
+                                        <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span>{maintForm.processing ? 'Saving…' : 'Save Maintenance Schedule'}</span>
+                                    </button>
+                                </div>
+                            </form>
+                        </section>
+
+                        <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 space-y-5">
+                            <div className="flex items-center gap-3 border-b border-zinc-100 pb-3">
+                                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700">
+                                    <Server className="h-4.5 w-4.5" aria-hidden="true" />
+                                </span>
+                                <div>
+                                    <h2 className="text-sm font-semibold text-zinc-950">Runtime Diagnostics &amp; Log Pruning</h2>
+                                    <p className="text-xs text-zinc-500">Environment versions, transport security, and audit log cleanup.</p>
+                                </div>
+                            </div>
+
+                            <dl className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                                {Object.entries(diagnostics || {}).map(([key, val]) => (
+                                    <div key={key} className="rounded-xl border border-zinc-200/70 bg-zinc-50/60 px-3.5 py-3">
+                                        <dt className="text-[11px] font-medium capitalize text-zinc-500">
+                                            {key.replaceAll('_', ' ')}
+                                        </dt>
+                                        <dd className="mt-0.5 truncate font-mono text-xs font-semibold text-zinc-900">
+                                            {typeof val === 'boolean' ? (val ? 'Yes' : 'No') : String(val ?? '—')}
+                                        </dd>
+                                    </div>
+                                ))}
+                            </dl>
+
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200/80 bg-rose-50/40 px-4 py-3.5">
+                                <div>
+                                    <p className="text-xs font-semibold text-zinc-900">
+                                        Activity Log Retention ({policyForm.data.audit_auto_clear_enabled ? 'Auto-Clear Enabled' : 'Manual Only'})
+                                    </p>
+                                    <p className="text-[11px] text-zinc-600">
+                                        Delete audit log rows older than {formatDaysLabel(policyForm.data.audit_retention_days)}.
+                                        {settings?.audit_last_auto_cleared_at ? ` Last cleared: ${formatDateTime(settings.audit_last_auto_cleared_at)}.` : ''}
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => router.post('/settings/prune-logs')}
+                                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700"
+                                >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Prune Logs Now</span>
+                                </button>
+                            </div>
+                        </section>
+                    </div>
                 )}
             </SettingsTabsLayout>
 

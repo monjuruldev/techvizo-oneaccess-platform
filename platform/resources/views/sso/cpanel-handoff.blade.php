@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
-    <link rel="icon" type="image/svg+xml" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
+    <link rel="icon" type="{{ $branding['favicon_mime'] ?? 'image/svg+xml' }}" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
     <title>{{ $errorMessage ? 'cPanel Login Error' : 'Signing in to cPanel' }} — {{ $websiteName }} | {{ $branding['platform_name'] ?? 'ShieldPass' }}</title>
     <style>
         :root { color-scheme: light; }

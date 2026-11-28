@@ -4,6 +4,7 @@ import {
     Activity,
     AlertTriangle,
     ArrowLeftRight,
+    ArrowUpRight,
     Briefcase,
     Building2,
     Check,
@@ -61,7 +62,7 @@ export function formatDateTime(iso) {
 }
 
 export default function AppLayout({ title, subtitle, actions, children }) {
-    const { appName, organisationName, branding, auth, flash, alerts, csrf_token: csrfToken } = usePage().props;
+    const { appName, organisationName, branding, maintenance, auth, flash, alerts, csrf_token: csrfToken } = usePage().props;
     const brandName = appName || 'ShieldPass';
     const orgSubtitle = branding?.tagline || (organisationName && organisationName !== brandName ? organisationName : 'Access & SSO Control');
     const user = auth?.user;
@@ -607,6 +608,45 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                 </div>
 
                 <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-8">
+                    {/* Active / Scheduled Maintenance Notice Banner */}
+                    {user?.is_super_admin && (maintenance?.is_active || maintenance?.is_scheduled) && (
+                        <div
+                            role="status"
+                            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+                                maintenance.is_active
+                                    ? 'border-amber-300 bg-amber-50 text-amber-950'
+                                    : 'border-sky-200 bg-sky-50 text-sky-950'
+                            }`}
+                        >
+                            <div className="flex items-center gap-2.5">
+                                <AlertTriangle
+                                    className={`h-4 w-4 shrink-0 ${maintenance.is_active ? 'text-amber-600' : 'text-sky-600'}`}
+                                    aria-hidden="true"
+                                />
+                                <span>
+                                    {maintenance.is_active ? (
+                                        <>
+                                            <strong>Maintenance Mode is ACTIVE:</strong> Visitors receive an HTTP 503 countdown page
+                                            {maintenance.ends_at_formatted ? ` until ${maintenance.ends_at_formatted}` : ''}.
+                                        </>
+                                    ) : (
+                                        <>
+                                            <strong>Scheduled Maintenance Upcoming:</strong>{' '}
+                                            {maintenance.starts_at_formatted} &rarr; {maintenance.ends_at_formatted}.
+                                        </>
+                                    )}
+                                </span>
+                            </div>
+                            <Link
+                                href="/settings"
+                                className="inline-flex items-center gap-1 rounded-lg border border-current/20 bg-white/80 px-2.5 py-1 font-semibold hover:bg-white"
+                            >
+                                <span>Manage Maintenance</span>
+                                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Link>
+                        </div>
+                    )}
+
                     {/* Flash Messages */}
                     {flash?.success && (
                         <div role="status" className="flex items-start gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-sm text-emerald-900">

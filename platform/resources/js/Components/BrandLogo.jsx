@@ -89,7 +89,11 @@ export default function BrandLogo({
             : branding.has_custom_logo_light
               ? branding.logo_light_url
               : null)
-        : (branding.has_custom_logo_light ? branding.logo_light_url : null);
+        : (branding.has_custom_logo_light
+            ? branding.logo_light_url
+            : branding.has_custom_logo_dark
+              ? branding.logo_dark_url
+              : null);
 
     // 1. Custom uploaded full logo always takes priority globally (works on light or dark themes)
     if (customLogoUrl) {
@@ -99,7 +103,7 @@ export default function BrandLogo({
                     src={customLogoUrl}
                     alt={cleanName}
                     decoding="async"
-                    className={`${heightClass} w-auto max-w-full object-contain object-left select-none`}
+                    className={`${heightClass} w-auto max-w-full shrink-0 object-contain object-left select-none`}
                 />
                 {subtitle && (
                     <p
@@ -114,15 +118,15 @@ export default function BrandLogo({
         );
     }
 
-    // 2. Default ShieldPass wordmark SVG when platform name is default and no custom logo is uploaded
-    if (isDefaultBrand) {
+    // 2. Default ShieldPass wordmark SVG when platform name is default and neither custom logo nor custom icon is uploaded
+    if (isDefaultBrand && !branding.has_custom_icon) {
         return (
             <div className={`inline-flex min-w-0 flex-col justify-center ${className}`}>
                 <img
                     src={dark ? '/brand/shieldpass-logo-dark.svg' : '/brand/shieldpass-logo-light.svg'}
                     alt={cleanName}
                     decoding="async"
-                    className={`${heightClass} w-auto max-w-full object-contain object-left select-none`}
+                    className={`${heightClass} w-auto max-w-full shrink-0 object-contain object-left select-none`}
                 />
                 {subtitle && (
                     <p

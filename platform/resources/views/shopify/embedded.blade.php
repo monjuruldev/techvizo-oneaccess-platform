@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="icon" type="image/svg+xml" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
+    <link rel="icon" type="{{ $branding['favicon_mime'] ?? 'image/svg+xml' }}" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
     <title>{{ $branding['platform_name'] ?? 'ShieldPass' }} — Shopify App</title>
     @if(!empty($appBridgeClientId))
         <meta name="shopify-api-key" content="{{ $appBridgeClientId }}">

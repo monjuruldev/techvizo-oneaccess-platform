@@ -12,8 +12,17 @@ function syncDocumentBranding(props) {
         liveAppName = props.appName;
     }
     const faviconUrl = props.branding?.favicon_url;
+    const faviconMime = props.branding?.favicon_mime;
     if (faviconUrl) {
-        document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((el) => {
+        document.querySelectorAll('link[rel="icon"]').forEach((el) => {
+            if (el.getAttribute('href') !== faviconUrl) {
+                el.setAttribute('href', faviconUrl);
+            }
+            if (faviconMime && el.getAttribute('type') !== faviconMime) {
+                el.setAttribute('type', faviconMime);
+            }
+        });
+        document.querySelectorAll('link[rel="apple-touch-icon"]').forEach((el) => {
             if (el.getAttribute('href') !== faviconUrl) {
                 el.setAttribute('href', faviconUrl);
             }

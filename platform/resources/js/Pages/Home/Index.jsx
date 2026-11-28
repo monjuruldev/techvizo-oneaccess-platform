@@ -184,6 +184,7 @@ export default function HomeIndex({
     const signedIn = Boolean(isAuthenticated || user);
 
     const [loginOpen, setLoginOpen] = useState(initialModal === 'login');
+    const [loginModalMode, setLoginModalMode] = useState('login');
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [previewFilter, setPreviewFilter] = useState('All');
 
@@ -191,6 +192,10 @@ export default function HomeIndex({
         email: '',
         password: '',
         remember: false,
+    });
+
+    const forgotForm = useForm({
+        email: '',
     });
 
     // If a validation error comes back from a direct POST /login, keep the sign-in dialog open
@@ -203,12 +208,21 @@ export default function HomeIndex({
     const openLoginModal = () => {
         setMobileMenuOpen(false);
         loginForm.clearErrors();
+        forgotForm.clearErrors();
+        setLoginModalMode('login');
         setLoginOpen(true);
     };
 
     const handleLoginSubmit = (e) => {
         e.preventDefault();
         loginForm.post('/login', {
+            preserveScroll: true,
+        });
+    };
+
+    const handleHomeForgotSubmit = (e) => {
+        e.preventDefault();
+        forgotForm.post('/forgot-password', {
             preserveScroll: true,
         });
     };
@@ -733,8 +747,12 @@ export default function HomeIndex({
             <ModalDialog
                 open={loginOpen}
                 onClose={() => setLoginOpen(false)}
-                title={`Sign in to ${brandName}`}
-                description="Access your authorized WordPress, WooCommerce & cPanel workspaces."
+                title={loginModalMode === 'forgot' ? `Reset ${brandName} password` : `Sign in to ${brandName}`}
+                description={
+                    loginModalMode === 'forgot'
+                        ? 'Enter your work email and we will send a password reset link.'
+                        : 'Access your authorized WordPress, WooCommerce & cPanel workspaces.'
+                }
                 maxWidth="max-w-md"
             >
                 <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5">
@@ -756,84 +774,141 @@ export default function HomeIndex({
                     </div>
                 )}
 
-                <form onSubmit={handleLoginSubmit} method="POST" action="/login" className="space-y-4">
-                    <div className="space-y-1.5">
-                        <label htmlFor="home-login-email" className="block text-sm font-medium text-zinc-800">
-                            Work email <span className="text-rose-600" aria-hidden="true">*</span>
-                        </label>
-                        <input
-                            id="home-login-email"
-                            name="email"
-                            type="email"
-                            required
-                            autoFocus
-                            autoComplete="username"
-                            spellCheck={false}
-                            enterKeyHint="next"
-                            placeholder="name@company.com"
-                            value={loginForm.data.email}
-                            onChange={(e) => loginForm.setData('email', e.target.value)}
-                            aria-invalid={loginForm.errors.email ? 'true' : undefined}
-                            aria-describedby={loginForm.errors.email ? 'home-login-email-error' : undefined}
-                            className={`min-h-[44px] w-full rounded-xl border bg-white px-3.5 text-sm text-zinc-950 placeholder:text-zinc-400 transition focus:border-zinc-950 ${
-                                loginForm.errors.email ? 'border-rose-500' : 'border-zinc-200 hover:border-zinc-300'
-                            }`}
-                        />
-                        {loginForm.errors.email && (
-                            <p id="home-login-email-error" role="alert" className="text-xs font-medium text-rose-600">
-                                {loginForm.errors.email}
-                            </p>
-                        )}
-                    </div>
-
-                    <PasswordInput
-                        id="home-login-password"
-                        name="password"
-                        label="Password"
-                        value={loginForm.data.password}
-                        onChange={(e) => loginForm.setData('password', e.target.value)}
-                        autoComplete="current-password"
-                        required
-                        enterKeyHint="done"
-                        error={loginForm.errors.password}
-                    />
-
-                    <div className="flex items-center justify-between pt-0.5">
-                        <label htmlFor="home-login-remember" className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-600">
+                {loginModalMode === 'forgot' ? (
+                    <form onSubmit={handleHomeForgotSubmit} method="POST" action="/forgot-password" className="space-y-4">
+                        <div className="space-y-1.5">
+                            <label htmlFor="home-forgot-email" className="block text-sm font-medium text-zinc-800">
+                                Work email <span className="text-rose-600" aria-hidden="true">*</span>
+                            </label>
                             <input
-                                id="home-login-remember"
-                                name="remember"
-                                type="checkbox"
-                                checked={loginForm.data.remember}
-                                onChange={(e) => loginForm.setData('remember', e.target.checked)}
+                                id="home-forgot-email"
+                                name="email"
+                                type="email"
+                                required
+                                autoFocus
+                                autoComplete="username"
+                                spellCheck={false}
+                                placeholder="name@company.com"
+                                value={forgotForm.data.email}
+                                onChange={(e) => forgotForm.setData('email', e.target.value)}
+                                className={`min-h-[44px] w-full rounded-xl border bg-white px-3.5 text-sm text-zinc-950 placeholder:text-zinc-400 transition focus:border-zinc-950 ${
+                                    forgotForm.errors.email ? 'border-rose-500' : 'border-zinc-200 hover:border-zinc-300'
+                                }`}
                             />
-                            <span>Keep me signed in</span>
-                        </label>
-                        <Link href="/login" className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-900">
-                            <span>Full login page</span>
-                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        </Link>
-                    </div>
+                            {forgotForm.errors.email && (
+                                <p role="alert" className="text-xs font-medium text-rose-600">
+                                    {forgotForm.errors.email}
+                                </p>
+                            )}
+                        </div>
 
-                    <button
-                        type="submit"
-                        disabled={loginForm.processing}
-                        className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60"
-                    >
-                        <span>{loginForm.processing ? 'Signing in…' : 'Sign In'}</span>
-                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </button>
-
-                    <div className="border-t border-zinc-100 pt-3.5 text-center text-xs text-zinc-500">
-                        Need a new company workspace?{' '}
-                        <Link
-                            href="/register"
-                            className="font-semibold text-sky-700 hover:text-sky-800 hover:underline"
+                        <button
+                            type="submit"
+                            disabled={forgotForm.processing}
+                            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60"
                         >
-                            Register Company
-                        </Link>
-                    </div>
-                </form>
+                            <span>{forgotForm.processing ? 'Sending link…' : 'Send Reset Link'}</span>
+                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                        </button>
+
+                        <div className="border-t border-zinc-100 pt-3.5 text-center text-xs">
+                            <button
+                                type="button"
+                                onClick={() => setLoginModalMode('login')}
+                                className="font-semibold text-zinc-700 hover:text-zinc-950 hover:underline"
+                            >
+                                &larr; Back to Sign In
+                            </button>
+                        </div>
+                    </form>
+                ) : (
+                    <form onSubmit={handleLoginSubmit} method="POST" action="/login" className="space-y-4">
+                        <div className="space-y-1.5">
+                            <label htmlFor="home-login-email" className="block text-sm font-medium text-zinc-800">
+                                Work email <span className="text-rose-600" aria-hidden="true">*</span>
+                            </label>
+                            <input
+                                id="home-login-email"
+                                name="email"
+                                type="email"
+                                required
+                                autoFocus
+                                autoComplete="username"
+                                spellCheck={false}
+                                enterKeyHint="next"
+                                placeholder="name@company.com"
+                                value={loginForm.data.email}
+                                onChange={(e) => loginForm.setData('email', e.target.value)}
+                                aria-invalid={loginForm.errors.email ? 'true' : undefined}
+                                aria-describedby={loginForm.errors.email ? 'home-login-email-error' : undefined}
+                                className={`min-h-[44px] w-full rounded-xl border bg-white px-3.5 text-sm text-zinc-950 placeholder:text-zinc-400 transition focus:border-zinc-950 ${
+                                    loginForm.errors.email ? 'border-rose-500' : 'border-zinc-200 hover:border-zinc-300'
+                                }`}
+                            />
+                            {loginForm.errors.email && (
+                                <p id="home-login-email-error" role="alert" className="text-xs font-medium text-rose-600">
+                                    {loginForm.errors.email}
+                                </p>
+                            )}
+                        </div>
+
+                        <PasswordInput
+                            id="home-login-password"
+                            name="password"
+                            label="Password"
+                            value={loginForm.data.password}
+                            onChange={(e) => loginForm.setData('password', e.target.value)}
+                            autoComplete="current-password"
+                            required
+                            enterKeyHint="done"
+                            error={loginForm.errors.password}
+                        />
+
+                        <div className="flex items-center justify-between pt-0.5">
+                            <label htmlFor="home-login-remember" className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-600">
+                                <input
+                                    id="home-login-remember"
+                                    name="remember"
+                                    type="checkbox"
+                                    checked={loginForm.data.remember}
+                                    onChange={(e) => loginForm.setData('remember', e.target.checked)}
+                                />
+                                <span>Keep me signed in</span>
+                            </label>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (!forgotForm.data.email && loginForm.data.email) {
+                                        forgotForm.setData('email', loginForm.data.email);
+                                    }
+                                    setLoginModalMode('forgot');
+                                }}
+                                className="text-xs font-semibold text-sky-700 underline hover:text-sky-900"
+                            >
+                                Forgot password?
+                            </button>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={loginForm.processing}
+                            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60"
+                        >
+                            <span>{loginForm.processing ? 'Signing in…' : 'Sign In'}</span>
+                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                        </button>
+
+                        <div className="border-t border-zinc-100 pt-3.5 text-center text-xs text-zinc-500">
+                            Need a new company workspace?{' '}
+                            <Link
+                                href="/register"
+                                className="font-semibold text-sky-700 hover:text-sky-800 hover:underline"
+                            >
+                                Register Company
+                            </Link>
+                        </div>
+                    </form>
+                )}
             </ModalDialog>
         </div>
     );

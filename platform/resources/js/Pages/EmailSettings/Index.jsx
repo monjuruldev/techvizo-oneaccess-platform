@@ -49,7 +49,7 @@ export default function EmailSettingsIndex({
     categories = {},
     initialTab = 'settings',
 }) {
-    const { auth, appName } = usePage().props;
+    const { auth, appName, branding } = usePage().props;
     const [activeSection, setActiveSection] = useState(initialTab === 'templates' ? 'templates' : 'delivery');
     const [categoryFilter, setCategoryFilter] = useState('all');
     const [templateSearch, setTemplateSearch] = useState('');
@@ -588,10 +588,18 @@ export default function EmailSettingsIndex({
                             </p>
                             <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-xs">
                                 <div
-                                    className="px-5 py-3.5 text-sm font-bold text-white"
+                                    className="flex items-center px-5 py-3.5 text-sm font-bold text-white"
                                     style={{ backgroundColor: settingsForm.data.mail_brand_color || '#09090b' }}
                                 >
-                                    {settingsForm.data.mail_header_logo_text || appName}
+                                    {branding?.has_custom_logo_dark || branding?.has_custom_logo_light ? (
+                                        <img
+                                            src={branding.logo_dark_url || branding.logo_light_url}
+                                            alt={settingsForm.data.mail_header_logo_text || appName || 'Platform'}
+                                            className="h-7 w-auto max-w-[200px] object-contain"
+                                        />
+                                    ) : (
+                                        <span>{settingsForm.data.mail_header_logo_text || appName}</span>
+                                    )}
                                 </div>
                                 <div className="space-y-3 p-5 text-xs text-zinc-700">
                                     {formRef.data.heading && (

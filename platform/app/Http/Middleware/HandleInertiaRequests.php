@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\Website;
 use App\Models\WorkspaceInvitation;
 use App\Services\BrandingService;
+use App\Services\MaintenanceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Middleware;
@@ -216,6 +217,7 @@ class HandleInertiaRequests extends Middleware
         }
 
         $branding = app(BrandingService::class)->resolve();
+        $maintenanceSummary = app(MaintenanceService::class)->sharedSummary();
 
         return [
             ...parent::share($request),
@@ -223,6 +225,7 @@ class HandleInertiaRequests extends Middleware
             'appName' => $branding['platform_name'],
             'organisationName' => $branding['organisation_name'],
             'branding' => $branding,
+            'maintenance' => $maintenanceSummary,
             'auth' => [
                 'user' => $user ? [
                     'id' => $user->id,

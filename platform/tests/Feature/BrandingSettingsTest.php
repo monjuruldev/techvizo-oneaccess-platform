@@ -133,6 +133,7 @@ class BrandingSettingsTest extends TestCase
         // Dark logo falls back to uploaded light logo when no dark-specific logo is uploaded
         $this->assertSame($resolved['logo_light_url'], $resolved['logo_dark_url']);
         $this->assertStringStartsWith('/brand/asset/icon?v=', $resolved['icon_url']);
+        $this->assertSame('image/svg+xml', $resolved['favicon_mime']);
 
         // Public serving route works without authentication (for login/register/emails) and includes nosniff + SVG CSP sandbox
         $this->get($resolved['logo_light_url'])
@@ -143,6 +144,7 @@ class BrandingSettingsTest extends TestCase
         $svgResponse->assertOk()
             ->assertHeader('X-Content-Type-Options', 'nosniff');
         $this->assertStringContainsString('sandbox', (string) $svgResponse->headers->get('Content-Security-Policy'));
+        $this->assertStringContainsString('img-src data:', (string) $svgResponse->headers->get('Content-Security-Policy'));
 
         // Authenticated dashboard/settings page + unauthenticated login page reflect uploaded branding & favicon
         $this->actingAs($superAdmin)
@@ -297,5 +299,46 @@ class BrandingSettingsTest extends TestCase
         $this->assertStringContainsString('NovaGate SSO', $renderedEmail['subject']);
         $this->assertStringContainsString('Sign In to NovaGate SSO', $renderedEmail['cta_label']);
         $this->assertStringNotContainsString('ShieldPass', $renderedEmail['subject']);
+    }
+
+    public function test_png_icon_updates_favicon_mime_and_plain_svg_without_xml_prolog_uploads_cleanly(): void
+    {
+        $superAdmin = $this->createSuperAdmin();
+
+        $pngIcon = UploadedFile::fake()->createWithContent('icon.png', $this->tinyPng);
+        $this->actingAs($superAdmin)
+            ->post('/settings/brand-asset', [
+                'slot' => BrandingService::SLOT_ICON,
+                'file' => $pngIcon,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $resolvedPng = app(BrandingService::class)->resolve();
+        $this->assertSame('image/png', $resolvedPng['favicon_mime']);
+
+        $this->get('/settings')
+            ->assertOk()
+            ->assertSee('type="image/png"', false)
+            ->assertSee($resolvedPng['favicon_url'], false);
+
+        // SVG without XML prolog (detected as text/plain by finfo) uploads cleanly for logo_dark
+        $plainSvg = UploadedFile::fake()->createWithContent(
+            'brand-dark.svg',
+            '<svg viewBox="0 0 120 32" xmlns="http://www.w3.org/2000/svg"><text x="4" y="22">Brand</text></svg>'
+        );
+        $this->actingAs($superAdmin)
+            ->post('/settings/brand-asset', [
+                'slot' => BrandingService::SLOT_LOGO_DARK,
+                'file' => $plainSvg,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $resolvedBoth = app(BrandingService::class)->resolve();
+        $this->assertTrue($resolvedBoth['has_custom_logo_dark']);
+        $this->get($resolvedBoth['logo_dark_url'])
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/svg+xml; charset=utf-8');
     }
 }
