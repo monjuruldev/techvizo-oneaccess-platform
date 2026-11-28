@@ -3,7 +3,7 @@
     "description": "Official ShieldPass connector package for Laravel applications (Laravel 10-13, Filament, Nova, Jetstream, Breeze). Enables passwordless single-use HMAC-SHA256 one-click admin SSO, live health telemetry, user sync, and instant remote session revocation.",
     "type": "library",
     "license": "proprietary",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "require": {
         "php": "^8.2",
         "illuminate/console": "^10.0|^11.0|^12.0|^13.0",

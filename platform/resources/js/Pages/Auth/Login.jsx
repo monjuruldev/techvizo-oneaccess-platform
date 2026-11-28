@@ -1,5 +1,5 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { ArrowRight, KeyRound, Lock, ShieldCheck, Zap } from 'lucide-react';
+import { ArrowRight, KeyRound, ShieldCheck, Zap } from 'lucide-react';
 import BrandLogo from '@/Components/BrandLogo';
 import PasswordInput from '@/Components/PasswordInput';
 
@@ -128,10 +128,9 @@ export default function Login({ platformName }) {
                                     />
                                     <span>Keep me signed in</span>
                                 </label>
-                                <span className="inline-flex items-center gap-1 text-xs text-zinc-400">
-                                    <Lock className="h-3 w-3" aria-hidden="true" />
-                                    <span>2FA Ready</span>
-                                </span>
+                                <Link href="/forgot-password" className="text-sm font-medium text-sky-700 underline hover:text-sky-900">
+                                    Forgot password?
+                                </Link>
                             </div>
 
                             <button

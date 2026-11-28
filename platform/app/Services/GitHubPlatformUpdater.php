@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Symfony\Component\Process\Process;
@@ -92,26 +91,21 @@ class GitHubPlatformUpdater
      */
     public function isUpdateLocked(): bool
     {
-        try {
-            $probe = Cache::lock('shieldpass.platform_update', 5);
-            if ($probe->get()) {
-                $probe->release();
-
-                return false;
-            }
-
+        $lock = $this->openUpdateLock();
+        if ($lock === false) {
             return true;
-        } catch (\Throwable) {
-            return false;
         }
+
+        $held = ! flock($lock, LOCK_EX | LOCK_NB);
+        fclose($lock);
+
+        return $held;
     }
 
-    /**
-     * Force-release a stuck platform update lock (e.g. after a cPanel timeout or crash).
-     */
-    public function releaseStaleLock(): void
+    /** @return resource|false */
+    private function openUpdateLock()
     {
-        Cache::lock('shieldpass.platform_update')->forceRelease();
+        return @fopen(storage_path('app/platform-update.lock'), 'c');
     }
 
     /**
@@ -197,43 +191,20 @@ class GitHubPlatformUpdater
      *
      * @return array{ok: bool, message: string, output: string}
      */
-    public function runUpdate(?User $actor = null, string $trigger = 'manual', bool $forceUnlock = false): array
+    public function runUpdate(?User $actor = null, string $trigger = 'manual'): array
     {
         @set_time_limit(300);
         @ignore_user_abort(true);
 
-        if ($forceUnlock) {
-            $this->releaseStaleLock();
+        $lock = $this->openUpdateLock();
+        if ($lock === false) {
+            return ['ok' => false, 'message' => 'Cannot open the updater lock in application storage.', 'output' => ''];
         }
+        if (! flock($lock, LOCK_EX | LOCK_NB)) {
+            fclose($lock);
 
-        $lock = Cache::lock('shieldpass.platform_update', 90);
-        if (! $lock->get()) {
-            return [
-                'ok' => false,
-                'message' => 'Another platform update is already in progress (or a previous update timed out). Wait 90 seconds or click "Reset Lock & Retry".',
-                'output' => '',
-            ];
+            return ['ok' => false, 'message' => 'Another platform update is already running.', 'output' => ''];
         }
-
-        $lockReleased = false;
-        register_shutdown_function(function () use ($lock, &$lockReleased): void {
-            if (! $lockReleased) {
-                $err = error_get_last();
-                if (is_array($err) && in_array($err['type'] ?? 0, [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
-                    try {
-                        SystemSetting::setValue('github_last_update_status', 'failure', 'github', false);
-                        SystemSetting::setValue('github_last_update_output', 'PHP fatal error during update: '.($err['message'] ?? 'unknown').' in '.($err['file'] ?? '').':'.($err['line'] ?? 0), 'github', false);
-                    } catch (\Throwable) {
-                        // Best-effort diagnostics write
-                    }
-                }
-                try {
-                    $lock->forceRelease();
-                } catch (\Throwable) {
-                    // Best-effort release
-                }
-            }
-        });
 
         $logLines = [];
         try {
@@ -280,8 +251,11 @@ class GitHubPlatformUpdater
             Artisan::call('optimize:clear');
 
             // Run database migrations safely
-            Artisan::call('migrate', ['--force' => true]);
+            $exitCode = Artisan::call('migrate', ['--force' => true]);
             $logLines[] = '[migrate] '.trim(Artisan::output());
+            if ($exitCode !== 0) {
+                throw new \RuntimeException('Database migration failed.');
+            }
 
             // Clear caches again after migrations and reset OPcache cleanly
             Artisan::call('optimize:clear');
@@ -339,12 +313,7 @@ class GitHubPlatformUpdater
                 'output' => $output,
             ];
         } finally {
-            $lockReleased = true;
-            try {
-                $lock->release();
-            } catch (\Throwable) {
-                $lock->forceRelease();
-            }
+            fclose($lock);
         }
     }
 
@@ -482,7 +451,7 @@ class GitHubPlatformUpdater
             $repoExtractRoot = $roots[0];
             $platformSource = is_dir($repoExtractRoot.'/platform') ? $repoExtractRoot.'/platform' : $repoExtractRoot;
 
-            $syncDirs = ['app', 'bootstrap', 'config', 'database', 'resources', 'routes', 'public/build', 'public/brand'];
+            $syncDirs = ['app', 'bootstrap', 'config', 'database/migrations', 'database/seeders', 'database/factories', 'resources', 'routes', 'public/build', 'public/brand'];
             $copied = 0;
 
             foreach ($syncDirs as $relDir) {

@@ -19,6 +19,7 @@ use App\Services\WpSecurityPolicyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -38,9 +39,12 @@ class PluginCallbackController extends Controller
      */
     public function pair(Request $request): JsonResponse
     {
+        abort_if(app()->isProduction() && ! $request->isSecure(), 403, 'Connector enrollment requires HTTPS.');
+
         $validated = $request->validate([
             'site_key' => ['required', 'string', 'max:64'],
             'pairing_token' => ['required', 'string', 'max:120'],
+            'connection_secret' => ['required', 'regex:/^[a-f0-9]{64}$/D'],
             'site_url' => ['required', 'url', 'max:255'],
             'wp_version' => ['nullable', 'string', 'max:32'],
             'plugin_version' => ['nullable', 'string', 'max:32'],
@@ -50,7 +54,10 @@ class PluginCallbackController extends Controller
 
         $website = Website::query()->where('site_key', $validated['site_key'])->first();
 
-        if (! $website || ! $website->pairing_token_hash || ! $website->pairing_token_expires_at || $website->pairing_token_expires_at->isPast()) {
+        if (! $website || ! $website->isWordPressFamily() || ! $website->is_active
+            || ($website->company_id && ! $website->company?->isActive())
+            || ($website->branch_id && ! $website->branch?->isActive())
+            || ! $website->pairing_token_hash || ! $website->pairing_token_expires_at || $website->pairing_token_expires_at->isPast()) {
             $this->audit->log('security', 'plugin.pair_rejected', 'Rejected invalid or expired WordPress plugin pairing request.', [
                 'website_id' => $website?->id,
                 'metadata' => ['site_key' => $validated['site_key'], 'site_url' => $validated['site_url']],
@@ -79,22 +86,31 @@ class PluginCallbackController extends Controller
             return response()->json(['message' => 'WordPress site host does not match registered website URL.'], 403);
         }
 
-        // Consume single-use pairing token and mark connected
-        $website->forceFill([
-            'pairing_token_hash' => null,
-            'pairing_token_expires_at' => null,
-            'connection_status' => Website::STATUS_CONNECTED,
-            'last_connected_at' => now(),
-            'last_health_check_at' => now(),
-            'last_error' => null,
-            'wp_version' => $validated['wp_version'] ?? $website->wp_version,
-            'plugin_version' => $validated['plugin_version'] ?? $website->plugin_version,
-            'php_version' => $validated['php_version'] ?? $website->php_version,
-            'is_https' => (bool) ($validated['is_https'] ?? str_starts_with(strtolower($validated['site_url']), 'https://')),
-        ]);
-        $website->applyInventoryPayload($request->only(['installed_plugins', 'installed_themes', 'wp_new_version']));
-        $website->applyWpUsersPayload($request->only(['wp_users', 'default_wp_user']));
-        $website->save();
+        DB::transaction(function () use ($website, $candidateHash, $validated, $request): void {
+            $claimed = Website::query()->whereKey($website->id)
+                ->where('pairing_token_hash', $candidateHash)
+                ->where('pairing_token_expires_at', '>', now())
+                ->update(['pairing_token_hash' => null, 'pairing_token_expires_at' => null]);
+            abort_unless($claimed === 1, 401, 'Invalid or expired pairing credentials.');
+
+            $website->forceFill([
+                'pairing_token_hash' => null,
+                'site_secret' => $validated['connection_secret'],
+                'pairing_token_expires_at' => null,
+                'connection_status' => Website::STATUS_CONNECTED,
+                'last_connected_at' => now(),
+                'last_health_check_at' => now(),
+                'last_error' => null,
+                'wp_version' => $validated['wp_version'] ?? $website->wp_version,
+                'plugin_version' => $validated['plugin_version'] ?? $website->plugin_version,
+                'php_version' => $validated['php_version'] ?? $website->php_version,
+                'is_https' => (bool) ($validated['is_https'] ?? str_starts_with(strtolower($validated['site_url']), 'https://')),
+            ]);
+            $website->applyInventoryPayload($request->only(['installed_plugins', 'installed_themes', 'wp_new_version']));
+            $website->applyWpUsersPayload($request->only(['wp_users', 'default_wp_user']));
+            $website->save();
+        });
+
         if (is_array($request->input('recent_logs'))) {
             $this->connector->ingestWordPressLogs($website, $request->input('recent_logs'));
         }
@@ -114,7 +130,6 @@ class PluginCallbackController extends Controller
         return response()->json([
             'status' => 'connected',
             'site_key' => $website->site_key,
-            'site_secret' => $website->site_secret,
             'default_wp_user_id' => $website->default_wp_user_id,
             'default_wp_user_login' => $website->default_wp_user_login,
             'default_wp_role' => $website->default_wp_role,
@@ -132,9 +147,12 @@ class PluginCallbackController extends Controller
      */
     public function autoConnect(Request $request): JsonResponse
     {
+        abort_if(app()->isProduction() && ! $request->isSecure(), 403, 'Connector enrollment requires HTTPS.');
+
         $validated = $request->validate([
             'api_key' => ['nullable', 'string', 'max:512'],
             'registration_key' => ['nullable', 'string', 'max:512'],
+            'connection_secret' => ['nullable', 'regex:/^[a-f0-9]{64}$/D'],
             'admin_email' => ['nullable', 'email', 'max:190'],
             'admin_password' => ['nullable', 'string', 'max:190'],
             'site_name' => ['required', 'string', 'max:150'],
@@ -240,8 +258,18 @@ class PluginCallbackController extends Controller
             ], 403);
         }
 
+        if ($existing && (($matchedCompany && $existing->company_id !== $matchedCompany->id)
+            || ($matchedBranch && $existing->branch_id !== $matchedBranch->id)
+            || ($actor && (! $actor->canAccessCompany($existing->company_id)
+                || ! $actor->canAccessBranch($existing->branch_id, $existing->company_id))))) {
+            return response()->json(['message' => 'The registered website belongs to a different ShieldPass workspace.'], 403);
+        }
+
         $siteKey = $existing ? $existing->site_key : $this->signer->generateSiteKey();
-        $siteSecret = $this->signer->generateSiteSecret();
+        if (empty($validated['connection_secret'])) {
+            return response()->json(['message' => 'Update your ShieldPass connector before enrolling this website.'], 422);
+        }
+        $siteSecret = $validated['connection_secret'];
 
         $resolvedPlatform = (string) ($validated['platform_type'] ?? $existing?->platform_type ?? Website::PLATFORM_WORDPRESS);
         $defaultAdminPath = (string) config("shieldpass.platform_meta.{$resolvedPlatform}.default_admin_path", '/wp-admin/');
@@ -250,8 +278,6 @@ class PluginCallbackController extends Controller
         if ($existing) {
             $mergedConfig = array_merge(is_array($existing->platform_config) ? $existing->platform_config : [], $incomingPlatformConfig);
             $existing->forceFill([
-                'company_id' => $matchedCompany?->id ?? $matchedBranch?->company_id ?? $existing->company_id,
-                'branch_id' => $matchedBranch?->id ?? $existing->branch_id,
                 'name' => $validated['site_name'],
                 'admin_path' => ($validated['admin_path'] ?? null) ?: $defaultAdminPath,
                 'platform_type' => $resolvedPlatform,
@@ -319,7 +345,6 @@ class PluginCallbackController extends Controller
             'status' => 'connected',
             'website_id' => $website->id,
             'site_key' => $website->site_key,
-            'site_secret' => $siteSecret,
             'company_name' => $matchedCompany?->name ?? $website->company?->name,
             'branch_name' => $matchedBranch?->name ?? $website->branch?->name,
             'default_wp_user_id' => $website->default_wp_user_id,

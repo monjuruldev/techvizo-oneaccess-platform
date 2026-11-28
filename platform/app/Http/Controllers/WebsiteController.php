@@ -371,15 +371,23 @@ class WebsiteController extends Controller
 
         return redirect()->route('websites.show', $website)
             ->with('success', $setupHint)
-            ->with('credentials', [
+            ->with('credentials', $website->isWordPressFamily() ? [
                 'website_id' => $website->id,
                 'website_name' => $website->name,
-                'platform_url' => rtrim((string) config('app.url'), '/'),
+                'pairing_code' => $this->wordpressPairingCode($siteKey, $pairingToken),
                 'site_key' => $siteKey,
-                'site_secret' => $siteSecret,
                 'pairing_token' => $pairingToken,
                 'pairing_expires_at' => $website->pairing_token_expires_at?->toIso8601String(),
-            ]);
+            ] : null);
+    }
+
+    private function wordpressPairingCode(string $siteKey, string $token): string
+    {
+        return 'sp_pair_'.$this->signer->base64UrlEncode(json_encode([
+            'url' => rtrim((string) config('app.url'), '/'),
+            'site' => $siteKey,
+            'key' => $token,
+        ], JSON_THROW_ON_ERROR));
     }
 
     public function show(Request $request, Website $website): Response
@@ -988,13 +996,12 @@ class WebsiteController extends Controller
         $result = $this->connector->rotateSiteSecret($website, $actor, $authorizer);
 
         $redirect = back()->with($result['ok'] ? 'success' : 'error', $result['message']);
-        if ($result['ok'] && ! $result['remote_synced'] && ! empty($result['pairing_token'])) {
+        if ($website->isWordPressFamily() && $result['ok'] && ! $result['remote_synced'] && ! empty($result['pairing_token'])) {
             $redirect->with('credentials', [
                 'website_id' => $website->id,
                 'website_name' => $website->name,
-                'platform_url' => rtrim((string) config('app.url'), '/'),
+                'pairing_code' => $this->wordpressPairingCode($website->site_key, $result['pairing_token']),
                 'site_key' => $website->site_key,
-                'site_secret' => $result['site_secret'],
                 'pairing_token' => $result['pairing_token'],
                 'pairing_expires_at' => $website->pairing_token_expires_at?->toIso8601String(),
             ]);
@@ -1039,9 +1046,9 @@ class WebsiteController extends Controller
             $website->refresh();
         }
 
-        $credentialsPayload = $this->buildWpPasswordRevealList($website);
+        $credentialsPayload = $this->buildWpPasswordStatusList($website);
 
-        $this->audit->log('security', 'website.wp_password_revealed', "Revealed stored WordPress password vault for {$website->name} ({$actor->roleLabel()}).", [
+        $this->audit->log('security', 'website.wp_password_revealed', "Reviewed WordPress password status for {$website->name} ({$actor->roleLabel()}).", [
             'actor_id' => $actor->id,
             'website_id' => $website->id,
             'project_id' => $website->project_id,
@@ -1057,12 +1064,11 @@ class WebsiteController extends Controller
             'plugin_version' => $website->plugin_version,
             'credentials' => $credentialsPayload,
             'revealed_at' => now()->toIso8601String(),
-        ]);
+        ])->header('Cache-Control', 'no-store');
     }
 
     /**
-     * On-demand rotation of a specific WordPress user's password so an authorized admin
-     * immediately gets a fresh current WP password synced into the encrypted vault.
+     * Rotate a WordPress user's password and return updated vault metadata.
      */
     public function rotateWpPassword(Request $request, Website $website): JsonResponse
     {
@@ -1109,20 +1115,20 @@ class WebsiteController extends Controller
             'status' => 'rotated',
             'message' => $result['message'],
             'plugin_version' => $website->plugin_version,
-            'credentials' => $this->buildWpPasswordRevealList($website),
-        ]);
+            'credentials' => $this->buildWpPasswordStatusList($website),
+        ])->header('Cache-Control', 'no-store');
     }
 
     /**
-     * Merge synced WordPress users with decrypted vault credentials for authorized reveal responses.
+     * Merge synced WordPress users with vault status and rotation timestamps.
      *
      * @return array<int, array<string, mixed>>
      */
-    private function buildWpPasswordRevealList(Website $website): array
+    private function buildWpPasswordStatusList(Website $website): array
     {
         $storedById = $website->wpCredentials()
             ->orderByDesc('rotated_at')
-            ->get()
+            ->get(['wp_user_id', 'wp_user_login', 'wp_user_email', 'wp_role', 'rotation_reason', 'rotated_at'])
             ->keyBy('wp_user_id');
 
         $rows = [];
@@ -1145,7 +1151,6 @@ class WebsiteController extends Controller
                 'wp_role' => (string) ($wpUser['wp_role'] ?? $cred?->wp_role ?? 'subscriber'),
                 'is_default' => $website->default_wp_user_id === $uid,
                 'has_password' => $cred !== null,
-                'current_password' => $cred?->password_encrypted,
                 'rotation_reason' => $cred?->rotation_reason,
                 'rotated_at' => $cred?->rotated_at?->toIso8601String(),
             ];
@@ -1164,7 +1169,6 @@ class WebsiteController extends Controller
                 'wp_role' => $cred->wp_role ?? '',
                 'is_default' => $website->default_wp_user_id === (int) $cred->wp_user_id,
                 'has_password' => true,
-                'current_password' => $cred->password_encrypted,
                 'rotation_reason' => $cred->rotation_reason,
                 'rotated_at' => $cred->rotated_at?->toIso8601String(),
             ];

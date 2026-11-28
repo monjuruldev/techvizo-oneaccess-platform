@@ -8,14 +8,14 @@
 
 ## 2. Upload & Run the Laravel Web Installer
 
-1. Build (or grab) `dist/shieldpass-laravel-cpanel-installable.zip`.
+1. Run `bash scripts/build-cpanel-installer.sh` to build the installer, update patch, assets and connectors.
 2. In **cPanel → Domains**, create a subdomain (e.g., `shieldpass.example.com`) and point its Document Root to `.../shieldpass/public` *(recommended)*.
    - *Fallback:* If shared cPanel forces the document root to the project folder itself, the included root `.htaccess` automatically blocks sensitive directories (`.env`, `storage/`, `vendor/`) and routes traffic to `public/`.
 3. Upload `shieldpass-laravel-cpanel-installable.zip` via **cPanel File Manager** and extract it into `.../shieldpass/`.
-4. Ensure `storage/` and `bootstrap/cache/` are writable (`755` or `775`).
+4. Ensure the application root, `storage/` and `bootstrap/cache/` are writable by PHP. The first request generates a unique encryption key and writes `.env` before opening the installer.
 5. Open `https://shieldpass.example.com/install` in your browser and complete the 4 steps:
    - **Step 1:** Verify PHP version, extensions, and directory permissions.
-   - **Step 2:** Enter your Platform URL & cPanel MySQL credentials (live connection is tested before saving `.env` and generating `APP_KEY`).
+   - **Step 2:** Enter your Platform URL & cPanel MySQL credentials (the installer tests the connection before saving it in `.env`).
    - **Step 3:** Run production database migrations.
    - **Step 4:** Create your initial **Super Administrator** account. Submitting locks `/install` permanently (`storage/app/installed.lock` → `/install` returns 404).
 
@@ -47,3 +47,11 @@ This powers:
 - In **System Settings**, enable **Require 2FA for Super Administrators & Administrators** (or All Employees).
 - Keep **Enforce HTTPS-Only Communication** enabled in **Integration Settings**.
 - Schedule automated daily MySQL backups in cPanel / JetBackup.
+
+## Updating an existing installation
+
+The update patch includes application files and migrations. Back up the current installation, extract it into the application root and run `php artisan migrate --force`. The built-in Git and ZIP updater uses an OS lock held for the entire update. The shared storage path must support file locking when serving an application on more than one worker.
+
+For installations from an older ZIP that shipped an application key, rotate the key on the destination in a controlled change. Put the old key in `APP_PREVIOUS_KEYS`, set a fresh `APP_KEY`, rebuild config caches, and re-encrypt stored application credentials before removing the previous key. Verify connector operations and database backups before the rollout. Expect existing sessions to require a fresh sign-in.
+
+Use the matching connector releases on client sites before enrolling new systems. Updated connectors generate signing keys locally and require HTTPS for enrollment. Previously connected installations can continue using their existing signing keys.

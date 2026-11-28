@@ -372,7 +372,7 @@ export default function WebsitesShow({
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-semibold text-indigo-900 hover:bg-indigo-100"
                         >
                             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Show WP Password</span>
+                            <span>WordPress Password Vault</span>
                         </button>
                     )}
 
@@ -754,7 +754,7 @@ export default function WebsitesShow({
                                 >
                                     <Eye className="h-4 w-4" aria-hidden="true" />
                                     <span>
-                                        Show WP Passwords
+                                        WordPress Password Vault
                                         {website.wp_credentials_count > 0 ? ` (${website.wp_credentials_count})` : ''}
                                     </span>
                                 </button>

@@ -15,7 +15,7 @@ Connect Laravel 10, 11, 12, and 13 applications (including **Filament**, **Larav
      { "type": "path", "url": "packages/shieldpass-laravel" }
    ]
    ```
-4. Require the package, migrate the replay-protection table, and auto-connect with your `sp_api_...` key:
+4. Require the package, run the migrations for replay protection and encrypted connector state, and auto-connect with your `sp_api_...` key:
    ```bash
    composer require shieldpass/laravel-connect:@dev
    php artisan migrate
@@ -30,3 +30,5 @@ Connect Laravel 10, 11, 12, and 13 applications (including **Filament**, **Larav
 - **SSO Callback:** `POST /shieldpass/sso/callback` (CSRF-exempt; strictly verified by HMAC-SHA256 signature + atomic `shieldpass_used_tokens` JTI consumption)
 - **Signed Management API:** `POST /shieldpass/v1/{verify,health,revoke,restore,provision-user,rotate-secret,disconnect}`
 - **Instant Revocation:** Deletes DB `sessions` rows, deletes Sanctum `personal_access_tokens`, rotates `remember_token`, and sets `is_active = false` if present.
+
+The connector stores new credentials and rotations in the encrypted connection record. Upgrading installations can keep their existing environment settings until they reconnect, rotate, or disconnect. Run the package migrations before those operations.

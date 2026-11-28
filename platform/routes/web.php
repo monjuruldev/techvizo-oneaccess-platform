@@ -3,6 +3,7 @@
 use App\Http\Controllers\AccessRequestController;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\TwoFactorController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\CodeCheckController;
@@ -57,6 +58,10 @@ Route::prefix('shopify')->name('shopify.')->group(function (): void {
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
     Route::post('/login', [LoginController::class, 'store'])->name('login.store');
+    Route::get('/forgot-password', [PasswordResetController::class, 'requestForm'])->name('password.request');
+    Route::post('/forgot-password', [PasswordResetController::class, 'send'])->middleware('throttle:5,1')->name('password.email');
+    Route::get('/reset-password/{token}', [PasswordResetController::class, 'resetForm'])->name('password.reset');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1')->name('password.update');
 });
 
 // Authenticated Routes (before 2FA challenge completion)
@@ -283,7 +288,6 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::put('/settings/github', [SystemSettingsController::class, 'saveGitHubConfig'])->name('settings.github.save');
         Route::post('/settings/github/check', [SystemSettingsController::class, 'checkGitHubUpdate'])->name('settings.github.check');
         Route::post('/settings/github/update', [SystemSettingsController::class, 'runGitHubUpdate'])->name('settings.github.update');
-        Route::post('/settings/github/unlock', [SystemSettingsController::class, 'unlockGitHubUpdater'])->name('settings.github.unlock');
         Route::post('/settings/github/rotate-webhook', [SystemSettingsController::class, 'rotateGitHubWebhookSecret'])->name('settings.github.rotate-webhook');
     });
 });

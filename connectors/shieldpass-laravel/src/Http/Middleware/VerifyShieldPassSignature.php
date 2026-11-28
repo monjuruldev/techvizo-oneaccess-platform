@@ -4,24 +4,27 @@ namespace ShieldPass\LaravelConnect\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use ShieldPass\LaravelConnect\Support\ConnectionStore;
 use ShieldPass\LaravelConnect\Support\ShieldPassCrypto;
 use Symfony\Component\HttpFoundation\Response;
 
 class VerifyShieldPassSignature
 {
-    public function __construct(private readonly ShieldPassCrypto $crypto) {}
+    public function __construct(private readonly ShieldPassCrypto $crypto, private readonly ConnectionStore $connections) {}
 
-    public function handle(Request $request, Closure $next, string $allowHttp = 'false'): Response
+    public function handle(Request $request, Closure $next, string $allowHttp = 'false', string $requireTls = 'false'): Response
     {
-        $configuredSiteKey = (string) config('shieldpass-connect.site_key', '');
-        $configuredSecret = (string) config('shieldpass-connect.site_secret', '');
+        $connection = $this->connections->current();
+        $configuredSiteKey = $connection['site_key'];
+        $configuredSecret = $connection['site_secret'];
 
         if ($configuredSiteKey === '' || $configuredSecret === '') {
             return response()->json(['message' => 'ShieldPass Laravel Connect is not configured.'], 401);
         }
 
         $requireHttps = (bool) config('shieldpass-connect.require_https', true);
-        if ($allowHttp !== 'true' && $requireHttps && ! $this->crypto->isHttpsRequest($request)) {
+        if (($requireTls === 'true' && ! $request->isSecure())
+            || ($allowHttp !== 'true' && $requireHttps && ! $this->crypto->isHttpsRequest($request))) {
             return response()->json(['message' => 'HTTPS is required for ShieldPass requests.'], 403);
         }
 
@@ -61,6 +64,8 @@ class VerifyShieldPassSignature
         if (! $this->crypto->consumeJti($nonceKey, time() + ($skew * 3))) {
             return response()->json(['message' => 'Replayed request nonce rejected.'], 401);
         }
+
+        $request->attributes->set('shieldpass.connection', $connection);
 
         return $next($request);
     }

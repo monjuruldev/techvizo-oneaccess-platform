@@ -38,22 +38,14 @@ foreach ([
     }
 }
 
-// Ensure .env exists and has a valid APP_KEY so EncryptCookies / StartSession never throw MissingAppKeyException on /install
-$envFile = $shieldpassBaseDir.'/.env';
-$envExample = $shieldpassBaseDir.'/.env.example';
-if (! is_file($envFile) && is_file($envExample)) {
-    @copy($envExample, $envFile);
-}
-if (is_file($envFile) && is_writable($envFile)) {
-    $envContent = (string) @file_get_contents($envFile);
-    if (! preg_match('/^APP_KEY=\S+/m', $envContent)) {
-        $generatedKey = 'base64:'.base64_encode(random_bytes(32));
-        if (preg_match('/^APP_KEY=.*$/m', $envContent)) {
-            $envContent = (string) preg_replace('/^APP_KEY=.*$/m', 'APP_KEY='.$generatedKey, $envContent, 1);
-        } else {
-            $envContent .= "\nAPP_KEY=".$generatedKey."\n";
-        }
-        @file_put_contents($envFile, $envContent);
+// Initialize a per-install key before encrypted cookies and sessions are used.
+if (! is_file($shieldpassBaseDir.'/storage/app/installed.lock') && ! getenv('APP_KEY')) {
+    try {
+        (require $shieldpassBaseDir.'/bootstrap/installer-environment.php')($shieldpassBaseDir);
+    } catch (RuntimeException) {
+        http_response_code(503);
+        echo 'ShieldPass could not initialize its environment. Check write permissions on the application directory and storage.';
+        exit;
     }
 }
 

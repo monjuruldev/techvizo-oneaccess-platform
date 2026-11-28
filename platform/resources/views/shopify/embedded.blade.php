@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <title>ShieldPass Connect — Shopify App</title>
+    @if(!empty($appBridgeClientId))
+        <meta name="shopify-api-key" content="{{ $appBridgeClientId }}">
+        <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
+    @endif
     <style>
         :root { color-scheme: light; }
         * { box-sizing: border-box; }
@@ -58,7 +62,7 @@
                     <span class="badge badge-ok">● Connected to ShieldPass</span>
                 @elseif($website)
                     <span class="badge badge-warn">● {{ ucfirst($website->connection_status) }}</span>
-                @else
+                @elseif(empty($appBridgeClientId))
                     <span class="badge badge-err">Not Connected</span>
                 @endif
             </div>
@@ -103,6 +107,12 @@
                         Open in ShieldPass &rarr;
                     </a>
                 </div>
+            @elseif(!empty($appBridgeClientId))
+                <h1>Open ShieldPass in Shopify Admin</h1>
+                <p style="margin-top:6px;">Use the ShieldPass Connect app in Shopify Admin to view the store’s connection and activity.</p>
+                @if($shopDomain !== '')
+                    <p style="margin-top:12px;"><a class="btn" href="https://{{ $shopDomain }}/admin" target="_top">Open Shopify Admin</a></p>
+                @endif
             @else
                 <h1>Connect Your Shopify Store</h1>
                 <p style="margin-top:6px;">
@@ -136,5 +146,29 @@
             </section>
         @endif
     </main>
+@if(!empty($appBridgeClientId))
+    <script>
+        (async () => {
+            if (window.top === window.self) return;
+            try {
+                const token = await window.shopify.idToken();
+                const response = await fetch(location.pathname + location.search, {
+                    headers: { Authorization: 'Bearer ' + token },
+                    credentials: 'omit',
+                    cache: 'no-store',
+                });
+                if (!response.ok) throw new Error('Unable to verify Shopify session');
+                const documentWithStore = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const store = documentWithStore.querySelector('main');
+                if (store) document.querySelector('main').replaceWith(store);
+            } catch {
+                const error = document.createElement('p');
+                error.setAttribute('role', 'alert');
+                error.textContent = 'ShieldPass could not verify this Shopify session. Reopen the app in Shopify Admin.';
+                document.querySelector('main').append(error);
+            }
+        })();
+    </script>
+@endif
 </body>
 </html>

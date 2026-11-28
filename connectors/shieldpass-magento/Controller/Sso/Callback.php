@@ -141,9 +141,10 @@ class Callback implements HttpPostActionInterface, CsrfAwareActionInterface
         $path = '/api/v1/plugin/confirm-login';
         $rawBody = json_encode([
             'jti' => $jti,
+            'outcome' => 'consumed',
             'wp_user_id' => $adminUserId,
             'wp_user_login' => $username,
-            'ip_address' => (string) $this->request->getClientIp(),
+            'client_ip' => (string) $this->request->getClientIp(),
             'user_agent' => substr((string) $this->request->getHeader('User-Agent'), 0, 255),
         ], JSON_UNESCAPED_SLASHES);
 

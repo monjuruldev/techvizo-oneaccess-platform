@@ -597,10 +597,10 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                 <div className="border-b border-zinc-200/70 bg-white px-4 py-4 lg:hidden">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                            <h1 className="text-lg font-semibold tracking-tight text-zinc-950">{title}</h1>
-                            {subtitle && <p className="mt-0.5 text-xs text-zinc-500">{subtitle}</p>}
+                            <h1 className="wrap-anywhere text-lg font-semibold tracking-tight text-zinc-950">{title}</h1>
+                            {subtitle && <p className="mt-0.5 wrap-anywhere text-xs text-zinc-500">{subtitle}</p>}
                         </div>
-                        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+                        {actions && <div className="flex w-full min-w-0 flex-wrap items-center gap-2">{actions}</div>}
                     </div>
                 </div>
 
@@ -691,11 +691,11 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                                         One-Time WordPress Integration Credentials — {flash.credentials.website_name}
                                     </h2>
                                     <p className="mt-0.5 text-xs text-zinc-600">
-                                        Or copy your single ShieldPass API Key from Integration Settings to auto-connect directly from WordPress.
+                                        Paste this code into the ShieldPass Connect plugin on the registered WordPress site.
                                     </p>
                                 </div>
                                 <a
-                                    href="/integrations/plugin/download"
+                                    href="/wp-plugin/download"
                                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800"
                                 >
                                     <Plug className="h-3.5 w-3.5" aria-hidden="true" />
@@ -705,10 +705,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
 
                             <div className="mt-4 grid gap-3 md:grid-cols-2">
                                 {[
-                                    ['Platform URL', 'platform_url', flash.credentials.platform_url],
-                                    ['Site Key', 'site_key', flash.credentials.site_key],
-                                    ['One-Time Pairing Token', 'pairing_token', flash.credentials.pairing_token],
-                                    ['Site Secret', 'site_secret', flash.credentials.site_secret],
+                                    ['Pairing Code', 'pairing_code', flash.credentials.pairing_code],
                                 ].map(([label, key, val]) => (
                                     <div key={key} className="rounded-xl border border-sky-200/70 bg-white p-3">
                                         <div className="flex items-center justify-between">

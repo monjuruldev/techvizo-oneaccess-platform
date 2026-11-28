@@ -4,7 +4,7 @@ return [
     'platform_name' => in_array(trim((string) env('APP_NAME', '')), ['', 'Laravel'], true)
         ? 'ShieldPass'
         : env('APP_NAME', 'ShieldPass'),
-    'plugin_version' => '1.3.0',
+    'plugin_version' => '1.3.1',
     'plugin_zip_path' => storage_path('app/plugins/shieldpass-connect.zip'),
     'bundled_plugin_zip_path' => resource_path('plugins/shieldpass-connect.zip'),
     'installer_lock_path' => storage_path('app/installed.lock'),
@@ -14,7 +14,7 @@ return [
             'name' => 'ShieldPass Laravel Connect',
             'slug' => 'shieldpass-laravel-connect',
             'package' => 'shieldpass/laravel-connect',
-            'version' => '1.0.0',
+            'version' => '1.0.1',
             'requires_php' => '8.2',
             'supports' => 'Laravel 10, 11, 12, 13 (Filament, Nova, Jetstream, Breeze)',
             'zip_path' => resource_path('connectors/shieldpass-laravel-connect.zip'),
@@ -26,7 +26,7 @@ return [
             'slug' => 'shieldpass-magento-connect',
             'package' => 'shieldpass/magento2-connect',
             'module' => 'ShieldPass_Connect',
-            'version' => '1.0.0',
+            'version' => '1.0.1',
             'requires_php' => '8.1',
             'supports' => 'Magento Open Source & Adobe Commerce 2.4.x',
             'zip_path' => resource_path('connectors/shieldpass-magento-connect.zip'),

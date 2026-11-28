@@ -278,7 +278,9 @@ class HandleInertiaRequests extends Middleware
                 'error' => fn () => $request->session()->get('error'),
                 'warning' => fn () => $request->session()->get('warning'),
                 'registration_submitted' => fn () => $request->session()->get('registration_submitted'),
-                'credentials' => fn () => $request->session()->get('credentials'),
+                'credentials' => fn () => is_array($credentials = $request->session()->get('credentials'))
+                    ? \Illuminate\Support\Arr::only($credentials, ['website_id', 'website_name', 'pairing_code', 'pairing_expires_at'])
+                    : null,
                 'recovery_codes' => fn () => $request->session()->get('recovery_codes'),
                 'temp_password' => fn () => $request->session()->get('temp_password'),
             ],

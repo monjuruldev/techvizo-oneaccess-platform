@@ -8,7 +8,7 @@ export default function SettingsTabsLayout({
     return (
         <div className="grid gap-6 lg:grid-cols-[248px_minmax(0,1fr)] lg:items-start">
             {/* Left-Side Category Navigation Rail (horizontal pill bar on mobile, vertical sticky card on desktop) */}
-            <aside aria-label="Settings categories" className="lg:sticky lg:top-24">
+            <aside aria-label="Settings categories" className="min-w-0 lg:sticky lg:top-24">
                 <div className="rounded-2xl border border-zinc-200/80 bg-white p-2 shadow-2xs">
                     <p className="hidden px-3 pt-2 pb-2 text-[10px] font-semibold tracking-wider text-zinc-400 uppercase lg:block">
                         Categories

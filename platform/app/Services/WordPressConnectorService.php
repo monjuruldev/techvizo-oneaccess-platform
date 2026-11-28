@@ -320,7 +320,7 @@ class WordPressConnectorService
     /**
      * Rotate a website's encryption secret without disconnecting an active WordPress site.
      *
-     * @return array{ok: bool, remote_synced: bool, message: string, site_secret?: string, pairing_token?: string}
+     * @return array{ok: bool, remote_synced: bool, message: string, pairing_token?: string}
      */
     public function rotateSiteSecret(Website $website, ?User $actor = null, ?User $authorizer = null): array
     {
@@ -340,17 +340,18 @@ class WordPressConnectorService
                 $remoteResult = $this->sendSignedPost($website, $website->restEndpointPath('rotate-secret'), [
                     'site_key' => $website->site_key,
                     'new_secret' => $newSecret,
-                ], allowHttpFallback: true);
-            } catch (\Throwable $e) {
+                ], credentialsInBody: true);
+            } catch (\Throwable) {
                 $remoteResult = [
                     'ok' => false,
                     'latency_ms' => 0,
                     'data' => [],
-                    'error' => $e->getMessage(),
+                    'error' => 'Credential rotation request failed.',
                 ];
             }
 
-            if (! $remoteResult['ok']) {
+            if (! $remoteResult['ok'] || ($remoteResult['data']['status'] ?? null) !== 'rotated') {
+                $remoteResult['error'] = $remoteResult['error'] ?: 'The connector did not acknowledge the new key.';
                 $this->audit->log('security', 'website.credentials_rotate_aborted', "Aborted secret rotation for {$website->name} to avoid disconnecting the live site: {$remoteResult['error']}", [
                     'actor_id' => $actor?->id,
                     'website_id' => $website->id,
@@ -393,7 +394,6 @@ class WordPressConnectorService
                 'ok' => true,
                 'remote_synced' => true,
                 'message' => "Site secret rotated on both ShieldPass and {$website->name}. Website remains connected seamlessly.",
-                'site_secret' => $newSecret,
             ];
         }
 
@@ -428,7 +428,6 @@ class WordPressConnectorService
             'ok' => true,
             'remote_synced' => false,
             'message' => 'Integration credentials rotated without changing connection status. Use these credentials when pairing WordPress.',
-            'site_secret' => $newSecret,
             'pairing_token' => $pairingToken,
         ];
     }
@@ -808,10 +807,10 @@ class WordPressConnectorService
      * @param  array<string, mixed>  $payload
      * @return array{ok: bool, latency_ms: int, data: array<string, mixed>, error: string}
      */
-    private function sendSignedPost(Website $website, string $path, array $payload, bool $allowHttpFallback = false): array
+    private function sendSignedPost(Website $website, string $path, array $payload, bool $allowHttpFallback = false, bool $credentialsInBody = false): array
     {
         $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
-        if ($requireHttps && ! $allowHttpFallback && ! str_starts_with(strtolower($website->url), 'https://')) {
+        if (($credentialsInBody || ($requireHttps && ! $allowHttpFallback)) && ! str_starts_with(strtolower($website->url), 'https://')) {
             return [
                 'ok' => false,
                 'latency_ms' => 0,
@@ -864,7 +863,8 @@ class WordPressConnectorService
                     $targetUrl,
                     fn (): array => $this->signer->buildRequestHeaders($website->site_key, $siteSecret, 'POST', $path, $rawBody),
                     $rawBody,
-                    $hopTimeout
+                    $hopTimeout,
+                    $credentialsInBody,
                 );
 
                 $latencyMs = (int) round((microtime(true) - $start) * 1000);
@@ -882,7 +882,7 @@ class WordPressConnectorService
 
                 $errorMsg = (is_array($json) ? ($json['message'] ?? $json['error'] ?? null) : null)
                     ?? ('HTTP '.$response->status().' from WordPress plugin.');
-                $lastError = (string) $errorMsg;
+                $lastError = $credentialsInBody ? 'Credential rotation returned HTTP '.$response->status().'.' : (string) $errorMsg;
 
                 $shouldRetry = $index < (count($candidateUrls) - 1) && (
                     in_array($response->status(), [301, 302, 303, 307, 308, 401, 403, 404, 405, 500, 502, 503], true)
@@ -899,7 +899,7 @@ class WordPressConnectorService
                 }
             } catch (\Throwable $e) {
                 $totalLatency = (int) round((microtime(true) - $start) * 1000);
-                $lastError = 'Connection error: '.$e->getMessage();
+                $lastError = $credentialsInBody ? 'Secure credential rotation connection failed.' : 'Connection error: '.$e->getMessage();
             }
         }
 
@@ -916,9 +916,10 @@ class WordPressConnectorService
      *
      * @param  callable(): array<string, string>  $headerBuilder
      */
-    private function postPreservingMethodOnRedirects(string $url, callable $headerBuilder, string $rawBody, int $timeout): \Illuminate\Http\Client\Response
+    private function postPreservingMethodOnRedirects(string $url, callable $headerBuilder, string $rawBody, int $timeout, bool $sameHttpsOrigin = false): \Illuminate\Http\Client\Response
     {
         $currentUrl = $url;
+        $origin = \GuzzleHttp\Psr7\Uri::fromParts(parse_url($url));
 
         for ($hop = 0; $hop < 3; $hop++) {
             $headers = $headerBuilder();
@@ -936,6 +937,14 @@ class WordPressConnectorService
 
             if ($hop < 2 && $location !== '' && in_array($status, [301, 302, 303, 307, 308], true)) {
                 $currentUrl = $this->resolveRedirectUrl($currentUrl, $location);
+                if ($sameHttpsOrigin) {
+                    $target = new \GuzzleHttp\Psr7\Uri($currentUrl);
+                    if ($target->getScheme() !== 'https' || $target->getHost() !== $origin->getHost()
+                        || $target->getPort() !== $origin->getPort() || $target->getUserInfo() !== '') {
+                        throw new \RuntimeException('Credential rotation requires a same-origin HTTPS redirect.');
+                    }
+                }
+
                 continue;
             }
 

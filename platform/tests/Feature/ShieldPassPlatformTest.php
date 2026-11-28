@@ -145,9 +145,11 @@ class ShieldPassPlatformTest extends TestCase
         $creds = session('credentials');
         $this->assertNotEmpty($creds['site_key']);
         $this->assertNotEmpty($creds['pairing_token']);
+        $this->assertArrayNotHasKey('site_secret', $creds);
 
         // WordPress plugin pairs once using one-time pairing token
         $pairResp = $this->postJson('/api/v1/plugin/pair', [
+            'connection_secret' => str_repeat('a', 64),
             'site_key' => $creds['site_key'],
             'pairing_token' => $creds['pairing_token'],
             'site_url' => 'https://acme-shop.example.com',
@@ -158,10 +160,11 @@ class ShieldPassPlatformTest extends TestCase
         ]);
 
         $pairResp->assertOk();
-        $pairResp->assertJsonPath('status', 'connected');
+        $pairResp->assertJsonPath('status', 'connected')->assertJsonMissingPath('site_secret');
 
         // Reusing the same pairing token is rejected
         $pairReplay = $this->postJson('/api/v1/plugin/pair', [
+            'connection_secret' => str_repeat('a', 64),
             'site_key' => $creds['site_key'],
             'pairing_token' => $creds['pairing_token'],
             'site_url' => 'https://acme-shop.example.com',
@@ -421,6 +424,7 @@ class ShieldPassPlatformTest extends TestCase
 
         // Developer credentials cannot auto-connect a website
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'admin_email' => $dev->email,
             'admin_password' => 'StrongPass123!',
             'site_name' => 'Dev Blocked Site',
@@ -429,6 +433,7 @@ class ShieldPassPlatformTest extends TestCase
 
         // Valid Registration Key auto-registers site + syncs plugins, themes & core update
         $connectResp = $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => 'sp_reg_test_secret_key',
             'site_name' => 'Client Shop Live',
             'site_url' => 'https://shop-live.example.com',
@@ -460,6 +465,7 @@ class ShieldPassPlatformTest extends TestCase
 
         // Reconnect attempt while connected is blocked (409 Conflict)
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => 'sp_reg_test_secret_key',
             'site_name' => 'Client Shop Live',
             'site_url' => 'https://shop-live.example.com',
@@ -471,6 +477,7 @@ class ShieldPassPlatformTest extends TestCase
             ->post("/websites/{$site->id}/disconnect")->assertRedirect();
 
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'admin_email' => $admin->email,
             'admin_password' => 'StrongPass123!',
             'site_name' => 'Client Shop Live',
@@ -893,21 +900,21 @@ class ShieldPassPlatformTest extends TestCase
         $this->assertSame(Website::STATUS_DISCONNECTED, $site->fresh()->connection_status);
     }
 
-    public function test_super_admin_can_clear_stuck_github_updater_lock(): void
+    public function test_active_github_updater_lock_survives_cache_clear_and_releases_with_its_handle(): void
     {
-        $superAdmin = $this->createUser(User::ROLE_SUPER_ADMIN);
-        $lock = Cache::lock('shieldpass.platform_update', 90);
-        $this->assertTrue($lock->get());
+        $updater = app(\App\Services\GitHubPlatformUpdater::class);
+        $lock = fopen(storage_path('app/platform-update.lock'), 'c');
+        $this->assertTrue(flock($lock, LOCK_EX | LOCK_NB));
 
-        $this->actingAs($superAdmin)
-            ->withSession(['shieldpass_2fa_verified' => true])
-            ->post('/settings/github/unlock')
-            ->assertRedirect()
-            ->assertSessionHas('success');
+        try {
+            Cache::flush();
+            $this->assertTrue($updater->isUpdateLocked());
+            $this->assertSame('Another platform update is already running.', $updater->runUpdate()['message']);
+        } finally {
+            fclose($lock);
+        }
 
-        $newLock = Cache::lock('shieldpass.platform_update', 90);
-        $this->assertTrue($newLock->get());
-        $newLock->release();
+        $this->assertFalse($updater->isUpdateLocked());
     }
 
     public function test_all_secret_rotations_require_super_admin_password_and_keep_connected_sites_online(): void
@@ -1391,6 +1398,7 @@ class ShieldPassPlatformTest extends TestCase
 
         // 1. Auto-connect syncs all existing WP users and marks connecting user as Default SSO Login User
         $resp = $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => $regKey,
             'site_name' => 'Synced Agency WP',
             'site_url' => 'https://synced-agency.example.com',
@@ -1915,6 +1923,7 @@ class ShieldPassPlatformTest extends TestCase
         $oldKey = $branchA->encodedApiKey();
 
         $res = $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => $oldKey,
             'site_url' => 'https://alpha-auto.example.com',
             'site_name' => 'Alpha Auto Site',
@@ -1944,12 +1953,14 @@ class ShieldPassPlatformTest extends TestCase
         $this->assertNotSame($oldKey, $newKey);
 
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => $oldKey,
             'site_url' => 'https://rejected-old-key.example.com',
             'site_name' => 'Rejected Site',
         ])->assertStatus(403);
 
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => $newKey,
             'site_url' => 'https://accepted-new-key.example.com',
             'site_name' => 'Accepted Site',
@@ -2490,6 +2501,7 @@ class ShieldPassPlatformTest extends TestCase
         // 1. Company API Key auto-connects site to Company (branch_id = null)
         $companyApiKey = $company->encodedApiKey();
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => $companyApiKey,
             'site_name' => 'Nova HQ Site',
             'site_url' => 'https://hq.nova.test',
@@ -2505,6 +2517,7 @@ class ShieldPassPlatformTest extends TestCase
         // 2. Branch API Key auto-connects site to Company AND Branch
         $branchApiKey = $branch->encodedApiKey();
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => $branchApiKey,
             'site_name' => 'Nova West Site',
             'site_url' => 'https://west.nova.test',
@@ -2519,6 +2532,7 @@ class ShieldPassPlatformTest extends TestCase
 
         // 3. 3rd site exceeds company max_websites = 2 and is rejected with 403
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => $companyApiKey,
             'site_name' => 'Nova Overflow Site',
             'site_url' => 'https://overflow.nova.test',
@@ -2532,6 +2546,7 @@ class ShieldPassPlatformTest extends TestCase
             ->assertSessionHas('success');
 
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => $companyApiKey,
             'site_name' => 'Old Key Site',
             'site_url' => 'https://oldkey.nova.test',
@@ -2560,11 +2575,13 @@ class ShieldPassPlatformTest extends TestCase
 
         // Both Company key and Branch key are rejected while parent Company is suspended
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => $rotatedKey,
             'site_name' => 'Blocked Co Site',
             'site_url' => 'https://blocked-co.nova.test',
         ])->assertForbidden();
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => $branchApiKey,
             'site_name' => 'Blocked Br Site',
             'site_url' => 'https://blocked-br.nova.test',
@@ -2998,6 +3015,7 @@ class ShieldPassPlatformTest extends TestCase
 
         // Auto-connect for Company A also receives the synced Global policy
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => $companyA->encodedApiKey(),
             'site_name' => 'Alpha Auto Sync',
             'site_url' => 'https://autosync.alpha-sec.test',
@@ -3228,7 +3246,8 @@ class ShieldPassPlatformTest extends TestCase
                 ->assertOk()
                 ->assertJsonPath('credentials.0.wp_user_login', 'wpadmin')
                 ->assertJsonPath('credentials.0.has_password', true)
-                ->assertJsonPath('credentials.0.current_password', $plainWpPass)
+                ->assertJsonMissingPath('credentials.0.current_password')
+                ->assertDontSee($plainWpPass)
                 ->assertJsonPath('credentials.1.wp_user_login', 'wpeditor')
                 ->assertJsonPath('credentials.1.has_password', false);
         }
@@ -3284,7 +3303,9 @@ class ShieldPassPlatformTest extends TestCase
             ->assertJsonPath('status', 'rotated')
             ->assertJsonPath('credentials.1.wp_user_login', 'wpeditor')
             ->assertJsonPath('credentials.1.has_password', true)
-            ->assertJsonPath('credentials.1.current_password', $freshEditorPass);
+            ->assertJsonMissingPath('credentials.1.current_password')
+            ->assertDontSee($freshEditorPass);
+        $this->assertSame($freshEditorPass, $siteA->wpCredentials()->where('wp_user_id', 2)->firstOrFail()->password_encrypted);
     }
 
     public function test_outdated_wp_plugin_returns_upgrade_guidance_on_rotate(): void
@@ -5579,6 +5600,7 @@ class ShieldPassPlatformTest extends TestCase
 
         // 1. Auto-connect Laravel app via CLI payload
         $connectResp = $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'api_key' => $portableKey,
             'site_name' => 'Client SaaS Laravel App',
             'site_url' => 'https://saas.client-laravel.test',
@@ -5666,6 +5688,7 @@ class ShieldPassPlatformTest extends TestCase
 
         // 1. Auto-connect Adobe Commerce store using ShieldPass_Connect module
         $this->postJson('/api/v1/plugin/auto-connect', [
+            'connection_secret' => str_repeat('a', 64),
             'registration_key' => 'sp_reg_magento_key_123',
             'site_name' => 'Enterprise Adobe Commerce',
             'site_url' => 'https://commerce.enterprise-client.test',
@@ -5840,7 +5863,7 @@ class ShieldPassPlatformTest extends TestCase
         $cbParams['hmac'] = hash_hmac('sha256', $hmacMessage, $clientSecret);
 
         $cbResp = $this->get('/shopify/callback?'.http_build_query($cbParams));
-        $cbResp->assertRedirect();
+        $cbResp->assertRedirect()->assertSessionHas('shopify_install_receipt', 'acme-oauth.myshopify.com');
         $this->assertStringContainsString('/shopify/app?', (string) $cbResp->headers->get('Location'));
 
         $store = Website::query()->where('url', 'https://acme-oauth.myshopify.com')->firstOrFail();
@@ -5861,6 +5884,42 @@ class ShieldPassPlatformTest extends TestCase
         );
         $embeddedResp->assertSee('ShieldPass');
         $embeddedResp->assertSee('acme-oauth.myshopify.com');
+        $embeddedResp->assertDontSee('Shopify Agency Co')
+            ->assertDontSee('Acme OAuth Flagship')
+            ->assertHeaderMissing('X-Frame-Options');
+
+        $signer = app(SigningService::class);
+        $header = $signer->base64UrlEncode(json_encode(['alg' => 'HS256']));
+        $payload = $signer->base64UrlEncode(json_encode([
+            'iss' => 'https://acme-oauth.myshopify.com/admin',
+            'dest' => 'https://acme-oauth.myshopify.com',
+            'aud' => 'shp_client_demo_12345',
+            'nbf' => time() - 1,
+            'exp' => time() + 60,
+            'sub' => '111',
+        ]));
+        $signature = $signer->base64UrlEncode(hash_hmac('sha256', "{$header}.{$payload}", $clientSecret, true));
+        $this->get('/shopify/app?shop=acme-oauth.myshopify.com', ['Authorization' => "Bearer {$header}.{$payload}.{$signature}"])
+            ->assertOk()->assertSee('Shopify Agency Co')->assertSee('Shopify Plus');
+
+        $otherCompany = Company::query()->create([
+            'name' => 'Other Shopify workspace',
+            'code' => 'SHPOTHER',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'sp_company_other_shopify_key',
+        ]);
+        $retry = $this->get('/shopify/install?shop=acme-oauth.myshopify.com&key='.urlencode($otherCompany->encodedApiKey()));
+        parse_str((string) parse_url((string) $retry->headers->get('Location'), PHP_URL_QUERY), $retryQuery);
+        $retryParams = [
+            'code' => 'merchant_reinstallation_fixture',
+            'shop' => 'acme-oauth.myshopify.com',
+            'state' => $retryQuery['state'],
+            'timestamp' => (string) time(),
+        ];
+        $retryParams['hmac'] = hash_hmac('sha256', urldecode(http_build_query($retryParams)), $clientSecret);
+        $this->get('/shopify/callback?'.http_build_query($retryParams))->assertForbidden();
+        $this->assertSame($company->id, $store->fresh()->company_id);
+
 
         // 6. Shopify Admin Webhooks: reject invalid HMAC, accept valid shop/update, themes/publish, and app/uninstalled
         $this->postJson('/api/v1/shopify/webhooks', ['id' => 1], [

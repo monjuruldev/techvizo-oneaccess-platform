@@ -165,34 +165,4 @@ class ShieldPassCrypto
 
         return $payload;
     }
-
-    /**
-     * Safely update or append key=value entries in the host Laravel application's .env file.
-     *
-     * @param  array<string, string>  $pairs
-     */
-    public function updateEnvFile(array $pairs): bool
-    {
-        $envPath = base_path('.env');
-        if (! is_file($envPath) || ! is_writable($envPath)) {
-            return false;
-        }
-
-        $content = (string) file_get_contents($envPath);
-
-        foreach ($pairs as $key => $value) {
-            $formatted = preg_match('/\s|#|"|\'/', $value)
-                ? '"'.str_replace(['\\', '"'], ['\\\\', '\\"'], $value).'"'
-                : $value;
-
-            $pattern = '/^'.preg_quote($key, '/').'=.*$/m';
-            if (preg_match($pattern, $content)) {
-                $content = (string) preg_replace($pattern, "{$key}={$formatted}", $content, 1);
-            } else {
-                $content = rtrim($content, "\r\n")."\n{$key}={$formatted}\n";
-            }
-        }
-
-        return file_put_contents($envPath, $content, LOCK_EX) !== false;
-    }
 }

@@ -26,3 +26,13 @@ Connect **Magento Open Source 2.4.x** and **Adobe Commerce** stores using the of
 ## Option B: Magento 2 REST API Integration Token (Zero Module Install)
 1. In Magento Admin → **System → Extensions → Integrations**, add a new integration with **Stores → Settings** read permission and copy the **Access Token**.
 2. In **ShieldPass → Client Websites → Add Website**, choose **Magento / Adobe Commerce**, select **Magento 2 REST API Token**, enter your custom Admin Frontname and Bearer Token, and click **Verify Connection**.
+
+### Match Magento Admin roles
+
+The connector maps ShieldPass `administrator` to Magento’s built-in `Administrators` role by default. Configure an exact role name before provisioning any other ShieldPass role. For example, map `editor` to a Magento Admin role named `Content Editors`:
+
+```sh
+bin/magento config:set shieldpass_connect/roles/editor 'Content Editors'
+```
+
+If the named role does not exist, provisioning stops. An existing user must already belong to the mapped role.

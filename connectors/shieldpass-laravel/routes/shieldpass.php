@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Support\Facades\Route;
@@ -10,7 +11,7 @@ $prefix = trim((string) config('shieldpass-connect.route_prefix', 'shieldpass'),
 
 // Single-use HMAC-signed SSO handoff (POSTed cross-origin from ShieldPass; protected by signed token + atomic JTI)
 Route::middleware(['web'])
-    ->withoutMiddleware([ValidateCsrfToken::class, VerifyCsrfToken::class])
+    ->withoutMiddleware([PreventRequestForgery::class, ValidateCsrfToken::class, VerifyCsrfToken::class])
     ->post("/{$prefix}/sso/callback", [ShieldPassConnectorController::class, 'ssoCallback'])
     ->name('shieldpass.sso.callback');
 
@@ -27,7 +28,7 @@ Route::prefix("/{$prefix}/v1")->group(function (): void {
     Route::post('/provision-user', [ShieldPassConnectorController::class, 'provisionUser'])
         ->middleware(VerifyShieldPassSignature::class);
     Route::post('/rotate-secret', [ShieldPassConnectorController::class, 'rotateSecret'])
-        ->middleware(VerifyShieldPassSignature::class.':true');
+        ->middleware(VerifyShieldPassSignature::class.':false,true');
     Route::post('/disconnect', [ShieldPassConnectorController::class, 'disconnect'])
         ->middleware(VerifyShieldPassSignature::class.':true');
 });

@@ -10,7 +10,7 @@ use Magento\Framework\Encryption\EncryptorInterface;
 
 class Config
 {
-    public const VERSION = '1.0.0';
+    public const VERSION = '1.0.1';
 
     public const XML_PLATFORM_URL = 'shieldpass_connect/general/platform_url';
     public const XML_SITE_KEY = 'shieldpass_connect/general/site_key';

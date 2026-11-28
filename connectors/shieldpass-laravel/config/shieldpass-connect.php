@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'version' => '1.0.0',
+    'version' => '1.0.1',
 
     'platform_url' => env('SHIELDPASS_PLATFORM_URL', ''),
     'site_key' => env('SHIELDPASS_SITE_KEY', ''),

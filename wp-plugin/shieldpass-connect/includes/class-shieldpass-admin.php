@@ -166,9 +166,10 @@ class ShieldPass_Admin {
 
         $platform_url     = '';
         $registration_key = $api_key;
+        $pairing = strpos( $api_key, 'sp_pair_' ) === 0;
 
-        if ( strpos( $api_key, 'sp_api_' ) === 0 ) {
-            $decoded_json = ShieldPass_Crypto::base64url_decode( substr( $api_key, 7 ) );
+        if ( $pairing || strpos( $api_key, 'sp_api_' ) === 0 ) {
+            $decoded_json = ShieldPass_Crypto::base64url_decode( substr( $api_key, $pairing ? 8 : 7 ) );
             $decoded      = is_string( $decoded_json ) ? json_decode( $decoded_json, true ) : null;
             if ( ! is_array( $decoded ) || empty( $decoded['url'] ) || empty( $decoded['key'] ) ) {
                 $msg = 'Invalid ShieldPass API Key format. Copy the complete API Key from ShieldPass -> Integration Settings.';
@@ -189,7 +190,11 @@ class ShieldPass_Admin {
             $this->redirect_notice( 'error', $msg, 'connection' );
         }
 
-        $platform_sslverify = stripos( $platform_url, 'https://' ) === 0;
+        if ( stripos( $platform_url, 'https://' ) !== 0 ) {
+            $this->redirect_notice( 'error', 'ShieldPass enrollment requires an HTTPS server URL.', 'connection' );
+        }
+
+        $connection_secret = bin2hex( random_bytes( 32 ) );
 
         global $wp_version;
         $inventory       = ShieldPass_REST::collect_inventory( true );
@@ -199,6 +204,7 @@ class ShieldPass_Admin {
         $payload = array(
             'api_key'           => $api_key,
             'registration_key'  => $registration_key,
+            'connection_secret' => $connection_secret,
             'site_name'         => get_bloginfo( 'name' ) ?: wp_parse_url( home_url(), PHP_URL_HOST ),
             'site_url'          => home_url(),
             'admin_path'        => '/wp-admin/',
@@ -215,11 +221,23 @@ class ShieldPass_Admin {
             'recent_logs'       => ShieldPass_Storage::export_recent_logs( 50 ),
         );
 
+        $endpoint = '/api/v1/plugin/auto-connect';
+        if ( $pairing ) {
+            if ( empty( $decoded['site'] ) ) {
+                $this->redirect_notice( 'error', 'Invalid ShieldPass pairing code.', 'connection' );
+            }
+            $endpoint = '/api/v1/plugin/pair';
+            unset( $payload['api_key'], $payload['registration_key'] );
+            $payload['site_key'] = (string) $decoded['site'];
+            $payload['pairing_token'] = $registration_key;
+        }
+
         $response = wp_remote_post(
-            $platform_url . '/api/v1/plugin/auto-connect',
+            $platform_url . $endpoint,
             array(
                 'timeout'   => 20,
-                'sslverify' => $platform_sslverify,
+                'sslverify' => true,
+                'redirection' => 0,
                 'headers'   => array(
                     'Content-Type' => 'application/json',
                     'Accept'       => 'application/json',
@@ -238,7 +256,7 @@ class ShieldPass_Admin {
         $code = wp_remote_retrieve_response_code( $response );
         $body = json_decode( wp_remote_retrieve_body( $response ), true );
 
-        if ( $code !== 200 || empty( $body['site_secret'] ) || empty( $body['site_key'] ) ) {
+        if ( $code !== 200 || empty( $body['site_key'] ) ) {
             $msg = is_array( $body ) && ! empty( $body['message'] ) ? $body['message'] : 'Connection rejected (HTTP ' . $code . ').';
             ShieldPass_Storage::set_last_error( $msg );
             ShieldPass_Storage::log_event( 'site.connect_failed', 'failure', $msg );
@@ -260,7 +278,7 @@ class ShieldPass_Admin {
         $settings['installed_plugin_version'] = SHIELDPASS_CONNECT_VERSION;
         $settings['last_error']               = '';
         $settings['last_error_at']            = '';
-        ShieldPass_Storage::set_site_secret( $settings, (string) $body['site_secret'] );
+        ShieldPass_Storage::set_site_secret( $settings, (string) ( $body['site_secret'] ?? $connection_secret ) );
         ShieldPass_Storage::save_settings( $settings );
 
         if ( ! empty( $body['wp_security_policy'] ) && is_array( $body['wp_security_policy'] ) ) {
@@ -1125,7 +1143,7 @@ class ShieldPass_Admin {
             <div class="sp-card sp-card-dark-accent">
                 <h3 class="sp-card-title">Connect This Website</h3>
                 <p class="sp-card-sub">
-                    Paste your <strong>ShieldPass API Key</strong> from ShieldPass &rarr; <em>Integration Settings</em> and click <strong>Connect Website</strong>. Your site, installed plugins, themes, and activity logs will sync automatically.
+                    Paste a <strong>ShieldPass API Key</strong> or the registered website’s <strong>one-time pairing code</strong> and click <strong>Connect Website</strong>. Your site, installed plugins, themes, and activity logs will sync automatically.
                 </p>
 
                 <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
@@ -1133,7 +1151,7 @@ class ShieldPass_Admin {
                     <?php wp_nonce_field( 'shieldpass_auto_connect_action', 'shieldpass_auto_connect_nonce' ); ?>
 
                     <label for="sp_api_key" style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;color:#18181b;">
-                        ShieldPass API Key <span style="color:#dc2626;">*</span>
+                        ShieldPass API Key or Pairing Code <span style="color:#dc2626;">*</span>
                     </label>
                     <input
                         id="sp_api_key"

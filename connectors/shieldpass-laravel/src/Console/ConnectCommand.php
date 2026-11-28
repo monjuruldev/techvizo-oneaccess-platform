@@ -5,6 +5,7 @@ namespace ShieldPass\LaravelConnect\Console;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
 use ShieldPass\LaravelConnect\Http\Controllers\ShieldPassConnectorController;
+use ShieldPass\LaravelConnect\Support\ConnectionStore;
 use ShieldPass\LaravelConnect\Support\ShieldPassCrypto;
 use Throwable;
 
@@ -18,7 +19,7 @@ class ConnectCommand extends Command
 
     protected $description = 'Auto-connect this Laravel application to a ShieldPass server using an sp_api_... key.';
 
-    public function handle(ShieldPassCrypto $crypto, ShieldPassConnectorController $controller): int
+    public function handle(ShieldPassCrypto $crypto, ShieldPassConnectorController $controller, ConnectionStore $connections): int
     {
         $apiKey = trim((string) $this->argument('api_key'));
         if (! str_starts_with($apiKey, 'sp_api_')) {
@@ -46,6 +47,20 @@ class ConnectCommand extends Command
             return self::FAILURE;
         }
 
+        if (parse_url($platformUrl, PHP_URL_SCHEME) !== 'https' || ! parse_url($platformUrl, PHP_URL_HOST)) {
+            $this->error('ShieldPass enrollment requires an HTTPS server URL.');
+
+            return self::FAILURE;
+        }
+
+        if (! $connections->migrated() || ! config('app.key')) {
+            $this->error('Configure an application key and run php artisan migrate before enrollment.');
+
+            return self::FAILURE;
+        }
+
+        $connection = $connections->current();
+        $connectionSecret = bin2hex(random_bytes(32));
         $telemetry = $controller->buildTelemetryPayload();
 
         $this->info("Connecting {$siteName} ({$siteUrl}) to ShieldPass at {$platformUrl}...");
@@ -53,8 +68,10 @@ class ConnectCommand extends Command
         try {
             $response = Http::timeout(20)
                 ->acceptJson()
+                ->withoutRedirecting()
                 ->post($platformUrl.'/api/v1/plugin/auto-connect', [
                     'api_key' => $apiKey,
+                    'connection_secret' => $connectionSecret,
                     'site_name' => $siteName,
                     'site_url' => $siteUrl,
                     'admin_path' => $adminPath,
@@ -72,37 +89,32 @@ class ConnectCommand extends Command
                         'app_env' => (string) config('app.env', 'production'),
                     ],
                 ]);
-        } catch (Throwable $e) {
-            $this->error('Connection error: '.$e->getMessage());
+        } catch (Throwable) {
+            $this->error('Could not reach ShieldPass over HTTPS.');
 
             return self::FAILURE;
         }
 
         $data = $response->json();
-        if (! $response->successful() || ! is_array($data) || empty($data['site_key']) || empty($data['site_secret'])) {
-            $msg = is_array($data) ? (string) ($data['message'] ?? 'Unknown error') : "HTTP {$response->status()}";
+        if (! $response->successful() || ! is_array($data) || empty($data['site_key'])) {
+            $msg = is_array($data) ? str_replace($connectionSecret, '[redacted]', (string) ($data['message'] ?? 'Unknown error')) : "HTTP {$response->status()}";
             $this->error("ShieldPass rejected auto-connect: {$msg}");
 
             return self::FAILURE;
         }
 
-        $written = $crypto->updateEnvFile([
-            'SHIELDPASS_PLATFORM_URL' => $platformUrl,
-            'SHIELDPASS_SITE_KEY' => (string) $data['site_key'],
-            'SHIELDPASS_SITE_SECRET' => (string) $data['site_secret'],
-            'SHIELDPASS_ADMIN_REDIRECT' => $adminPath,
-        ]);
+        $saved = $connections->replace(array_replace($connection, [
+            'platform_url' => $platformUrl,
+            'site_key' => (string) $data['site_key'],
+            'site_secret' => (string) ($data['site_secret'] ?? $connectionSecret),
+            'admin_redirect' => $adminPath,
+        ]));
+        if (! $saved) {
+            $this->error('The local connection changed during enrollment. Check its status before retrying.');
 
-        if (! $written) {
-            $this->warn('Connected on ShieldPass, but .env was not writable. Add these manually:');
-            $this->line('SHIELDPASS_PLATFORM_URL='.$platformUrl);
-            $this->line('SHIELDPASS_SITE_KEY='.$data['site_key']);
-            $this->line('SHIELDPASS_SITE_SECRET='.$data['site_secret']);
-        } else {
-            $this->info('Saved SHIELDPASS_PLATFORM_URL, SHIELDPASS_SITE_KEY, and SHIELDPASS_SITE_SECRET to .env.');
+            return self::FAILURE;
         }
-
-        $this->info('Connected successfully! Run `php artisan migrate` to create the shieldpass_used_tokens replay table.');
+        $this->info('Connected successfully. The credentials were saved encrypted in the application database.');
 
         return self::SUCCESS;
     }

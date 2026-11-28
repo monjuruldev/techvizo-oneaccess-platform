@@ -60,26 +60,27 @@ class ShopifyAppController extends Controller
 
         /** @var User|null $actor */
         $actor = $request->user();
-        if ($actor && $actor->is_active && $actor->hasPermission('websites.manage')) {
+        $portableKey = trim((string) $request->query('key', ''));
+        $scope = $portableKey === '' ? null : $this->resolveScopeFromApiKey($portableKey);
+        if ($portableKey !== '') {
+            abort_if($scope === null, 403);
+            $companyId = $scope['company_id'];
+            $branchId = $scope['branch_id'];
+        }
+
+        if ($actor && $portableKey === '') {
+            abort_unless($this->canManageShopify($request, $actor), 403);
             $actorId = $actor->id;
-            $companyId = $request->filled('company_id') && $actor->hasGlobalCompanyScope()
-                ? (int) $request->query('company_id')
-                : $actor->effectiveCompanyId();
-            $branchId = $request->filled('branch_id') && ! $actor->isBranchScoped()
-                ? (int) $request->query('branch_id')
-                : $actor->effectiveBranchId();
+            $branchId = $request->filled('branch_id') ? $request->integer('branch_id') : $actor->effectiveBranchId();
+            $branch = $branchId ? Branch::query()->findOrFail($branchId) : null;
+            $companyId = $request->filled('company_id')
+                ? $request->integer('company_id')
+                : ($branch?->company_id ?? $actor->effectiveCompanyId());
+            abort_unless($actor->canAccessCompany($companyId) && $actor->canAccessBranch($branchId, $companyId), 403);
             $returnToPlatform = true;
         }
 
-        // Optional portable sp_api_... workspace key allows merchant-initiated 1-click installs directly into the right Company/Branch
-        $portableKey = trim((string) $request->query('key', ''));
-        if ($portableKey !== '') {
-            $resolvedScope = $this->resolveScopeFromApiKey($portableKey);
-            if ($resolvedScope !== null) {
-                $companyId = $resolvedScope['company_id'] ?? $companyId;
-                $branchId = $resolvedScope['branch_id'] ?? $branchId;
-            }
-        }
+        $this->validateScope($companyId, $branchId);
 
         $state = bin2hex(random_bytes(24));
         Cache::put("shieldpass.shopify_oauth.{$state}", [
@@ -88,6 +89,7 @@ class ShopifyAppController extends Controller
             'branch_id' => $branchId,
             'actor_id' => $actorId,
             'return_to_platform' => $returnToPlatform,
+            'scoped' => $returnToPlatform || $scope !== null,
         ], now()->addMinutes(15));
 
         $redirectUri = rtrim((string) config('app.url'), '/').'/shopify/callback';
@@ -130,22 +132,44 @@ class ShopifyAppController extends Controller
             abort(403, 'Invalid Shopify OAuth HMAC signature.');
         }
 
-        $statePayload = Cache::pull("shieldpass.shopify_oauth.{$state}");
+        abort_unless(preg_match('/^[a-f0-9]{48}$/D', $state) === 1, 403);
+        $stateKey = "shieldpass.shopify_oauth.{$state}";
+        $statePayload = Cache::lock($stateKey.'.consume', 10)->get(fn () => Cache::pull($stateKey));
         if (! is_array($statePayload) || ($statePayload['shop'] ?? '') !== $shop) {
             abort(403, 'Shopify OAuth state expired or mismatched. Please restart installation.');
+        }
+
+        $companyId = $statePayload['company_id'] ?? null;
+        $branchId = $statePayload['branch_id'] ?? null;
+        $actorId = $statePayload['actor_id'] ?? null;
+        $this->validateScope($companyId, $branchId);
+
+        if ($actorId !== null) {
+            $actor = $request->user();
+            abort_unless($actor && $actor->id === $actorId && $this->canManageShopify($request, $actor)
+                && $actor->canAccessCompany($companyId) && $actor->canAccessBranch($branchId, $companyId), 403);
+        }
+
+        $website = $this->shopWebsite($shop);
+        if ($website && ! empty($statePayload['scoped']) && ($website->company_id !== $companyId || $website->branch_id !== $branchId)) {
+            abort(403, 'The store belongs to a different ShieldPass workspace.');
+        }
+        if ($website) {
+            $this->validateScope($website->company_id, $website->branch_id);
         }
 
         // Exchange authorization code for permanent Offline Admin API access token
         try {
             $tokenResp = Http::timeout(15)
                 ->acceptJson()
+                ->withoutRedirecting()
                 ->post("https://{$shop}/admin/oauth/access_token", [
                     'client_id' => $creds['client_id'],
                     'client_secret' => $creds['client_secret'],
                     'code' => $code,
                 ]);
         } catch (\Throwable $e) {
-            abort(502, 'Could not reach Shopify OAuth token endpoint: '.$e->getMessage());
+            abort(502, 'Could not reach the Shopify OAuth token endpoint.');
         }
 
         $tokenData = $tokenResp->json();
@@ -158,19 +182,6 @@ class ShopifyAppController extends Controller
 
         $handle = substr($shop, 0, -strlen('.myshopify.com'));
         $storeUrl = "https://{$shop}";
-
-        // Locate existing website by URL or by shop_domain inside platform_config
-        $website = Website::query()
-            ->where('platform_type', Website::PLATFORM_SHOPIFY)
-            ->where(function ($q) use ($storeUrl, $shop): void {
-                $q->whereRaw('LOWER(url) = ?', [strtolower($storeUrl)])
-                    ->orWhere('platform_config->shop_domain', $shop);
-            })
-            ->first();
-
-        $companyId = $statePayload['company_id'] ?? $website?->company_id;
-        $branchId = $statePayload['branch_id'] ?? $website?->branch_id;
-        $actorId = $statePayload['actor_id'] ?? null;
 
         $existingConfig = is_array($website?->platform_config) ? $website->platform_config : [];
         $existingCreds = [];
@@ -198,12 +209,9 @@ class ShopifyAppController extends Controller
 
         if ($website) {
             $website->forceFill([
-                'company_id' => $companyId,
-                'branch_id' => $branchId,
                 'platform_config' => $mergedConfig,
                 'platform_credentials' => $mergedCreds,
                 'connection_status' => Website::STATUS_CONNECTED,
-                'is_active' => true,
                 'is_https' => true,
                 'last_connected_at' => now(),
                 'last_error' => null,
@@ -258,8 +266,7 @@ class ShopifyAppController extends Controller
 
         return redirect()->route('shopify.app', [
             'shop' => $shop,
-            'installed' => 1,
-        ]);
+        ])->with('shopify_install_receipt', $shop);
     }
 
     /**
@@ -268,26 +275,30 @@ class ShopifyAppController extends Controller
     public function embedded(Request $request): Response
     {
         $shop = $this->shopify->normalizeMyshopifyDomain((string) $request->query('shop', ''));
+        $creds = $this->shopify->getAppCredentials();
+        $bearer = $request->bearerToken();
+        $verifiedShop = $bearer === null ? null : $this->verifiedShop($bearer, $creds);
+        abort_if($bearer !== null && ($verifiedShop === null || ($shop !== null && $verifiedShop !== $shop)), 401);
+        $shop = $verifiedShop ?? $shop;
+        $actor = $request->user();
+        $verifiedActor = $actor && $actor->is_active && (! $actor->hasTwoFactorEnabled() || $request->session()->get('shieldpass_2fa_verified'));
         $website = null;
         $recentLogs = collect();
 
-        if ($shop !== null) {
-            $storeUrl = "https://{$shop}";
-            $website = Website::query()
-                ->with(['company:id,name,code', 'branch:id,name,code'])
-                ->where('platform_type', Website::PLATFORM_SHOPIFY)
-                ->where(function ($q) use ($storeUrl, $shop): void {
-                    $q->whereRaw('LOWER(url) = ?', [strtolower($storeUrl)])
-                        ->orWhere('platform_config->shop_domain', $shop);
-                })
-                ->first();
-
+        if ($shop !== null && ($verifiedShop !== null || $verifiedActor)) {
+            $website = $this->shopWebsite($shop);
+            if ($website && $verifiedShop === null) {
+                abort_unless($actor->viewableWebsitesQuery()->whereKey($website->id)->exists(), 403);
+            }
+            if ($website && $verifiedShop !== null && (! $website->is_active
+                || ! $website->platformConfigValue('installed_via_oauth') || ! $website->hasShopifyApiToken()
+                || ($website->company_id && ! $website->company?->isActive())
+                || ($website->branch_id && ! $website->branch?->isActive()))) {
+                $website = null;
+            }
             if ($website) {
-                $recentLogs = ActivityLog::query()
-                    ->where('website_id', $website->id)
-                    ->latest('created_at')
-                    ->limit(8)
-                    ->get();
+                $website->load(['company:id,name,code', 'branch:id,name,code']);
+                $recentLogs = ActivityLog::query()->where('website_id', $website->id)->latest('created_at')->limit(8)->get();
             }
         }
 
@@ -301,9 +312,67 @@ class ShopifyAppController extends Controller
                 'website' => $website,
                 'recentLogs' => $recentLogs,
                 'errorMessage' => null,
-                'installedJustNow' => (bool) $request->query('installed', false),
+                'installedJustNow' => $shop !== null && $request->session()->get('shopify_install_receipt') === $shop,
+                'appBridgeClientId' => $website === null && $bearer === null && $creds['configured'] ? $creds['client_id'] : null,
             ])
+            ->header('Cache-Control', 'private, no-store')
             ->header('Content-Security-Policy', $frameAncestors);
+    }
+
+    private function canManageShopify(Request $request, User $actor): bool
+    {
+        return $actor->is_active && $actor->hasPermission('websites.manage')
+            && (! $actor->hasTwoFactorEnabled() || $request->session()->get('shieldpass_2fa_verified'));
+    }
+
+    private function validateScope(?int $companyId, ?int $branchId): void
+    {
+        if ($companyId !== null) {
+            abort_unless(Company::query()->find($companyId)?->isActive(), 403);
+        }
+
+        if ($branchId !== null) {
+            $branch = Branch::query()->find($branchId);
+            abort_unless($branch && $branch->isActive() && $branch->company_id === $companyId, 403);
+        }
+    }
+
+    private function shopWebsite(string $shop): ?Website
+    {
+        return Website::query()
+            ->where('platform_type', Website::PLATFORM_SHOPIFY)
+            ->where(fn ($query) => $query->whereRaw('LOWER(url) = ?', ["https://{$shop}"])
+                ->orWhere('platform_config->shop_domain', $shop))
+            ->first();
+    }
+
+    private function verifiedShop(string $token, array $credentials): ?string
+    {
+        $parts = explode('.', $token);
+        if (! $credentials['configured'] || count($parts) !== 3 || strlen($token) > 8192) {
+            return null;
+        }
+
+        [$header, $payload, $signature] = $parts;
+        $expected = $this->signer->base64UrlEncode(hash_hmac('sha256', $header.'.'.$payload, $credentials['client_secret'], true));
+        if (! hash_equals($expected, $signature)) {
+            return null;
+        }
+
+        $algorithm = json_decode($this->signer->base64UrlDecode($header) ?: '{}', true);
+        $claims = json_decode($this->signer->base64UrlDecode($payload) ?: '{}', true);
+        if (($algorithm['alg'] ?? null) !== 'HS256' || ($claims['aud'] ?? null) !== $credentials['client_id']
+            || ! is_int($claims['nbf'] ?? null) || $claims['nbf'] > time()
+            || ! is_int($claims['exp'] ?? null) || $claims['exp'] <= time()
+            || ! is_string($claims['sub'] ?? null) || $claims['sub'] === ''
+            || ! is_string($claims['dest'] ?? null)) {
+            return null;
+        }
+
+        $shop = $this->shopify->normalizeMyshopifyDomain($claims['dest']);
+
+        return $shop !== null && $claims['dest'] === "https://{$shop}"
+            && ($claims['iss'] ?? null) === "https://{$shop}/admin" ? $shop : null;
     }
 
     /**

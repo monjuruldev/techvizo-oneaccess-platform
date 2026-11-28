@@ -42,6 +42,27 @@ class EnsureUserIsActive
             return redirect()->route('login')->with('error', 'Your company workspace has been suspended. Contact your platform administrator.');
         }
 
+        if ($user) {
+            $key = 'shieldpass.auth_password.'.$user->id;
+            $session = $request->session();
+            $stored = $session->get($key);
+            $fingerprint = hash('sha256', $user->getAuthPassword());
+            if (is_string($stored) && ! hash_equals($stored, $fingerprint)) {
+                Auth::logoutCurrentDevice();
+                $session->invalidate();
+                $session->regenerateToken();
+
+                return redirect()->route('login')->with('error', 'Your password changed. Please sign in again.');
+            }
+
+            $response = $next($request);
+            if (Auth::check()) {
+                $session->put($key, hash('sha256', $user->getAuthPassword()));
+            }
+
+            return $response;
+        }
+
         return $next($request);
     }
 }

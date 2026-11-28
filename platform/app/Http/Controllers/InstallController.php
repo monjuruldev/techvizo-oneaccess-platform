@@ -148,7 +148,9 @@ class InstallController extends Controller
     {
         try {
             DB::purge();
-            Artisan::call('migrate', ['--force' => true]);
+            if (Artisan::call('migrate', ['--force' => true]) !== 0) {
+                throw new \RuntimeException('Database migrations did not complete.');
+            }
 
             SystemSetting::setValue('platform_name', config('app.name', 'ShieldPass'), 'system');
             SystemSetting::setValue('organisation_name', 'ShieldPass', 'system');

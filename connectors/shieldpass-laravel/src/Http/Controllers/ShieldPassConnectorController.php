@@ -14,17 +14,19 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use ShieldPass\LaravelConnect\Support\ConnectionStore;
 use ShieldPass\LaravelConnect\Support\ShieldPassCrypto;
 use Throwable;
 
 class ShieldPassConnectorController extends Controller
 {
-    public function __construct(private readonly ShieldPassCrypto $crypto) {}
+    public function __construct(private readonly ShieldPassCrypto $crypto, private readonly ConnectionStore $connections) {}
 
     public function ssoCallback(Request $request): RedirectResponse
     {
-        $siteKey = (string) config('shieldpass-connect.site_key', '');
-        $secret = (string) config('shieldpass-connect.site_secret', '');
+        $connection = $this->connections->current();
+        $siteKey = $connection['site_key'];
+        $secret = $connection['site_secret'];
 
         if ($siteKey === '' || $secret === '') {
             abort(503, 'ShieldPass Laravel Connect is not configured on this application.');
@@ -66,11 +68,11 @@ class ShieldPassConnectorController extends Controller
         Auth::guard($guard)->login($user, false);
         $request->session()->regenerate();
 
-        $this->confirmLoginToPlatform($jti, $user, $request);
+        $this->confirmLoginToPlatform($jti, $user, $request, $connection);
 
-        $redirectTo = (string) ($payload['redirect_to'] ?? config('shieldpass-connect.admin_redirect', '/admin'));
+        $redirectTo = (string) ($payload['redirect_to'] ?? $connection['admin_redirect']);
         if (! str_starts_with($redirectTo, '/') || str_starts_with($redirectTo, '//')) {
-            $redirectTo = (string) config('shieldpass-connect.admin_redirect', '/admin');
+            $redirectTo = (string) $connection['admin_redirect'];
         }
 
         return redirect()->to($redirectTo);
@@ -208,22 +210,31 @@ class ShieldPassConnectorController extends Controller
             return response()->json(['message' => 'Invalid replacement secret.'], 422);
         }
 
-        $written = $this->crypto->updateEnvFile(['SHIELDPASS_SITE_SECRET' => $newSecret]);
-        if (! $written) {
-            return response()->json(['message' => 'Could not write SHIELDPASS_SITE_SECRET to .env. Check file permissions.'], 500);
-        }
-
-        return response()->json(['status' => 'rotated']);
+        return $this->updateConnection($request, ['site_secret' => $newSecret], 'rotated');
     }
 
     public function disconnect(Request $request): JsonResponse
     {
-        $this->crypto->updateEnvFile([
-            'SHIELDPASS_SITE_KEY' => '',
-            'SHIELDPASS_SITE_SECRET' => '',
-        ]);
+        return $this->updateConnection($request, ['site_key' => '', 'site_secret' => ''], 'disconnected');
+    }
 
-        return response()->json(['status' => 'disconnected']);
+    private function updateConnection(Request $request, array $changes, string $status): JsonResponse
+    {
+        if (! $this->connections->migrated()) {
+            return response()->json(['message' => 'Run php artisan migrate before changing the ShieldPass connection.'], 503);
+        }
+
+        try {
+            $saved = $this->connections->replace(array_replace($request->attributes->get('shieldpass.connection'), $changes));
+        } catch (Throwable) {
+            return response()->json(['message' => 'Could not persist the ShieldPass connection.'], 500);
+        }
+
+        if (! $saved) {
+            return response()->json(['message' => 'The ShieldPass connection changed. Retry with its current credentials.'], 409);
+        }
+
+        return response()->json(['status' => $status]);
     }
 
     /**
@@ -401,11 +412,11 @@ class ShieldPassConnectorController extends Controller
         return $out;
     }
 
-    private function confirmLoginToPlatform(string $jti, Model $user, Request $request): void
+    private function confirmLoginToPlatform(string $jti, Model $user, Request $request, array $connection): void
     {
-        $platformUrl = rtrim((string) config('shieldpass-connect.platform_url', ''), '/');
-        $siteKey = (string) config('shieldpass-connect.site_key', '');
-        $secret = (string) config('shieldpass-connect.site_secret', '');
+        $platformUrl = rtrim($connection['platform_url'], '/');
+        $siteKey = $connection['site_key'];
+        $secret = $connection['site_secret'];
 
         if ($platformUrl === '' || $siteKey === '' || $secret === '') {
             return;
@@ -414,9 +425,10 @@ class ShieldPassConnectorController extends Controller
         $path = '/api/v1/plugin/confirm-login';
         $rawBody = json_encode([
             'jti' => $jti,
+            'outcome' => 'consumed',
             'wp_user_id' => (int) $user->getKey(),
             'wp_user_login' => (string) ($user->getAttribute('email') ?? 'user_'.$user->getKey()),
-            'ip_address' => $request->ip(),
+            'client_ip' => $request->ip(),
             'user_agent' => substr((string) $request->userAgent(), 0, 255),
         ], JSON_UNESCAPED_SLASHES);
 
@@ -426,7 +438,7 @@ class ShieldPassConnectorController extends Controller
 
         try {
             $headers = $this->crypto->buildRequestHeaders($siteKey, $secret, 'POST', $path, $rawBody);
-            Http::timeout(8)->withHeaders($headers)->withBody($rawBody, 'application/json')->post($platformUrl.$path);
+            Http::timeout(8)->withoutRedirecting()->withHeaders($headers)->withBody($rawBody, 'application/json')->post($platformUrl.$path);
         } catch (Throwable) {
             // Non-blocking audit callback
         }

@@ -64,8 +64,16 @@ class ConnectCommand extends Command
         $version = (string) $this->productMetadata->getVersion();
         $frontName = trim((string) $this->frontNameResolver->getFrontName(true), '/') ?: 'admin';
 
+        if (parse_url($platformUrl, PHP_URL_SCHEME) !== 'https' || ! parse_url($platformUrl, PHP_URL_HOST)) {
+            $output->writeln('<error>ShieldPass enrollment requires an HTTPS server URL.</error>');
+
+            return Command::FAILURE;
+        }
+
+        $connectionSecret = bin2hex(random_bytes(32));
         $payload = json_encode([
             'api_key' => $apiKey,
+            'connection_secret' => $connectionSecret,
             'site_name' => $siteName,
             'site_url' => $siteUrl,
             'admin_path' => '/'.$frontName,
@@ -87,6 +95,7 @@ class ConnectCommand extends Command
 
         try {
             $this->curl->setTimeout(20);
+            $this->curl->setOptions([CURLOPT_FOLLOWLOCATION => false, CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2]);
             $this->curl->setHeaders([
                 'Content-Type' => 'application/json',
                 'Accept' => 'application/json',
@@ -94,20 +103,20 @@ class ConnectCommand extends Command
             $this->curl->post($platformUrl.'/api/v1/plugin/auto-connect', (string) $payload);
             $status = $this->curl->getStatus();
             $data = json_decode($this->curl->getBody(), true);
-        } catch (Throwable $e) {
-            $output->writeln('<error>Connection failed: '.$e->getMessage().'</error>');
+        } catch (Throwable) {
+            $output->writeln('<error>Could not reach ShieldPass over HTTPS.</error>');
 
             return Command::FAILURE;
         }
 
-        if ($status < 200 || $status >= 300 || ! is_array($data) || empty($data['site_key']) || empty($data['site_secret'])) {
-            $msg = is_array($data) ? (string) ($data['message'] ?? "HTTP {$status}") : "HTTP {$status}";
+        if ($status < 200 || $status >= 300 || ! is_array($data) || empty($data['site_key'])) {
+            $msg = is_array($data) ? (string) str_replace($connectionSecret, '[redacted]', (string) ($data['message'] ?? "HTTP {$status}")) : "HTTP {$status}";
             $output->writeln("<error>ShieldPass rejected auto-connect: {$msg}</error>");
 
             return Command::FAILURE;
         }
 
-        $this->config->saveConnection($platformUrl, (string) $data['site_key'], (string) $data['site_secret']);
+        $this->config->saveConnection($platformUrl, (string) $data['site_key'], (string) ($data['site_secret'] ?? $connectionSecret));
         $output->writeln('<info>ShieldPass Connect configured successfully (encrypted in core_config_data)!</info>');
 
         return Command::SUCCESS;

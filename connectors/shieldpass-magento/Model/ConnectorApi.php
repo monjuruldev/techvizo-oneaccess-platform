@@ -27,6 +27,7 @@ class ConnectorApi implements ConnectorInterface
         private readonly FrontNameResolver $frontNameResolver,
         private readonly UserCollectionFactory $userCollectionFactory,
         private readonly RoleCollectionFactory $roleCollectionFactory,
+        private readonly RoleMapping $roleMapping,
         private readonly UserFactory $userFactory,
         private readonly ResourceConnection $resourceConnection,
     ) {}
@@ -120,8 +121,17 @@ class ConnectorApi implements ConnectorInterface
             return ['status' => 'error', 'message' => 'Missing employee_email.'];
         }
 
+        $roleId = $this->resolveMagentoRoleId($role);
+        if ($roleId === null) {
+            return ['status' => 'error', 'message' => 'Configure an explicit Magento role mapping before provisioning this role.'];
+        }
+
         $user = $this->findAdminUserByEmail($email);
-        if (! $user) {
+        $created = $user === null;
+        if ($user && (int) $user->getRole()?->getId() !== $roleId) {
+            return ['status' => 'error', 'message' => 'This Magento user already has a different role.'];
+        }
+        if ($created) {
             $nameParts = preg_split('/\s+/', $name, 2) ?: ['ShieldPass', 'User'];
             $firstName = $nameParts[0] ?: 'ShieldPass';
             $lastName = $nameParts[1] ?? 'User';
@@ -138,13 +148,13 @@ class ConnectorApi implements ConnectorInterface
                 'is_active' => 1,
                 'interface_locale' => 'en_US',
             ]);
-            $user->setRoleId($this->resolveMagentoRoleId($role));
+            $user->setRoleId($roleId);
             $user->save();
         }
 
         return [
             'status' => 'provisioned',
-            'created' => true,
+            'created' => $created,
             'wp_user' => [
                 'id' => (int) $user->getId(),
                 'user_login' => (string) $user->getUserName(),
@@ -158,7 +168,7 @@ class ConnectorApi implements ConnectorInterface
 
     public function rotateSecret(): array
     {
-        $this->crypto->verifyIncomingRequest($this->request, '/rest/V1/shieldpass/rotate-secret', true);
+        $this->crypto->verifyIncomingRequest($this->request, '/rest/V1/shieldpass/rotate-secret', false);
         $body = $this->jsonBody();
         $newSecret = trim((string) ($body['new_secret'] ?? ''));
 
@@ -212,8 +222,8 @@ class ConnectorApi implements ConnectorInterface
         $out = [];
 
         foreach ($collection as $u) {
-            $roleName = (string) ($u->getRole() ? $u->getRole()->getRoleName() : 'Administrators');
-            $canonicalRole = stripos($roleName, 'admin') !== false ? 'administrator' : 'editor';
+            $roleName = (string) ($u->getRole()?->getRoleName() ?? '');
+            $canonicalRole = $this->roleMapping->canonicalRole($roleName) ?? 'unmapped';
 
             $out[] = [
                 'id' => (int) $u->getId(),
@@ -266,25 +276,22 @@ class ConnectorApi implements ConnectorInterface
         return $user && $user->getId() ? $user : null;
     }
 
-    private function resolveMagentoRoleId(string $canonicalRole): int
+    private function resolveMagentoRoleId(string $canonicalRole): ?int
     {
+        $name = $this->roleMapping->roleName($canonicalRole);
+        if ($name === null) {
+            return null;
+        }
+
         $roles = $this->roleCollectionFactory->create();
         $roles->setRolesFilter();
-
-        $fallbackId = 1;
         foreach ($roles as $role) {
-            $id = (int) $role->getId();
-            $fallbackId = $fallbackId === 1 ? $id : $fallbackId;
-            $name = strtolower((string) $role->getRoleName());
-            if ($canonicalRole === 'administrator' && str_contains($name, 'admin')) {
-                return $id;
-            }
-            if ($canonicalRole !== 'administrator' && str_contains($name, strtolower($canonicalRole))) {
-                return $id;
+            if (strcasecmp((string) $role->getRoleName(), $name) === 0) {
+                return (int) $role->getId();
             }
         }
 
-        return $fallbackId;
+        return null;
     }
 
     /**

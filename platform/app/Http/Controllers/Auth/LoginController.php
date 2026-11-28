@@ -91,6 +91,7 @@ class LoginController extends Controller
 
         /** @var User $authedUser */
         $authedUser = Auth::user();
+        $request->session()->put('shieldpass.auth_password.'.$authedUser->id, hash('sha256', $authedUser->getAuthPassword()));
 
         if ($authedUser->hasTwoFactorEnabled()) {
             $request->session()->put('shieldpass_2fa_verified', false);

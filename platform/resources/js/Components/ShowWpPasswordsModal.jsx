@@ -3,9 +3,6 @@ import {
     AlertTriangle,
     Check,
     Clock,
-    Copy,
-    Eye,
-    EyeOff,
     KeyRound,
     Lock,
     RefreshCw,
@@ -48,16 +45,12 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
     const [unlocked, setUnlocked] = useState(false);
     const [credentials, setCredentials] = useState([]);
     const [pluginVersion, setPluginVersion] = useState(website?.plugin_version || '');
-    const [visibleIds, setVisibleIds] = useState({});
-    const [copiedId, setCopiedId] = useState(null);
     const [search, setSearch] = useState('');
     const [secondsLeft, setSecondsLeft] = useState(90);
 
     const lockAndWipe = () => {
         setUnlocked(false);
         setCredentials([]);
-        setVisibleIds({});
-        setCopiedId(null);
         setCurrentPassword('');
         setError('');
         setStatusNote('');
@@ -70,7 +63,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
         onClose();
     };
 
-    // Auto-lock and wipe decrypted passwords from memory after 90 seconds
+    // Auto-lock the vault view after 90 seconds
     useEffect(() => {
         if (!open || !unlocked) return undefined;
         const interval = setInterval(() => {
@@ -187,28 +180,12 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
             if (data.plugin_version !== undefined) {
                 setPluginVersion(data.plugin_version || '');
             }
-            setVisibleIds((prev) => ({ ...prev, [wpUserId]: true }));
             setSecondsLeft(90);
             setStatusNote(data?.message || 'WordPress password rotated and updated in vault.');
         } catch {
             setError('Network error while contacting WordPress to rotate password.');
         } finally {
             setRotatingUserId(null);
-        }
-    };
-
-    const toggleVisibility = (wpUserId) => {
-        setVisibleIds((prev) => ({ ...prev, [wpUserId]: !prev[wpUserId] }));
-    };
-
-    const copyPassword = async (wpUserId, password) => {
-        if (!password) return;
-        try {
-            await navigator.clipboard.writeText(password);
-            setCopiedId(wpUserId);
-            setTimeout(() => setCopiedId((curr) => (curr === wpUserId ? null : curr)), 2000);
-        } catch {
-            // Clipboard restricted
         }
     };
 
@@ -241,7 +218,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                         <div className="space-y-1">
                             <p className="font-semibold">Encrypted WordPress Password Vault</p>
                             <p className="text-indigo-900/90">
-                                Enter <strong>your current ShieldPass password</strong> to reveal the latest ShieldPass-rotated WordPress account passwords for this website. Every access is recorded in the security audit log.
+                                Enter <strong>your current ShieldPass password</strong> to review the rotation status of WordPress accounts for this website. Every access is recorded in the security audit log.
                             </p>
                         </div>
                     </div>
@@ -275,7 +252,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                                 onChange={(e) => setSyncLive(e.target.checked)}
                                 className="h-3.5 w-3.5 rounded border-zinc-300"
                             />
-                            <span>Sync latest rotated passwords from WordPress before revealing</span>
+                            <span>Sync latest rotated passwords from WordPress before opening the vault</span>
                         </label>
                     )}
 
@@ -293,7 +270,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-zinc-950 px-4 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
                         >
                             <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{loading ? 'Verifying…' : 'Verify & Show WP Passwords'}</span>
+                            <span>{loading ? 'Verifying…' : 'Verify & Open Vault'}</span>
                         </button>
                     </div>
                 </form>
@@ -383,8 +360,6 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                             </div>
                         ) : (
                             filteredCredentials.map((row) => {
-                                const isVisible = Boolean(visibleIds[row.wp_user_id]);
-                                const isCopied = copiedId === row.wp_user_id;
                                 const isRotating = rotatingUserId === row.wp_user_id;
                                 const roleLabel = wpRoles[row.wp_role] || row.wp_role || 'User';
 
@@ -426,59 +401,15 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                                                             ? 'Rotating…'
                                                             : row.has_password
                                                               ? 'Rotate Now'
-                                                              : 'Rotate & Capture Password'}
+                                                              : 'Rotate Password'}
                                                     </span>
                                                 </button>
                                             )}
                                         </div>
 
                                         <div className="mt-2.5 border-t border-zinc-100 pt-2.5">
-                                            {row.has_password && row.current_password ? (
-                                                <div className="space-y-1.5">
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        <div className="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 font-mono text-xs text-zinc-900 select-all break-all">
-                                                            {isVisible ? row.current_password : '••••••••••••••••••••••••'}
-                                                        </div>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => toggleVisibility(row.wp_user_id)}
-                                                            aria-label={isVisible ? `Hide password for ${row.wp_user_login}` : `Show password for ${row.wp_user_login}`}
-                                                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
-                                                        >
-                                                            {isVisible ? (
-                                                                <>
-                                                                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                                                                    <span>Hide</span>
-                                                                </>
-                                                            ) : (
-                                                                <>
-                                                                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                                                                    <span>Show</span>
-                                                                </>
-                                                            )}
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => copyPassword(row.wp_user_id, row.current_password)}
-                                                            className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition ${
-                                                                isCopied
-                                                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
-                                                                    : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
-                                                            }`}
-                                                        >
-                                                            {isCopied ? (
-                                                                <>
-                                                                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                                                                    <span>Copied</span>
-                                                                </>
-                                                            ) : (
-                                                                <>
-                                                                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                                                                    <span>Copy</span>
-                                                                </>
-                                                            )}
-                                                        </button>
-                                                    </div>
+                                            {row.has_password ? (
+                                                <div>
                                                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
                                                         {row.rotated_at && <span>Last rotated: {formatDateTime(row.rotated_at)}</span>}
                                                         {row.rotation_reason && (
@@ -490,7 +421,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                                                 </div>
                                             ) : (
                                                 <p className="text-xs text-zinc-500">
-                                                    Not yet rotated by ShieldPass — WordPress stores legacy passwords as one-way hashes. Click <strong>Rotate &amp; Capture Password</strong> above (or enable automatic password rotation) to store &amp; reveal the current password here.
+                                                    Not yet rotated by ShieldPass — WordPress stores legacy passwords as one-way hashes. Click <strong>Rotate Password</strong> above (or enable automatic password rotation) to record the rotation here.
                                                 </p>
                                             )}
                                         </div>

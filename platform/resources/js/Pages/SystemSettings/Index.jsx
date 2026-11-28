@@ -17,7 +17,6 @@ import {
     SlidersHorizontal,
     Smartphone,
     Trash2,
-    Unlock,
 } from 'lucide-react';
 import AppLayout, { formatDateTime } from '@/Components/AppLayout';
 import ModalDialog from '@/Components/ModalDialog';
@@ -611,16 +610,9 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
                                     <div className="flex items-center gap-2">
                                         <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
-                                        <span>An update lock is currently active on this instance.</span>
+                                        <span>A platform update is running.</span>
                                     </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => router.post('/settings/github/unlock')}
-                                        className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-amber-700 px-2.5 text-[11px] font-semibold text-white hover:bg-amber-800"
-                                    >
-                                        <Unlock className="h-3 w-3" aria-hidden="true" />
-                                        Unlock Updater
-                                    </button>
+
                                 </div>
                             )}
 
