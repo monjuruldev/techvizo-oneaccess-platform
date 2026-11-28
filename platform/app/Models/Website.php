@@ -248,12 +248,12 @@ class Website extends Model
 
     public function platformLabel(): string
     {
-        return (string) config("shieldpass.platforms.{$this->platform_type}", ucfirst((string) $this->platform_type));
+        return (string) config("shieldpax.platforms.{$this->platform_type}", ucfirst((string) $this->platform_type));
     }
 
     public function adminLabel(): string
     {
-        return (string) config("shieldpass.platform_meta.{$this->platform_type}.admin_label", 'Admin Panel');
+        return (string) config("shieldpax.platform_meta.{$this->platform_type}.admin_label", 'Admin Panel');
     }
 
     public function logSource(): string
@@ -268,7 +268,7 @@ class Website extends Model
 
     public function defaultAdminPath(): string
     {
-        return (string) config("shieldpass.platform_meta.{$this->platform_type}.default_admin_path", '/wp-admin/');
+        return (string) config("shieldpax.platform_meta.{$this->platform_type}.default_admin_path", '/wp-admin/');
     }
 
     public function platformConfigValue(string $key, mixed $default = null): mixed

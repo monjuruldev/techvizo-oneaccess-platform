@@ -1,0 +1,29 @@
+# ShieldPax Connect — Official Installable Shopify App Manifest
+# Deploy via Shopify CLI (`shopify app deploy`) after replacing YOUR_SHIELDPASS_DOMAIN & YOUR_CLIENT_ID.
+
+name = "ShieldPax Connect"
+client_id = "YOUR_CLIENT_ID"
+application_url = "https://YOUR_SHIELDPASS_DOMAIN/shopify/app"
+embedded = true
+
+[access_scopes]
+scopes = "read_themes,read_content"
+
+[auth]
+redirect_urls = [
+  "https://YOUR_SHIELDPASS_DOMAIN/shopify/callback"
+]
+
+[webhooks]
+api_version = "2025-01"
+
+  [[webhooks.subscriptions]]
+  topics = [ "app/uninstalled", "shop/update", "themes/publish" ]
+  uri = "https://YOUR_SHIELDPASS_DOMAIN/api/v1/shopify/webhooks"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+  uri = "https://YOUR_SHIELDPASS_DOMAIN/api/v1/shopify/gdpr"
+
+[pos]
+embedded = false

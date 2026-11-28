@@ -34,7 +34,7 @@ export default function AuthPortal({
     resetEmail = '',
 }) {
     const { flash, appName, branding } = usePage().props;
-    const brandName = platformName || appName || 'ShieldPass';
+    const brandName = platformName || appName || 'ShieldPax';
     const tagline = branding?.tagline || 'Zero-Password SSO Control Plane';
     const submittedMessage = flash?.registration_submitted || null;
 

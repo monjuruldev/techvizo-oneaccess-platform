@@ -22,7 +22,7 @@ export default function PlatformConnectorsPanel({
     onConfigureShopifyApp = null,
 }) {
     const { appName } = usePage().props;
-    const brandName = appName || 'ShieldPass';
+    const brandName = appName || 'ShieldPax';
     const [activePlatform, setActivePlatform] = useState('shopify');
     const [shopifyStoreInput, setShopifyStoreInput] = useState('');
     const [copiedId, setCopiedId] = useState(null);
@@ -210,7 +210,7 @@ export default function PlatformConnectorsPanel({
                             </button>
                         </div>
                         <p className="text-[11px] text-emerald-900/80">
-                            Send the copied link to any store owner so they can authorize ShieldPass Connect directly into this workspace without sharing passwords or copying API tokens.
+                            Send the copied link to any store owner so they can authorize ShieldPax Connect directly into this workspace without sharing passwords or copying API tokens.
                         </p>
                     </div>
                 </div>
@@ -235,7 +235,7 @@ export default function PlatformConnectorsPanel({
                                 </code>
                                 <span className="text-xs text-zinc-500">PHP {laravel.requires_php || '8.2'}+ • {laravel.size_kb || 0} KB</span>
                             </div>
-                            <h3 className="text-sm font-bold text-zinc-950">{laravel.name || 'ShieldPass Laravel Connect'}</h3>
+                            <h3 className="text-sm font-bold text-zinc-950">{laravel.name || 'ShieldPax Laravel Connect'}</h3>
                             <p className="text-xs leading-relaxed text-zinc-600">
                                 {laravel.supports || 'Laravel 10, 11, 12, 13 (Filament, Nova, Jetstream, Breeze)'}. Delivers passwordless HMAC-SHA256 one-click SSO (<code className="font-mono">/shieldpass/sso/callback</code>), live DB/Cache health checks, Composer package telemetry, user syncing, and instant session &amp; Sanctum token revocation.
                             </p>
@@ -276,7 +276,7 @@ export default function PlatformConnectorsPanel({
                             </button>
                         </div>
                         <pre className="overflow-x-auto font-mono text-[11.5px] leading-relaxed text-emerald-300">
-{`# 1. Unzip into packages/shieldpass-laravel & add path repo in composer.json
+{`# 1. Unzip into packages/shieldpax-laravel & add path repo in composer.json
 composer require shieldpass/laravel-connect:@dev
 php artisan migrate
 ${laravelCmd}`}
@@ -310,7 +310,7 @@ ${laravelCmd}`}
                                 </code>
                                 <span className="text-xs text-zinc-500">PHP {magento.requires_php || '8.1'}+ • {magento.size_kb || 0} KB</span>
                             </div>
-                            <h3 className="text-sm font-bold text-zinc-950">{magento.name || 'ShieldPass Magento 2 / Adobe Commerce Connect'}</h3>
+                            <h3 className="text-sm font-bold text-zinc-950">{magento.name || 'ShieldPax Magento 2 / Adobe Commerce Connect'}</h3>
                             <p className="text-xs leading-relaxed text-zinc-600">
                                 {magento.supports || 'Magento Open Source & Adobe Commerce 2.4.x'}. Provides passwordless Admin SSO (<code className="font-mono">/shieldpass/sso/callback</code>), encrypted <code className="font-mono">core_config_data</code> secret storage, edition/module/admin-user sync via <code className="font-mono">/rest/V1/shieldpass/*</code>, and instant <code className="font-mono">admin_user_session</code> &amp; OAuth revocation.
                             </p>

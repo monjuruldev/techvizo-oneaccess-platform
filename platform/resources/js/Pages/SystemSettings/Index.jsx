@@ -62,8 +62,8 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
     );
 
     const policyForm = useForm({
-        platform_name: settings?.platform_name || 'ShieldPass',
-        organisation_name: settings?.organisation_name || 'ShieldPass',
+        platform_name: settings?.platform_name || 'ShieldPax',
+        organisation_name: settings?.organisation_name || 'ShieldPax',
         brand_tagline: settings?.brand_tagline || 'Zero-Password SSO Control Plane',
         use_text_logo: Boolean(settings?.use_text_logo ?? false),
         audit_retention_days: initialRetentionDays,
@@ -594,7 +594,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                         slot: 'logo_light',
                                         title: 'Logo (Light Backgrounds)',
                                         desc: 'Used in sidebar header, Sign In, Register, Landing navbar, and light emails.',
-                                        previewUrl: branding?.logo_light_url || '/brand/shieldpass-logo-light.svg',
+                                        previewUrl: branding?.logo_light_url || '/brand/shieldpax-logo-light.svg',
                                         hasCustom: Boolean(branding?.has_custom_logo_light),
                                         darkBg: false,
                                         accept: '.png,.jpg,.jpeg,.webp,.svg',
@@ -603,7 +603,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                         slot: 'logo_dark',
                                         title: 'Logo (Dark Backgrounds)',
                                         desc: 'Used in dark auth panels, footer, SSO handoff cards, and dark email headers.',
-                                        previewUrl: branding?.raw_logo_dark_url || '/brand/shieldpass-logo-dark.svg',
+                                        previewUrl: branding?.raw_logo_dark_url || '/brand/shieldpax-logo-dark.svg',
                                         hasCustom: Boolean(branding?.has_custom_logo_dark),
                                         darkBg: true,
                                         accept: '.png,.jpg,.jpeg,.webp,.svg',
@@ -612,7 +612,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                         slot: 'icon',
                                         title: 'Square Icon & Favicon',
                                         desc: 'Used in collapsed sidebar, compact badges, browser tab favicon, and Apple touch icon.',
-                                        previewUrl: branding?.icon_url || '/brand/shieldpass-icon.svg',
+                                        previewUrl: branding?.icon_url || '/brand/shieldpax-icon.svg',
                                         hasCustom: Boolean(branding?.has_custom_icon),
                                         darkBg: false,
                                         isIcon: true,

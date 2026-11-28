@@ -3,7 +3,7 @@ import '../css/app.css';
 import { createRoot } from 'react-dom/client';
 import { createInertiaApp, http, router } from '@inertiajs/react';
 
-let liveAppName = import.meta.env.VITE_APP_NAME || 'ShieldPass';
+let liveAppName = import.meta.env.VITE_APP_NAME || 'ShieldPax';
 const pages = import.meta.glob('./Pages/**/*.jsx');
 
 function syncDocumentBranding(props) {

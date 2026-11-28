@@ -278,7 +278,7 @@ export default function SmtpProfilesPanel({
                                 checked={Boolean(failoverEnabled)}
                                 onChange={(next) => onToggleFailover && onToggleFailover(next)}
                                 label="Automatic Multi-SMTP Failover"
-                                description="When enabled, if the Primary SMTP server fails (timeout, quota limit, or TLS error), ShieldPass automatically retries through your next active backup SMTP server in priority order."
+                                description="When enabled, if the Primary SMTP server fails (timeout, quota limit, or TLS error), ShieldPax automatically retries through your next active backup SMTP server in priority order."
                             />
                             {activeChain.length > 1 && failoverEnabled && (
                                 <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-200/70 pt-2.5 text-[11px]">
@@ -735,7 +735,7 @@ export default function SmtpProfilesPanel({
                             <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
                                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
                                 <p>
-                                    Loopback host (<code className="font-mono">{form.data.host}</code>) detected. ShieldPass automatically relaxes TLS hostname matching so local cPanel/Exim STARTTLS never fails with <code className="font-mono">subjectAltName</code> errors.
+                                    Loopback host (<code className="font-mono">{form.data.host}</code>) detected. ShieldPax automatically relaxes TLS hostname matching so local cPanel/Exim STARTTLS never fails with <code className="font-mono">subjectAltName</code> errors.
                                 </p>
                             </div>
                         )}
@@ -795,12 +795,12 @@ export default function SmtpProfilesPanel({
                 open={Boolean(deletingProfile)}
                 onClose={() => setDeletingProfile(null)}
                 title="Delete SMTP Connection"
-                description={deletingProfile ? `Remove '${deletingProfile.name}' (${deletingProfile.host}) from ShieldPass?` : ''}
+                description={deletingProfile ? `Remove '${deletingProfile.name}' (${deletingProfile.host}) from ShieldPax?` : ''}
                 maxWidth="max-w-md"
             >
                 <div className="space-y-4">
                     <p className="text-xs leading-relaxed text-zinc-600">
-                        If this is your Primary SMTP connection, ShieldPass will automatically promote the next active backup SMTP connection (if any).
+                        If this is your Primary SMTP connection, ShieldPax will automatically promote the next active backup SMTP connection (if any).
                     </p>
                     <div className="flex justify-end gap-2 border-t border-zinc-100 pt-3">
                         <button

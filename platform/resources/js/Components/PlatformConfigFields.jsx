@@ -24,7 +24,7 @@ const SHOPIFY_MODES = [
 const LARAVEL_MODES = [
     {
         value: 'connector',
-        title: 'ShieldPass Laravel Connector (1-Click SSO)',
+        title: 'ShieldPax Laravel Connector (1-Click SSO)',
         desc: 'Full HMAC-SHA256 passwordless SSO, Composer package inventory, user sync & instant session revocation.',
     },
     {
@@ -71,7 +71,7 @@ export default function PlatformConfigFields({
     if (!['shopify', 'laravel', 'magento'].includes(platformType)) {
         return (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200/80 bg-sky-50/40 px-3.5 py-2.5 text-xs text-sky-950">
-                <span>Connect using <strong>ShieldPass Connect</strong> WordPress plugin after saving (or via 1-click API Key).</span>
+                <span>Connect using <strong>ShieldPax Connect</strong> WordPress plugin after saving (or via 1-click API Key).</span>
                 <IntegrationDocButton
                     platform="wordpress"
                     variant="link"

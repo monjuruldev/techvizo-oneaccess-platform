@@ -36,7 +36,7 @@ class GitHubWebhookController extends Controller
 
         $event = (string) $request->header('X-GitHub-Event', '');
         if ($event === 'ping') {
-            return response()->json(['status' => 'pong', 'message' => 'ShieldPass GitHub webhook verified.']);
+            return response()->json(['status' => 'pong', 'message' => 'ShieldPax GitHub webhook verified.']);
         }
 
         if ($event !== 'push') {

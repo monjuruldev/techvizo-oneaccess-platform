@@ -126,7 +126,7 @@ class GitHubPlatformUpdater
         $headers = [
             'Accept' => 'application/vnd.github+json',
             'X-GitHub-Api-Version' => '2022-11-28',
-            'User-Agent' => 'ShieldPass-Updater/1.0',
+            'User-Agent' => 'ShieldPax-Updater/1.0',
         ];
         if ($token !== '') {
             $headers['Authorization'] = 'Bearer '.$token;
@@ -286,7 +286,7 @@ class GitHubPlatformUpdater
             SystemSetting::setValue('github_last_update_status', 'success', 'github', false, $actor?->id);
             SystemSetting::setValue('github_last_update_output', mb_substr($output, 0, 4000), 'github', false, $actor?->id);
 
-            $this->audit->log('system', 'system.platform_updated', "Updated ShieldPass platform from GitHub {$repo}@{$branch} (".substr($targetSha, 0, 7).") via {$trigger}.", [
+            $this->audit->log('system', 'system.platform_updated', "Updated ShieldPax platform from GitHub {$repo}@{$branch} (".substr($targetSha, 0, 7).") via {$trigger}.", [
                 'actor_id' => $actor?->id,
                 'metadata' => ['repo' => $repo, 'branch' => $branch, 'sha' => $targetSha, 'trigger' => $trigger],
             ], 'info', 'success');
@@ -395,7 +395,7 @@ class GitHubPlatformUpdater
             $headers = [
                 'Accept' => 'application/vnd.github+json',
                 'X-GitHub-Api-Version' => '2022-11-28',
-                'User-Agent' => 'ShieldPass-Updater/1.0',
+                'User-Agent' => 'ShieldPax-Updater/1.0',
             ];
             if ($token !== '') {
                 $headers['Authorization'] = 'Bearer '.$token;
@@ -491,20 +491,20 @@ class GitHubPlatformUpdater
             }
 
             // Also sync bundled WP plugin source and prebuilt ZIP so Integration Settings always serves the latest version
-            $wpSrc = $repoExtractRoot.'/wp-plugin/shieldpass-connect';
-            $wpDst = dirname(base_path()).'/wp-plugin/shieldpass-connect';
+            $wpSrc = $repoExtractRoot.'/wp-plugin/shieldpax-connect';
+            $wpDst = dirname(base_path()).'/wp-plugin/shieldpax-connect';
             if (is_dir($wpSrc) && is_writable(dirname(base_path()))) {
                 File::ensureDirectoryExists(dirname($wpDst));
                 File::copyDirectory($wpSrc, $wpDst);
             }
-            $distPluginZip = $repoExtractRoot.'/dist/shieldpass-connect.zip';
+            $distPluginZip = $repoExtractRoot.'/dist/shieldpax-connect.zip';
             if (is_file($distPluginZip)) {
-                $targetZip = config('shieldpass.plugin_zip_path');
+                $targetZip = config('shieldpax.plugin_zip_path');
                 File::ensureDirectoryExists(dirname($targetZip));
                 File::copy($distPluginZip, $targetZip);
             }
 
-            foreach (['laravel' => 'shieldpass-laravel-connect.zip', 'magento' => 'shieldpass-magento-connect.zip', 'shopify' => 'shieldpass-shopify-app.zip'] as $connectorKey => $zipName) {
+            foreach (['laravel' => 'shieldpax-laravel-connect.zip', 'magento' => 'shieldpax-magento-connect.zip', 'shopify' => 'shieldpax-shopify-app.zip'] as $connectorKey => $zipName) {
                 $connSrc = $repoExtractRoot."/connectors/shieldpass-{$connectorKey}";
                 $connDst = dirname(base_path())."/connectors/shieldpass-{$connectorKey}";
                 if (is_dir($connSrc) && is_writable(dirname(base_path()))) {
@@ -531,12 +531,12 @@ class GitHubPlatformUpdater
 
     private function repackageWordPressPlugin(): bool
     {
-        $pluginDir = dirname(base_path()).'/wp-plugin/shieldpass-connect';
+        $pluginDir = dirname(base_path()).'/wp-plugin/shieldpax-connect';
         if (! is_dir($pluginDir) || ! class_exists(ZipArchive::class)) {
             return false;
         }
 
-        $targetZip = config('shieldpass.plugin_zip_path');
+        $targetZip = config('shieldpax.plugin_zip_path');
         File::ensureDirectoryExists(dirname($targetZip));
 
         $zip = new ZipArchive();
@@ -546,8 +546,12 @@ class GitHubPlatformUpdater
 
         $files = File::allFiles($pluginDir);
         foreach ($files as $file) {
-            $relPath = 'shieldpass-connect/'.str_replace('\\', '/', $file->getRelativePathname());
-            $zip->addFile($file->getPathname(), $relPath);
+            $relativePath = str_replace('\\', '/', $file->getRelativePathname());
+            // Preserve the registered plugin path for existing WordPress sites.
+            if ($relativePath === 'shieldpax-connect.php') {
+                $relativePath = 'shieldpass-connect.php';
+            }
+            $zip->addFile($file->getPathname(), 'shieldpass-connect/'.$relativePath);
         }
         $zip->close();
 

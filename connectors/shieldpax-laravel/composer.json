@@ -1,0 +1,33 @@
+{
+    "name": "shieldpass/laravel-connect",
+    "description": "Official ShieldPax connector package for Laravel applications (Laravel 10-13, Filament, Nova, Jetstream, Breeze). Enables passwordless single-use HMAC-SHA256 one-click admin SSO, live health telemetry, user sync, and instant remote session revocation.",
+    "type": "library",
+    "license": "proprietary",
+    "version": "1.0.1",
+    "require": {
+        "php": "^8.2",
+        "illuminate/console": "^10.0|^11.0|^12.0|^13.0",
+        "illuminate/database": "^10.0|^11.0|^12.0|^13.0",
+        "illuminate/http": "^10.0|^11.0|^12.0|^13.0",
+        "illuminate/support": "^10.0|^11.0|^12.0|^13.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "ShieldPass\\LaravelConnect\\": "src/"
+        },
+        "classmap": [
+            "src/ShieldPaxConnectServiceProvider.php",
+            "src/Http/Controllers/ShieldPaxConnectorController.php",
+            "src/Http/Middleware/VerifyShieldPaxSignature.php",
+            "src/Support/ShieldPaxCrypto.php"
+        ]
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "ShieldPass\\LaravelConnect\\ShieldPassConnectServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "stable"
+}

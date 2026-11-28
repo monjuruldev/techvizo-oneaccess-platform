@@ -35,7 +35,7 @@ class PluginCallbackController extends Controller
 
     /**
      * One-time secure pairing called by the WordPress plugin when an administrator enters
-     * the Site Key + Pairing Token in WP Admin -> Settings -> ShieldPass Connect.
+     * the Site Key + Pairing Token in WP Admin -> Settings -> ShieldPax Connect.
      */
     public function pair(Request $request): JsonResponse
     {
@@ -118,7 +118,7 @@ class PluginCallbackController extends Controller
             $this->connector->ingestEncryptedWpCredentials($website, $request->input('wp_rotated_credentials'));
         }
 
-        $this->audit->log('website', 'website.paired', "WordPress site {$website->name} paired via ShieldPass Connect.", [
+        $this->audit->log('website', 'website.paired', "WordPress site {$website->name} paired via ShieldPax Connect.", [
             'website_id' => $website->id,
             'project_id' => $website->project_id,
             'metadata' => [
@@ -143,7 +143,7 @@ class PluginCallbackController extends Controller
     /**
      * One-click auto-connect & website registration called directly from the WordPress plugin.
      * Requires either the central Agency Registration Key OR Super Admin / Admin credentials.
-     * Once connected, only an Admin / Super Admin in ShieldPass can disconnect the website.
+     * Once connected, only an Admin / Super Admin in ShieldPax can disconnect the website.
      */
     public function autoConnect(Request $request): JsonResponse
     {
@@ -158,7 +158,7 @@ class PluginCallbackController extends Controller
             'site_name' => ['required', 'string', 'max:150'],
             'site_url' => ['required', 'url', 'max:255'],
             'admin_path' => ['nullable', 'string', 'max:120'],
-            'platform_type' => ['nullable', Rule::in(array_keys(config('shieldpass.platforms')))],
+            'platform_type' => ['nullable', Rule::in(array_keys(config('shieldpax.platforms')))],
             'platform_config' => ['nullable', 'array'],
             'wp_version' => ['nullable', 'string', 'max:64'],
             'plugin_version' => ['nullable', 'string', 'max:32'],
@@ -166,7 +166,7 @@ class PluginCallbackController extends Controller
             'is_https' => ['nullable', 'boolean'],
         ]);
 
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpax.security.require_https', true));
         $normalizedUrl = rtrim(trim($validated['site_url']), '/');
         if ($requireHttps && ! str_starts_with(strtolower($normalizedUrl), 'https://')) {
             return response()->json(['message' => 'HTTPS-only security policy requires an https:// WordPress URL.'], 403);
@@ -248,7 +248,7 @@ class PluginCallbackController extends Controller
             ], 'warning', 'failure', $request);
 
             return response()->json([
-                'message' => 'This website is already connected and locked in ShieldPass. An Administrator must disconnect it in ShieldPass first.',
+                'message' => 'This website is already connected and locked in ShieldPax. An Administrator must disconnect it in ShieldPax first.',
             ], 409);
         }
 
@@ -262,17 +262,17 @@ class PluginCallbackController extends Controller
             || ($matchedBranch && $existing->branch_id !== $matchedBranch->id)
             || ($actor && (! $actor->canAccessCompany($existing->company_id)
                 || ! $actor->canAccessBranch($existing->branch_id, $existing->company_id))))) {
-            return response()->json(['message' => 'The registered website belongs to a different ShieldPass workspace.'], 403);
+            return response()->json(['message' => 'The registered website belongs to a different ShieldPax workspace.'], 403);
         }
 
         $siteKey = $existing ? $existing->site_key : $this->signer->generateSiteKey();
         if (empty($validated['connection_secret'])) {
-            return response()->json(['message' => 'Update your ShieldPass connector before enrolling this website.'], 422);
+            return response()->json(['message' => 'Update your ShieldPax connector before enrolling this website.'], 422);
         }
         $siteSecret = $validated['connection_secret'];
 
         $resolvedPlatform = (string) ($validated['platform_type'] ?? $existing?->platform_type ?? Website::PLATFORM_WORDPRESS);
-        $defaultAdminPath = (string) config("shieldpass.platform_meta.{$resolvedPlatform}.default_admin_path", '/wp-admin/');
+        $defaultAdminPath = (string) config("shieldpax.platform_meta.{$resolvedPlatform}.default_admin_path", '/wp-admin/');
         $incomingPlatformConfig = is_array($validated['platform_config'] ?? null) ? $validated['platform_config'] : [];
 
         if ($existing) {
@@ -688,7 +688,7 @@ class PluginCallbackController extends Controller
     }
 
     /**
-     * Signed update check endpoint polled by ShieldPass Connect on WordPress.
+     * Signed update check endpoint polled by ShieldPax Connect on WordPress.
      */
     public function checkUpdate(Request $request): JsonResponse
     {
@@ -733,7 +733,7 @@ class PluginCallbackController extends Controller
         return response()->json([
             'slug' => 'shieldpass-connect',
             'plugin' => 'shieldpass-connect/shieldpass-connect.php',
-            'name' => 'ShieldPass Connect',
+            'name' => 'ShieldPax Connect',
             'version' => $release->version,
             'current_version' => $currentVersion,
             'update_available' => $updateAvailable,
@@ -745,10 +745,10 @@ class PluginCallbackController extends Controller
             'changelog' => $release->changelog,
             'last_updated' => $release->published_at?->toIso8601String(),
             'icons' => [
-                'svg' => $appBase.'/brand/shieldpass-icon.svg',
-                '2x' => $appBase.'/brand/shieldpass-icon-256.png',
-                '1x' => $appBase.'/brand/shieldpass-icon-192.png',
-                'default' => $appBase.'/brand/shieldpass-icon-256.png',
+                'svg' => $appBase.'/brand/shieldpax-icon.svg',
+                '2x' => $appBase.'/brand/shieldpax-icon-256.png',
+                '1x' => $appBase.'/brand/shieldpax-icon-256.png',
+                'default' => $appBase.'/brand/shieldpax-icon-256.png',
             ],
         ]);
     }
@@ -787,13 +787,13 @@ class PluginCallbackController extends Controller
 
         $release->increment('download_count');
 
-        $this->audit->log('website', 'plugin.update_downloaded', "WordPress site {$website->name} downloaded ShieldPass Connect v{$release->version}.", [
+        $this->audit->log('website', 'plugin.update_downloaded', "WordPress site {$website->name} downloaded ShieldPax Connect v{$release->version}.", [
             'website_id' => $website->id,
             'project_id' => $website->project_id,
             'metadata' => ['version' => $release->version],
         ], 'info', 'success', $request);
 
-        return response()->download($path, "shieldpass-connect-{$release->version}.zip", [
+        return response()->download($path, "shieldpax-connect-{$release->version}.zip", [
             'Content-Type' => 'application/zip',
         ]);
     }
@@ -902,7 +902,7 @@ class PluginCallbackController extends Controller
         return response()->json([
             'status' => 'disconnected',
             'action' => 'unlock',
-            'message' => 'This website was disconnected or removed by an Administrator on ShieldPass.',
+            'message' => 'This website was disconnected or removed by an Administrator on ShieldPax.',
             'ts' => $ts,
             'unlock_sig' => $sig,
         ], $statusCode);

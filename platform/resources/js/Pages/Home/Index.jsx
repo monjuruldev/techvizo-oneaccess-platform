@@ -139,7 +139,7 @@ const WORKFLOW_STEPS = [
     {
         step: '02',
         title: 'Connect WordPress in 10 Seconds',
-        body: 'Install ShieldPass Connect on any WordPress site and paste your Company or Branch API Auto-Connect Key — zero manual config.',
+        body: 'Install ShieldPax Connect on any WordPress site and paste your Company or Branch API Auto-Connect Key — zero manual config.',
     },
     {
         step: '03',
@@ -159,7 +159,7 @@ const FAQS = [
     },
     {
         q: 'How do we connect client WordPress sites to {{brandName}}?',
-        a: 'Once your company is active, download the ShieldPass Connect WordPress plugin from your dashboard, activate it on the client site, and paste your Company or Branch API Key for one-click verified pairing.',
+        a: 'Once your company is active, download the ShieldPax Connect WordPress plugin from your dashboard, activate it on the client site, and paste your Company or Branch API Key for one-click verified pairing.',
     },
     {
         q: 'Can we enforce Two-Factor Authentication (2FA) across our team?',
@@ -170,12 +170,12 @@ const FAQS = [
 const withBrand = (text, brandName) => String(text || '').replaceAll('{{brandName}}', brandName);
 
 export default function HomeIndex({
-    platformName = 'ShieldPass',
+    platformName = 'ShieldPax',
     pluginVersion = '1.3.0',
     isAuthenticated = false,
 }) {
     const { auth, appName, branding } = usePage().props;
-    const brandName = (platformName && platformName !== 'ShieldPass') ? platformName : (appName || platformName || 'ShieldPass');
+    const brandName = (platformName && platformName !== 'ShieldPax') ? platformName : (appName || platformName || 'ShieldPax');
     const user = auth?.user || null;
     const signedIn = Boolean(isAuthenticated || user);
 

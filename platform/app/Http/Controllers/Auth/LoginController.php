@@ -22,7 +22,7 @@ class LoginController extends Controller
     public function show(): Response
     {
         return Inertia::render('Auth/Login', [
-            'platformName' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name')),
+            'platformName' => SystemSetting::getValue('platform_name', config('shieldpax.platform_name')),
         ]);
     }
 
@@ -36,7 +36,7 @@ class LoginController extends Controller
 
         $email = Str::lower(trim($credentials['email']));
         $throttleKey = 'login:'.sha1($email.'|'.$request->ip());
-        $maxAttempts = max(3, SystemSetting::getInt('rate_limit_login_per_min', (int) config('shieldpass.security.rate_limit_login_per_min', 10)));
+        $maxAttempts = max(3, SystemSetting::getInt('rate_limit_login_per_min', (int) config('shieldpax.security.rate_limit_login_per_min', 10)));
 
         if (RateLimiter::tooManyAttempts($throttleKey, $maxAttempts)) {
             $seconds = RateLimiter::availableIn($throttleKey);
@@ -105,7 +105,7 @@ class LoginController extends Controller
             'last_login_ip' => $request->ip(),
         ])->save();
 
-        $this->audit->log('auth', 'central.login.success', "Employee {$authedUser->email} signed into ShieldPass.", [
+        $this->audit->log('auth', 'central.login.success', "Employee {$authedUser->email} signed into ShieldPax.", [
             'actor_id' => $authedUser->id,
         ], 'info', 'success', $request);
 
@@ -116,7 +116,7 @@ class LoginController extends Controller
     {
         $user = $request->user();
         if ($user) {
-            $this->audit->log('auth', 'central.logout', "Employee {$user->email} signed out of ShieldPass.", [
+            $this->audit->log('auth', 'central.logout', "Employee {$user->email} signed out of ShieldPax.", [
                 'actor_id' => $user->id,
             ], 'info', 'success', $request);
         }

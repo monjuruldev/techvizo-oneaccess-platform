@@ -43,7 +43,7 @@ class ProfileController extends Controller
 
         $pendingSetup = null;
         if ($allowApp && ! $user->hasAppTwoFactorEnabled() && $user->two_factor_secret) {
-            $issuer = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name'));
+            $issuer = (string) SystemSetting::getValue('platform_name', config('shieldpax.platform_name'));
             $uri = $this->totp->provisioningUri($issuer, $user->email, $user->two_factor_secret);
             $pendingSetup = [
                 'secret' => $user->two_factor_secret,

@@ -139,7 +139,7 @@ export default function CompanySettingsPage({
                                 <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4">
                                     <dt className="text-[11px] font-medium text-zinc-500">Direct wp-login.php Block</dt>
                                     <dd className="mt-1 font-semibold text-zinc-950">
-                                        {effective.wp_block_login_page ? 'Blocked (ShieldPass SSO Only)' : 'Allowed'}
+                                        {effective.wp_block_login_page ? 'Blocked (ShieldPax SSO Only)' : 'Allowed'}
                                     </dd>
                                 </div>
                                 <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-4 sm:col-span-3">

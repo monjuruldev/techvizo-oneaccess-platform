@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
     <link rel="icon" type="{{ $branding['favicon_mime'] ?? 'image/svg+xml' }}" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
-    <title>{{ $errorMessage ? 'cPanel Login Error' : 'Signing in to cPanel' }} — {{ $websiteName }} | {{ $branding['platform_name'] ?? 'ShieldPass' }}</title>
+    <title>{{ $errorMessage ? 'cPanel Login Error' : 'Signing in to cPanel' }} — {{ $websiteName }} | {{ $branding['platform_name'] ?? 'ShieldPax' }}</title>
     @include('partials.typography')
     <style>
         :root { color-scheme: light; }
@@ -111,7 +111,7 @@
             <p>Connecting to <strong>{{ $websiteName }}</strong> hosting control panel as <strong>{{ $cpanelUsername }}</strong>.</p>
             <div class="meta">{{ $cpanelHost }}</div>
 
-            <form id="shieldpass-cpanel-form" method="POST" action="{{ $actionUrl }}" autocomplete="off">
+            <form id="shieldpax-cpanel-form" method="POST" action="{{ $actionUrl }}" autocomplete="off">
                 <input type="hidden" name="user" value="{{ $cpanelUsername }}">
                 <input type="hidden" name="pass" value="{{ $cpanelPassword }}">
                 <input type="hidden" name="goto_uri" value="/">
@@ -122,7 +122,7 @@
     @if (! $errorMessage)
         <script>
             (function () {
-                var form = document.getElementById('shieldpass-cpanel-form');
+                var form = document.getElementById('shieldpax-cpanel-form');
                 if (form) {
                     form.submit();
                 }

@@ -52,7 +52,7 @@ export default function CompaniesIndex({
     filters = {},
 }) {
     const { appName } = usePage().props;
-    const brandName = appName || 'ShieldPass';
+    const brandName = appName || 'ShieldPax';
     const [activeTab, setActiveTab] = useState(
         canReviewRegistrations && (initialTab === 'registrations' || (pendingRegistrationsCount > 0 && initialTab === 'registrations'))
             ? 'registrations'

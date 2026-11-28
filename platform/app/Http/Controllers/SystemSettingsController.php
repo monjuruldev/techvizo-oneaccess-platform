@@ -111,7 +111,7 @@ class SystemSettingsController extends Controller
                 'https_request' => $request->isSecure(),
                 'last_cron_heartbeat' => SystemSetting::getValue('last_cron_heartbeat'),
                 'total_audit_rows' => ActivityLog::query()->count(),
-                'installed_locked' => is_file(config('shieldpass.installer_lock_path')),
+                'installed_locked' => is_file(config('shieldpax.installer_lock_path')),
             ],
         ]);
     }

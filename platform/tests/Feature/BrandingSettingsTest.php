@@ -70,16 +70,16 @@ class BrandingSettingsTest extends TestCase
         $response->assertOk();
         $response->assertInertia(fn (Assert $page) => $page
             ->component('Auth/Login')
-            ->where('appName', 'ShieldPass')
-            ->where('organisationName', 'ShieldPass')
-            ->where('branding.platform_name', 'ShieldPass')
-            ->where('branding.organisation_name', 'ShieldPass')
+            ->where('appName', 'ShieldPax')
+            ->where('organisationName', 'ShieldPax')
+            ->where('branding.platform_name', 'ShieldPax')
+            ->where('branding.organisation_name', 'ShieldPax')
             ->where('branding.has_custom_icon', false)
             ->where('branding.has_custom_logo_light', false)
             ->where('branding.has_custom_logo_dark', false)
-            ->where('branding.icon_url', '/brand/shieldpass-icon.svg')
-            ->where('branding.logo_light_url', '/brand/shieldpass-logo-light.svg')
-            ->where('branding.logo_dark_url', '/brand/shieldpass-logo-dark.svg')
+            ->where('branding.icon_url', '/brand/shieldpax-icon.svg')
+            ->where('branding.logo_light_url', '/brand/shieldpax-logo-light.svg')
+            ->where('branding.logo_dark_url', '/brand/shieldpax-logo-dark.svg')
         );
     }
 
@@ -179,7 +179,7 @@ class BrandingSettingsTest extends TestCase
 
         $afterReset = app(BrandingService::class)->resolve();
         $this->assertFalse($afterReset['has_custom_logo_light']);
-        $this->assertSame('/brand/shieldpass-logo-light.svg', $afterReset['logo_light_url']);
+        $this->assertSame('/brand/shieldpax-logo-light.svg', $afterReset['logo_light_url']);
     }
 
     public function test_malicious_svg_upload_with_script_is_rejected(): void
@@ -298,7 +298,7 @@ class BrandingSettingsTest extends TestCase
         ]);
         $this->assertStringContainsString('NovaGate SSO', $renderedEmail['subject']);
         $this->assertStringContainsString('Sign In to NovaGate SSO', $renderedEmail['cta_label']);
-        $this->assertStringNotContainsString('ShieldPass', $renderedEmail['subject']);
+        $this->assertStringNotContainsString('ShieldPax', $renderedEmail['subject']);
     }
 
     public function test_png_icon_updates_favicon_mime_and_plain_svg_without_xml_prolog_uploads_cleanly(): void

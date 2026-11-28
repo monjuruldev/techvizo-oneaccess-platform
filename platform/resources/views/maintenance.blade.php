@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <link rel="icon" type="{{ $branding['favicon_mime'] ?? 'image/svg+xml' }}" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
-    <title>{{ $title }} — {{ $branding['platform_name'] ?? 'ShieldPass' }}</title>
+    <title>{{ $title }} — {{ $branding['platform_name'] ?? 'ShieldPax' }}</title>
     @include('partials.typography')
     <style>
         :root {
@@ -388,7 +388,7 @@
 </head>
 <body>
 @php
-    $platformName = $branding['platform_name'] ?? 'ShieldPass';
+    $platformName = $branding['platform_name'] ?? 'ShieldPax';
     $orgName = $branding['organisation_name'] ?? $platformName;
     $hasCustomLogoDark = ! empty($branding['has_custom_logo_dark']);
     $hasCustomLogoLight = ! empty($branding['has_custom_logo_light']);

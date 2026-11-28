@@ -127,7 +127,7 @@ class TwoFactorController extends Controller
             'last_login_ip' => $request->ip(),
         ])->save();
 
-        $this->audit->log('auth', 'central.login.success', "Employee {$user->email} completed 2FA ({$method}) and signed into ShieldPass.", [
+        $this->audit->log('auth', 'central.login.success', "Employee {$user->email} completed 2FA ({$method}) and signed into ShieldPax.", [
             'actor_id' => $user->id,
             'metadata' => ['method' => $method],
         ], 'info', 'success', $request);

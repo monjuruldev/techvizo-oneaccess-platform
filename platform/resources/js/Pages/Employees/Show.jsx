@@ -35,7 +35,7 @@ export default function EmployeesShow({
     userManagementPolicy,
 }) {
     const { auth, appName } = usePage().props;
-    const brandName = appName || 'ShieldPass';
+    const brandName = appName || 'ShieldPax';
     const isBlocked = Boolean(userManagementPolicy?.blocked);
     const isSelf = Number(auth?.user?.id) === Number(employee.id);
     const [showEdit, setShowEdit] = useState(false);

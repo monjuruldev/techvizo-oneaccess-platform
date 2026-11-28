@@ -18,7 +18,7 @@ class EnsureInstalled
             return $next($request);
         }
 
-        $lockFile = config('shieldpass.installer_lock_path', storage_path('app/installed.lock'));
+        $lockFile = config('shieldpax.installer_lock_path', storage_path('app/installed.lock'));
         if (! is_file($lockFile)) {
             return redirect()->route('install.index');
         }

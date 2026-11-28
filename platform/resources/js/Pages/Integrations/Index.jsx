@@ -166,7 +166,7 @@ export default function IntegrationsIndex({
     return (
         <AppLayout
             title="Integration Settings"
-            subtitle="Manage ShieldPass Connect WordPress plugin update releases, one-click pairing keys, and signed authentication parameters."
+            subtitle="Manage ShieldPax Connect WordPress plugin update releases, one-click pairing keys, and signed authentication parameters."
             actions={
                 <button
                     type="button"
@@ -197,7 +197,7 @@ export default function IntegrationsIndex({
                                         WordPress Connector Plugin: {plugin.name}
                                     </h2>
                                     <p className="max-w-2xl text-xs leading-relaxed text-zinc-600">
-                                        Install this connector on every WordPress or WooCommerce client website. Connected sites automatically check ShieldPass for signed plugin updates and can one-click upgrade directly inside WordPress Admin.
+                                        Install this connector on every WordPress or WooCommerce client website. Connected sites automatically check ShieldPax for signed plugin updates and can one-click upgrade directly inside WordPress Admin.
                                     </p>
                                 </div>
                             </div>
@@ -290,8 +290,8 @@ export default function IntegrationsIndex({
                             <ol className="grid gap-3 text-xs text-zinc-700 md:grid-cols-2">
                                 {[
                                     ['1. Register or Use API Key', 'Copy the One-Click Connection API Key from the Connection API Key tab, or add a site manually under Client Websites.'],
-                                    ['2. Install Plugin', 'In WordPress Admin → Plugins → Add New → Upload Plugin, upload shieldpass-connect.zip and activate.'],
-                                    ['3. Pair & Verify', `Open Settings → ShieldPass Connect, enter ${platformUrl} with your credentials or API Key, and click Connect.`],
+                                    ['2. Install Plugin', 'In WordPress Admin → Plugins → Add New → Upload Plugin, upload shieldpax-connect.zip and activate.'],
+                                    ['3. Pair & Verify', `Open Settings → ShieldPax Connect, enter ${platformUrl} with your credentials or API Key, and click Connect.`],
                                     ['4. Auto-Updates', 'Whenever you publish a new release under Plugin Releases, connected WordPress sites receive native one-click update notices automatically.'],
                                 ].map(([title, body]) => (
                                     <li key={title} className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-3.5">
@@ -333,7 +333,7 @@ export default function IntegrationsIndex({
                                         />
                                     </div>
                                     <p className="text-xs leading-relaxed text-zinc-600">
-                                        Register one Shopify App in <strong>Shopify Partners</strong> (Custom or Public distribution) and save its Client ID &amp; Secret below. Merchants can then install <strong>ShieldPass Connect</strong> on any store with 1 click.
+                                        Register one Shopify App in <strong>Shopify Partners</strong> (Custom or Public distribution) and save its Client ID &amp; Secret below. Merchants can then install <strong>ShieldPax Connect</strong> on any store with 1 click.
                                     </p>
                                 </div>
                             </div>
@@ -486,10 +486,10 @@ export default function IntegrationsIndex({
                             <div>
                                 <div className="flex items-center gap-2">
                                     <KeyRound className="h-5 w-5 text-sky-700" aria-hidden="true" />
-                                    <h2 className="text-base font-bold text-zinc-950">ShieldPass Connection API Key (One-Click WP Connect)</h2>
+                                    <h2 className="text-base font-bold text-zinc-950">ShieldPax Connection API Key (One-Click WP Connect)</h2>
                                 </div>
                                 <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-zinc-600">
-                                    Install <strong>ShieldPass Connect</strong> on any WordPress site, paste this single API Key, and click <strong>Connect Website</strong>. No other fields required — the website registers itself, syncs plugins &amp; themes, and locks removal. Rotating this API Key only issues a new key for future connections and <strong>keeps all currently connected sites online</strong>.
+                                    Install <strong>ShieldPax Connect</strong> on any WordPress site, paste this single API Key, and click <strong>Connect Website</strong>. No other fields required — the website registers itself, syncs plugins &amp; themes, and locks removal. Rotating this API Key only issues a new key for future connections and <strong>keeps all currently connected sites online</strong>.
                                 </p>
                             </div>
                             <button
@@ -522,7 +522,7 @@ export default function IntegrationsIndex({
                             <div>
                                 <h2 className="text-sm font-semibold text-zinc-950">Plugin Update Releases ({releases?.total ?? releaseRows.length})</h2>
                                 <p className="text-xs text-zinc-500">
-                                    Upload new versions of <code>shieldpass-connect.zip</code> to roll out updates across all connected WordPress sites, or roll back by activating a previous release.
+                                    Upload new versions of <code>shieldpax-connect.zip</code> to roll out updates across all connected WordPress sites, or roll back by activating a previous release.
                                 </p>
                             </div>
                             <button
@@ -841,7 +841,7 @@ export default function IntegrationsIndex({
                 open={showPublish}
                 onClose={() => setShowPublish(false)}
                 title="Publish WordPress Plugin Update Release"
-                description="Upload a validated shieldpass-connect.zip release. WordPress client sites will receive signed update notifications automatically."
+                description="Upload a validated shieldpax-connect.zip release. WordPress client sites will receive signed update notifications automatically."
             >
                 <form onSubmit={handlePublishRelease} method="POST" action="/integrations/releases" encType="multipart/form-data" className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">

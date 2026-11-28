@@ -1,6 +1,6 @@
 @php
     $dark = ! empty($dark);
-    $platformName = $branding['platform_name'] ?? 'ShieldPass';
+    $platformName = $branding['platform_name'] ?? 'ShieldPax';
     $taglineText = $branding['tagline'] ?? '';
     $useTextLogo = ! empty($branding['use_text_logo']);
     $split = (! empty($branding['wordmark_primary']))
@@ -11,8 +11,8 @@
     $isShieldPax = strtolower(trim((string) $platformName)) === 'shieldpax';
     $isBuiltin = ! empty($branding['has_builtin_lockup']);
     $fullLogoUrl = $dark
-        ? ($branding['logo_dark_url'] ?? '/brand/shieldpass-logo-dark.svg')
-        : ($branding['logo_light_url'] ?? '/brand/shieldpass-logo-light.svg');
+        ? ($branding['logo_dark_url'] ?? '/brand/shieldpax-logo-dark.svg')
+        : ($branding['logo_light_url'] ?? '/brand/shieldpax-logo-light.svg');
 @endphp
 
 @if(! $useTextLogo && ($hasCustomLogo || ($isBuiltin && (! $hasCustomIcon || $isShieldPax))))
@@ -24,7 +24,7 @@
 @else
     <div style="display:inline-flex;align-items:center;gap:{{ $gap ?? '10px' }};min-width:0;">
         <img
-            src="{{ $branding['icon_url'] ?? '/brand/shieldpass-icon.svg' }}"
+            src="{{ $branding['icon_url'] ?? '/brand/shieldpax-icon.svg' }}"
             alt="{{ $platformName }}"
             style="width:{{ $iconSize ?? '36px' }};height:{{ $iconSize ?? '36px' }};border-radius:10px;object-fit:contain;display:block;flex-shrink:0;"
         >

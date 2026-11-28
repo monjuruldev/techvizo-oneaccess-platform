@@ -27,7 +27,7 @@ class ShopifyAppController extends Controller
 
     /**
      * Step 1 of Shopify App OAuth 2.0 1-Click Install.
-     * Supports both authenticated ShieldPass staff AND direct merchant install links carrying an sp_api_... key.
+     * Supports both authenticated ShieldPax staff AND direct merchant install links carrying an sp_api_... key.
      */
     public function install(Request $request): RedirectResponse|Response
     {
@@ -37,7 +37,7 @@ class ShopifyAppController extends Controller
                 'shopDomain' => '',
                 'website' => null,
                 'recentLogs' => collect(),
-                'errorMessage' => 'Shopify App Client ID and Client Secret are not configured yet. Configure them under ShieldPass → Integration Settings → Shopify App.',
+                'errorMessage' => 'Shopify App Client ID and Client Secret are not configured yet. Configure them under ShieldPax → Integration Settings → Shopify App.',
                 'installedJustNow' => false,
             ], 503);
         }
@@ -106,13 +106,13 @@ class ShopifyAppController extends Controller
     /**
      * Step 2 of Shopify App OAuth 2.0 Install Callback.
      * Verifies HMAC-SHA256 signature, consumes CSRF state, exchanges code for permanent encrypted Admin API token,
-     * registers/connects the store in ShieldPass, syncs live telemetry, and subscribes real-time webhooks.
+     * registers/connects the store in ShieldPax, syncs live telemetry, and subscribes real-time webhooks.
      */
     public function callback(Request $request): RedirectResponse|Response
     {
         $creds = $this->shopify->getAppCredentials();
         if (! $creds['configured']) {
-            abort(503, 'Shopify App is not configured on this ShieldPass server.');
+            abort(503, 'Shopify App is not configured on this ShieldPax server.');
         }
 
         $shop = $this->shopify->normalizeMyshopifyDomain((string) $request->query('shop', ''));
@@ -152,7 +152,7 @@ class ShopifyAppController extends Controller
 
         $website = $this->shopWebsite($shop);
         if ($website && ! empty($statePayload['scoped']) && ($website->company_id !== $companyId || $website->branch_id !== $branchId)) {
-            abort(403, 'The store belongs to a different ShieldPass workspace.');
+            abort(403, 'The store belongs to a different ShieldPax workspace.');
         }
         if ($website) {
             $this->validateScope($website->company_id, $website->branch_id);
@@ -247,7 +247,7 @@ class ShopifyAppController extends Controller
         $cfgAfter['webhooks'] = $registeredWebhooks;
         $website->forceFill(['platform_config' => $cfgAfter])->save();
 
-        $this->audit->log('website', 'website.shopify_app_installed', "ShieldPass Shopify App installed via OAuth on {$website->name} ({$shop}).", [
+        $this->audit->log('website', 'website.shopify_app_installed', "ShieldPax Shopify App installed via OAuth on {$website->name} ({$shop}).", [
             'actor_id' => $actorId,
             'website_id' => $website->id,
             'project_id' => $website->project_id,
@@ -261,7 +261,7 @@ class ShopifyAppController extends Controller
 
         if (! empty($statePayload['return_to_platform']) && $request->user()) {
             return redirect()->route('websites.show', $website)
-                ->with('success', "ShieldPass Shopify App installed and connected for {$website->name} ({$shop}).");
+                ->with('success', "ShieldPax Shopify App installed and connected for {$website->name} ({$shop}).");
         }
 
         return redirect()->route('shopify.app', [
@@ -270,7 +270,7 @@ class ShopifyAppController extends Controller
     }
 
     /**
-     * Embedded Shopify Admin App View (rendered inside Shopify Admin -> Apps -> ShieldPass Connect).
+     * Embedded Shopify Admin App View (rendered inside Shopify Admin -> Apps -> ShieldPax Connect).
      */
     public function embedded(Request $request): Response
     {

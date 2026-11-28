@@ -702,7 +702,7 @@ export default function BranchesShow({
                             <h2 className="text-base font-semibold text-zinc-950">Branch WP API Key</h2>
                         </div>
                         <p className="mt-2 text-xs leading-relaxed text-zinc-500">
-                            Paste this branch key into ShieldPass Connect on any WordPress site to auto-bind new sites directly into{' '}
+                            Paste this branch key into ShieldPax Connect on any WordPress site to auto-bind new sites directly into{' '}
                             <strong className="text-zinc-800">{branch.name}</strong>.
                         </p>
 

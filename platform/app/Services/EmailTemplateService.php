@@ -43,7 +43,7 @@ class EmailTemplateService
                 'footer_note' => 'If you did not request this code, contact {{support_email}} immediately and change your password.',
                 'available_variables' => [
                     ['key' => 'user_name', 'label' => 'Recipient Name', 'sample' => 'Elena Rostova'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                     ['key' => 'heading', 'label' => 'Challenge Heading', 'sample' => 'Sign-In Verification Code'],
                     ['key' => 'otp_code', 'label' => '6-Digit OTP Code', 'sample' => '482910'],
                     ['key' => 'expires_minutes', 'label' => 'Expiry (Minutes)', 'sample' => '10'],
@@ -70,7 +70,7 @@ class EmailTemplateService
                     ['key' => 'note', 'label' => 'Admin Note', 'sample' => 'Q4 WooCommerce maintenance coverage'],
                     ['key' => 'action_url', 'label' => 'Portal Dashboard URL', 'sample' => 'https://shieldpass.example.com/dashboard'],
                     ['key' => 'expires_at', 'label' => 'Expiration Timestamp', 'sample' => '14 days'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                 ],
             ],
             'employee_welcome' => [
@@ -90,7 +90,7 @@ class EmailTemplateService
                     ['key' => 'company_name', 'label' => 'Company Name', 'sample' => 'Acme Digital Holdings'],
                     ['key' => 'branch_name', 'label' => 'Branch Name', 'sample' => 'Dhaka Operations'],
                     ['key' => 'login_url', 'label' => 'Login URL', 'sample' => 'https://shieldpass.example.com/login'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                 ],
             ],
             'access_request_submitted' => [
@@ -112,7 +112,7 @@ class EmailTemplateService
                     ['key' => 'wp_role', 'label' => 'Requested WP Role', 'sample' => 'editor'],
                     ['key' => 'reason', 'label' => 'Request Justification', 'sample' => 'Urgent checkout hotfix'],
                     ['key' => 'action_url', 'label' => 'Access Requests URL', 'sample' => 'https://shieldpass.example.com/access-requests'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                 ],
             ],
             'access_request_decision' => [
@@ -134,7 +134,7 @@ class EmailTemplateService
                     ['key' => 'reviewer_name', 'label' => 'Reviewer Name', 'sample' => 'Sarah Jenkins'],
                     ['key' => 'review_notes', 'label' => 'Reviewer Notes', 'sample' => 'Approved for 7-day maintenance window'],
                     ['key' => 'action_url', 'label' => 'Websites Portal URL', 'sample' => 'https://shieldpass.example.com/websites'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                 ],
             ],
             'wp_password_rotated' => [
@@ -156,7 +156,7 @@ class EmailTemplateService
                     ['key' => 'rotation_reason', 'label' => 'Rotation Trigger', 'sample' => 'scheduled_rotation'],
                     ['key' => 'rotated_at', 'label' => 'Rotation Timestamp', 'sample' => '2026-11-27 15:00 UTC'],
                     ['key' => 'action_url', 'label' => 'Website Details URL', 'sample' => 'https://shieldpass.example.com/websites/1'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                 ],
             ],
             'security_alert' => [
@@ -177,7 +177,7 @@ class EmailTemplateService
                     ['key' => 'ip_address', 'label' => 'Source IP', 'sample' => '198.51.100.10'],
                     ['key' => 'occurred_at', 'label' => 'Occurred At', 'sample' => '2026-11-27 15:10 UTC'],
                     ['key' => 'action_url', 'label' => 'Security Audit URL', 'sample' => 'https://shieldpass.example.com/security-audit'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                 ],
             ],
             'test_email' => [
@@ -192,7 +192,7 @@ class EmailTemplateService
                 'footer_note' => 'Sent from {{platform_name}} Email & Templates Settings.',
                 'available_variables' => [
                     ['key' => 'recipient_email', 'label' => 'Recipient Email', 'sample' => 'admin@shieldpass.app'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                     ['key' => 'mailer', 'label' => 'Active Mail Driver', 'sample' => 'SMTP'],
                     ['key' => 'sent_at', 'label' => 'Sent Timestamp', 'sample' => '2026-11-27 15:30 UTC'],
                     ['key' => 'ip_address', 'label' => 'Client IP Address', 'sample' => '127.0.0.1'],
@@ -215,7 +215,7 @@ class EmailTemplateService
                     ['key' => 'company_name', 'label' => 'Company Name', 'sample' => 'Northstar Digital Agency'],
                     ['key' => 'login_url', 'label' => 'Portal URL', 'sample' => 'https://shieldpass.example.com/login'],
                     ['key' => 'support_email', 'label' => 'Support Email', 'sample' => 'support@shieldpass.app'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                 ],
             ],
             'company_registration_admin_alert' => [
@@ -237,7 +237,7 @@ class EmailTemplateService
                     ['key' => 'website_url', 'label' => 'Company Website', 'sample' => 'https://northstar.agency'],
                     ['key' => 'notes', 'label' => 'Applicant Notes', 'sample' => 'Managing 40 WooCommerce & Shopify stores'],
                     ['key' => 'action_url', 'label' => 'Registration Queue URL', 'sample' => 'https://shieldpass.example.com/companies?tab=registrations'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                 ],
             ],
             'company_registration_decision' => [
@@ -258,10 +258,10 @@ class EmailTemplateService
                     ['key' => 'decision', 'label' => 'Decision', 'sample' => 'Approved'],
                     ['key' => 'decision_details', 'label' => 'Next Steps / Details', 'sample' => 'Your Master Admin account is active. You can now sign in and configure your websites.'],
                     ['key' => 'review_note', 'label' => 'Administrator Note', 'sample' => 'Welcome aboard!'],
-                    ['key' => 'cta_label_text', 'label' => 'Button Label', 'sample' => 'Sign In to ShieldPass'],
+                    ['key' => 'cta_label_text', 'label' => 'Button Label', 'sample' => 'Sign In to ShieldPax'],
                     ['key' => 'login_url', 'label' => 'Sign-In URL', 'sample' => 'https://shieldpass.example.com/?login=1'],
                     ['key' => 'support_email', 'label' => 'Support Email', 'sample' => 'support@shieldpass.app'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                 ],
             ],
             'support_ticket_update' => [
@@ -283,7 +283,7 @@ class EmailTemplateService
                     ['key' => 'ticket_priority', 'label' => 'Priority', 'sample' => 'Normal'],
                     ['key' => 'message_body', 'label' => 'Message / Reply', 'sample' => 'We verified your webhook URL and everything is synced.'],
                     ['key' => 'action_url', 'label' => 'Support Portal URL', 'sample' => 'https://shieldpass.example.com/support'],
-                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPass'],
+                    ['key' => 'platform_name', 'label' => 'Platform Name', 'sample' => 'ShieldPax'],
                 ],
             ],
         ];
@@ -323,7 +323,7 @@ class EmailTemplateService
      */
     public function settingsForUi(): array
     {
-        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
+        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpax.platform_name', 'ShieldPax'));
         $mailHost = (string) SystemSetting::getValue('mail_host', '');
         $envHost = (string) config('mail.mailers.smtp.host', '127.0.0.1');
 
@@ -1004,7 +1004,7 @@ class EmailTemplateService
      */
     public function render(EmailTemplate $template, array $variables = []): array
     {
-        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
+        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpax.platform_name', 'ShieldPax'));
         $defaults = [
             'platform_name' => $platformName,
             'support_email' => (string) SystemSetting::getValue('support_email', 'support@shieldpass.local'),
@@ -1074,7 +1074,7 @@ class EmailTemplateService
                 ctaLabel: $rendered['cta_label'],
                 ctaUrl: $rendered['cta_url'],
                 footerNote: $rendered['footer_note'],
-                brandName: $mailSettings['mail_header_logo_text'] ?: (string) SystemSetting::getValue('platform_name', 'ShieldPass'),
+                brandName: $mailSettings['mail_header_logo_text'] ?: (string) SystemSetting::getValue('platform_name', 'ShieldPax'),
                 brandColor: $mailSettings['mail_brand_color'] ?: '#09090b',
                 globalFooter: $mailSettings['mail_footer_text'] ?: '',
                 replyToAddress: $mailSettings['mail_reply_to_address'] ?: null,

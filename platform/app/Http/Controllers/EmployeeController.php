@@ -30,7 +30,7 @@ class EmployeeController extends Controller
 
     private function userManagementBlockedMessage(User $actor): ?string
     {
-        // ShieldPass Employee/User management is governed by Role Permissions (employees.manage),
+        // ShieldPax Employee/User management is governed by Role Permissions (employees.manage),
         // NOT by the WordPress User Lock setting (which locks user creation/editing inside WordPress Admin).
         return null;
     }
@@ -551,7 +551,7 @@ class EmployeeController extends Controller
             'roleScopesBySlug' => $roleScopesBySlug,
             'companies' => $companies,
             'branches' => $branches,
-            'wpRoles' => config('shieldpass.wp_roles'),
+            'wpRoles' => config('shieldpax.wp_roles'),
             'canManageEmployee' => $canMutate,
             'userManagementPolicy' => $this->userManagementPolicyFor($actor),
         ]);

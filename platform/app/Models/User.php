@@ -581,7 +581,7 @@ class User extends Authenticatable
     public function resolvedPermissions(): array
     {
         if ($this->isSuperAdmin()) {
-            return array_keys(config('shieldpass.permissions_catalog', []));
+            return array_keys(config('shieldpax.permissions_catalog', []));
         }
 
         $roleModel = $this->roleModel();
@@ -820,7 +820,7 @@ class User extends Authenticatable
             return $model->name;
         }
 
-        return config("shieldpass.roles.{$role}", ucfirst(str_replace('_', ' ', $role)));
+        return config("shieldpax.roles.{$role}", ucfirst(str_replace('_', ' ', $role)));
     }
 
     public function deactivatedByUser(): BelongsTo

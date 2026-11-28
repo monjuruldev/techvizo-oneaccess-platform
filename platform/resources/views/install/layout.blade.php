@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <title>Install — ShieldPass</title>
+    <title>Install — ShieldPax</title>
     @include('partials.typography')
     <style>
         *, *::before, *::after { box-sizing: border-box; }
@@ -154,9 +154,9 @@
 <body>
     <div class="shell">
         <header class="brand">
-            <img src="{{ $branding['logo_dark_url'] ?? '/brand/shieldpass-logo-dark.svg' }}" alt="{{ $branding['platform_name'] ?? 'ShieldPass' }}" style="height:40px;max-width:240px;width:auto;margin:0 auto 12px;display:block;object-fit:contain;">
+            <img src="{{ $branding['logo_dark_url'] ?? '/brand/shieldpax-logo-dark.svg' }}" alt="{{ $branding['platform_name'] ?? 'ShieldPax' }}" style="height:40px;max-width:240px;width:auto;margin:0 auto 12px;display:block;object-fit:contain;">
             <small>Production Installer</small>
-            <h1>{{ $branding['platform_name'] ?? 'ShieldPass' }} Platform Setup</h1>
+            <h1>{{ $branding['platform_name'] ?? 'ShieldPax' }} Platform Setup</h1>
             <p>{{ $branding['tagline'] ?? 'Passwordless WordPress, WooCommerce &amp; cPanel SSO Control Plane' }}</p>
         </header>
 

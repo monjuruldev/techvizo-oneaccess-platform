@@ -64,10 +64,10 @@ class ShopifyWebhookController extends Controller
                 'connection_status' => Website::STATUS_DISCONNECTED,
                 'platform_config' => $cfg,
                 'platform_credentials' => $credsArr !== [] ? $credsArr : null,
-                'last_error' => 'ShieldPass Connect app was uninstalled from Shopify Admin.',
+                'last_error' => 'ShieldPax Connect app was uninstalled from Shopify Admin.',
             ])->save();
 
-            $this->audit->log('website', 'shopify.app_uninstalled', "ShieldPass App was uninstalled from Shopify store {$website->name} ({$shop}).", [
+            $this->audit->log('website', 'shopify.app_uninstalled', "ShieldPax App was uninstalled from Shopify store {$website->name} ({$shop}).", [
                 'website_id' => $website->id,
                 'project_id' => $website->project_id,
                 'source' => 'shopify',

@@ -1,1 +1,0 @@
-import{t as e}from"./AuthPortal-By1x3iAz.js";import{t}from"./app-TeCpuqWo.js";var n=t();function r({token:t=``,email:r=``}){return(0,n.jsx)(e,{initialMode:t?`reset`:`forgot`,resetToken:t,resetEmail:r})}export{r as default};

@@ -34,24 +34,24 @@ class BrandingService
             self::SLOT_ICON => [
                 'path_key' => 'brand_icon_path',
                 'ver_key' => 'brand_icon_ver',
-                'default_url' => '/brand/shieldpass-icon.svg',
+                'default_url' => '/brand/shieldpax-icon.svg',
             ],
             self::SLOT_LOGO_LIGHT => [
                 'path_key' => 'brand_logo_light_path',
                 'ver_key' => 'brand_logo_light_ver',
-                'default_url' => '/brand/shieldpass-logo-light.svg',
+                'default_url' => '/brand/shieldpax-logo-light.svg',
             ],
             self::SLOT_LOGO_DARK => [
                 'path_key' => 'brand_logo_dark_path',
                 'ver_key' => 'brand_logo_dark_ver',
-                'default_url' => '/brand/shieldpass-logo-dark.svg',
+                'default_url' => '/brand/shieldpax-logo-dark.svg',
             ],
         ];
     }
 
     public function platformName(): string
     {
-        $fallback = (string) config('shieldpass.platform_name', 'ShieldPass') ?: 'ShieldPass';
+        $fallback = (string) config('shieldpax.platform_name', 'ShieldPax') ?: 'ShieldPax';
         try {
             if (! Schema::hasTable('system_settings')) {
                 return $fallback;
@@ -118,7 +118,7 @@ class BrandingService
      */
     public static function splitWordmark(string $name): array
     {
-        $clean = trim($name) !== '' ? trim($name) : 'ShieldPass';
+        $clean = trim($name) !== '' ? trim($name) : 'ShieldPax';
 
         if (str_contains($clean, ' ')) {
             $pos = strrpos($clean, ' ');
@@ -161,12 +161,10 @@ class BrandingService
         $customLogoDark = $this->activeCustomAssetUrl(self::SLOT_LOGO_DARK);
 
         $isShieldPax = strtolower(trim($platformName)) === 'shieldpax';
-        $defaultPrefix = $isShieldPax ? 'shieldpax' : 'shieldpass';
-
-        $defaultIconUrl = $this->baseUrl("/brand/{$defaultPrefix}-icon.svg");
+        $defaultIconUrl = $this->baseUrl('/brand/shieldpax-icon.svg');
         $defaultFaviconUrl = $isShieldPax ? $defaultIconUrl : $this->baseUrl('/favicon.svg');
-        $defaultLogoLightUrl = $this->baseUrl("/brand/{$defaultPrefix}-logo-light.svg");
-        $defaultLogoDarkUrl = $this->baseUrl("/brand/{$defaultPrefix}-logo-dark.svg");
+        $defaultLogoLightUrl = $this->baseUrl('/brand/shieldpax-logo-light.svg');
+        $defaultLogoDarkUrl = $this->baseUrl('/brand/shieldpax-logo-dark.svg');
 
         return [
             'platform_name' => $platformName,
@@ -178,7 +176,7 @@ class BrandingService
             'has_custom_icon' => $customIcon !== null,
             'has_custom_logo_light' => $customLogoLight !== null,
             'has_custom_logo_dark' => $customLogoDark !== null,
-            'has_builtin_lockup' => ! $useTextLogo && ($isShieldPax || in_array(strtolower(trim($platformName)), ['', 'shieldpass'], true)),
+            'has_builtin_lockup' => ! $useTextLogo && $isShieldPax,
             'icon_url' => $customIcon ?? $defaultIconUrl,
             'favicon_url' => $customIcon ?? $defaultFaviconUrl,
             'favicon_mime' => $this->assetMimeType(self::SLOT_ICON, 'image/svg+xml'),
@@ -186,9 +184,9 @@ class BrandingService
             'logo_light_url' => $customLogoLight ?? $defaultLogoLightUrl,
             'logo_dark_url' => $customLogoDark ?? $customLogoLight ?? $defaultLogoDarkUrl,
             'raw_logo_dark_url' => $customLogoDark ?? $defaultLogoDarkUrl,
-            'email_logo_light_url' => ($customLogoLight ?? $customLogoDark) ? url($customLogoLight ?? $customLogoDark) : url("/brand/{$defaultPrefix}-logo-light.png"),
-            'email_logo_dark_url' => ($customLogoDark ?? $customLogoLight) ? url($customLogoDark ?? $customLogoLight) : url("/brand/{$defaultPrefix}-logo-dark.png"),
-            'email_icon_url' => $customIcon ? url($customIcon) : url("/brand/{$defaultPrefix}-icon-64.png"),
+            'email_logo_light_url' => url($customLogoLight ?? $customLogoDark ?? '/brand/shieldpax-logo-light.png'),
+            'email_logo_dark_url' => url($customLogoDark ?? $customLogoLight ?? '/brand/shieldpax-logo-dark.png'),
+            'email_icon_url' => url($customIcon ?? '/brand/shieldpax-icon-256.png'),
         ];
     }
 

@@ -33,7 +33,7 @@ export default function EmployeesIndex({
     filters = {},
 }) {
     const { auth, appName } = usePage().props;
-    const brandName = appName || 'ShieldPass';
+    const brandName = appName || 'ShieldPax';
     const user = auth?.user;
     const isUsersMode = directoryMode === 'users';
     const [showCreate, setShowCreate] = useState(false);

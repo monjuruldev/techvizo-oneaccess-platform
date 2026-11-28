@@ -32,7 +32,7 @@ class IntegrationSettingsController extends Controller
         abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         $activeRelease = PluginRelease::syncBundledReleaseIfNewer($actor->id);
-        $defaultPluginPath = config('shieldpass.plugin_zip_path');
+        $defaultPluginPath = config('shieldpax.plugin_zip_path');
 
         $releases = PluginRelease::query()
             ->with('uploader:id,name,email')
@@ -57,7 +57,7 @@ class IntegrationSettingsController extends Controller
                 'download_url' => route('integrations.releases.download', $r),
             ]);
 
-        $activeVersion = $activeRelease?->version ?? config('shieldpass.plugin_version', '1.3.0');
+        $activeVersion = $activeRelease?->version ?? config('shieldpax.plugin_version', '1.3.0');
         $connectedSites = Website::query()->where('connection_status', Website::STATUS_CONNECTED)->get(['id', 'name', 'url', 'platform_type', 'plugin_version']);
         $outdatedSites = $connectedSites->filter(
             fn (Website $w) => $w->isWordPressFamily() && ! empty($w->plugin_version) && version_compare($w->plugin_version, $activeVersion, '<')
@@ -85,17 +85,17 @@ class IntegrationSettingsController extends Controller
 
         return Inertia::render('Integrations/Index', [
             'settings' => [
-                'require_https' => SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true)),
-                'token_ttl_seconds' => SystemSetting::getInt('token_ttl_seconds', (int) config('shieldpass.security.token_ttl_seconds', 60)),
-                'clock_skew_seconds' => SystemSetting::getInt('clock_skew_seconds', (int) config('shieldpass.security.clock_skew_seconds', 30)),
-                'http_timeout_seconds' => SystemSetting::getInt('http_timeout_seconds', (int) config('shieldpass.security.http_timeout_seconds', 15)),
-                'rate_limit_login_per_min' => SystemSetting::getInt('rate_limit_login_per_min', (int) config('shieldpass.security.rate_limit_login_per_min', 10)),
+                'require_https' => SystemSetting::getBool('require_https', (bool) config('shieldpax.security.require_https', true)),
+                'token_ttl_seconds' => SystemSetting::getInt('token_ttl_seconds', (int) config('shieldpax.security.token_ttl_seconds', 60)),
+                'clock_skew_seconds' => SystemSetting::getInt('clock_skew_seconds', (int) config('shieldpax.security.clock_skew_seconds', 30)),
+                'http_timeout_seconds' => SystemSetting::getInt('http_timeout_seconds', (int) config('shieldpax.security.http_timeout_seconds', 15)),
+                'rate_limit_login_per_min' => SystemSetting::getInt('rate_limit_login_per_min', (int) config('shieldpax.security.rate_limit_login_per_min', 10)),
                 'health_check_interval_mins' => SystemSetting::getInt('health_check_interval_mins', 15),
                 'wp_block_user_management' => SystemSetting::getBool('wp_block_user_management', true),
             ],
             'registrationKey' => $connectionApiKey,
             'plugin' => [
-                'name' => 'ShieldPass Connect',
+                'name' => 'ShieldPax Connect',
                 'slug' => 'shieldpass-connect',
                 'version' => $activeVersion,
                 'available' => $pluginAvailable,
@@ -147,7 +147,7 @@ class IntegrationSettingsController extends Controller
     }
 
     /**
-     * Save ShieldPass Shopify Partners App OAuth credentials (client_secret encrypted at rest).
+     * Save ShieldPax Shopify Partners App OAuth credentials (client_secret encrypted at rest).
      */
     public function updateShopifyApp(Request $request): RedirectResponse
     {
@@ -176,17 +176,17 @@ class IntegrationSettingsController extends Controller
         SystemSetting::setValue('shopify_app_scopes', $scopes, 'shopify', false, $actor->id);
         SystemSetting::setValue('shopify_app_api_version', $apiVersion, 'shopify', false, $actor->id);
 
-        $this->audit->log('system', 'integrations.shopify_app_updated', 'Updated ShieldPass Shopify Partners App OAuth configuration.', [
+        $this->audit->log('system', 'integrations.shopify_app_updated', 'Updated ShieldPax Shopify Partners App OAuth configuration.', [
             'actor_id' => $actor->id,
             'source' => 'shopify',
             'metadata' => ['scopes' => $scopes, 'api_version' => $apiVersion],
         ], 'warning', 'success', $request);
 
-        return back()->with('success', 'Shopify App credentials saved. Merchants can now install ShieldPass Connect with 1-click OAuth.');
+        return back()->with('success', 'Shopify App credentials saved. Merchants can now install ShieldPax Connect with 1-click OAuth.');
     }
 
     /**
-     * Upload and publish a new ShieldPass Connect WordPress plugin update release (.zip).
+     * Upload and publish a new ShieldPax Connect WordPress plugin update release (.zip).
      */
     public function storeRelease(Request $request): RedirectResponse
     {
@@ -230,7 +230,7 @@ class IntegrationSettingsController extends Controller
         }
 
         $safeVersion = preg_replace('/[^0-9A-Za-z._-]/', '', $validated['version']);
-        $relativePath = "plugins/releases/shieldpass-connect-{$safeVersion}.zip";
+        $relativePath = "plugins/releases/shieldpax-connect-{$safeVersion}.zip";
         $targetPath = storage_path('app/'.$relativePath);
 
         File::ensureDirectoryExists(dirname($targetPath));
@@ -239,7 +239,7 @@ class IntegrationSettingsController extends Controller
         $activateNow = (bool) ($validated['activate_now'] ?? true);
         if ($activateNow) {
             PluginRelease::query()->where('is_active', true)->update(['is_active' => false]);
-            File::copy($targetPath, config('shieldpass.plugin_zip_path'));
+            File::copy($targetPath, config('shieldpax.plugin_zip_path'));
         }
 
         $release = PluginRelease::query()->create([
@@ -282,8 +282,8 @@ class IntegrationSettingsController extends Controller
         PluginRelease::query()->where('is_active', true)->update(['is_active' => false]);
         $release->forceFill(['is_active' => true])->save();
 
-        File::ensureDirectoryExists(dirname(config('shieldpass.plugin_zip_path')));
-        File::copy($sourcePath, config('shieldpass.plugin_zip_path'));
+        File::ensureDirectoryExists(dirname(config('shieldpax.plugin_zip_path')));
+        File::copy($sourcePath, config('shieldpax.plugin_zip_path'));
 
         $this->audit->log('system', 'plugin.release_activated', "Activated WordPress connector release v{$release->version} as the current live release.", [
             'actor_id' => $actor->id,
@@ -332,7 +332,7 @@ class IntegrationSettingsController extends Controller
 
         $release->increment('download_count');
 
-        return response()->download($path, "shieldpass-connect-{$release->version}.zip", [
+        return response()->download($path, "shieldpax-connect-{$release->version}.zip", [
             'Content-Type' => 'application/zip',
         ]);
     }
@@ -344,10 +344,10 @@ class IntegrationSettingsController extends Controller
         abort_unless($actor->hasPermission('integrations.manage'), 403);
 
         $active = PluginRelease::syncBundledReleaseIfNewer($actor->id);
-        $bundledPath = (string) config('shieldpass.bundled_plugin_zip_path', resource_path('plugins/shieldpass-connect.zip'));
+        $bundledPath = (string) config('shieldpax.bundled_plugin_zip_path', resource_path('plugins/shieldpax-connect.zip'));
         $pluginPath = $active && is_file($active->absoluteFilePath())
             ? $active->absoluteFilePath()
-            : (is_file($bundledPath) ? $bundledPath : config('shieldpass.plugin_zip_path'));
+            : (is_file($bundledPath) ? $bundledPath : config('shieldpax.plugin_zip_path'));
 
         if (! is_file($pluginPath)) {
             return back()->with('error', 'WordPress connector plugin archive has not been packaged yet. Run scripts/build-wp-plugin.sh.');
@@ -357,14 +357,14 @@ class IntegrationSettingsController extends Controller
             $active->increment('download_count');
         }
 
-        $version = $active?->version ?? (string) config('shieldpass.plugin_version', '1.3.0');
+        $version = $active?->version ?? (string) config('shieldpax.plugin_version', '1.3.0');
 
-        $this->audit->log('system', 'integration.plugin_downloaded', 'Downloaded ShieldPass Connect WordPress plugin archive.', [
+        $this->audit->log('system', 'integration.plugin_downloaded', 'Downloaded ShieldPax Connect WordPress plugin archive.', [
             'actor_id' => $actor->id,
             'metadata' => ['version' => $version],
         ], 'info', 'success', $request);
 
-        $downloadName = $version !== '' ? "shieldpass-connect-{$version}.zip" : 'shieldpass-connect.zip';
+        $downloadName = $version !== '' ? "shieldpax-connect-{$version}.zip" : 'shieldpax-connect.zip';
 
         return response()->download($pluginPath, $downloadName, [
             'Content-Type' => 'application/zip',
@@ -392,7 +392,7 @@ class IntegrationSettingsController extends Controller
 
     private function registerBundledZip(string $sourceZip, ?int $userId): PluginRelease
     {
-        $version = (string) config('shieldpass.plugin_version', '1.1.1');
+        $version = (string) config('shieldpax.plugin_version', '1.1.1');
         $zip = new ZipArchive();
         if ($zip->open($sourceZip) === true) {
             $mainFile = $zip->getFromName('shieldpass-connect/shieldpass-connect.php');
@@ -401,7 +401,7 @@ class IntegrationSettingsController extends Controller
             }
             $zip->close();
         }
-        $relativePath = "plugins/releases/shieldpass-connect-{$version}.zip";
+        $relativePath = "plugins/releases/shieldpax-connect-{$version}.zip";
         $targetPath = storage_path('app/'.$relativePath);
 
         File::ensureDirectoryExists(dirname($targetPath));
@@ -412,7 +412,7 @@ class IntegrationSettingsController extends Controller
             'file_path' => $relativePath,
             'file_size' => filesize($targetPath) ?: 0,
             'sha256' => hash_file('sha256', $targetPath),
-            'changelog' => "Initial production release of ShieldPass Connect:\n- Single-use signed one-click SSO authentication\n- Atomic DB-backed replay protection\n- Remote session revocation & offboarding\n- Built-in self-hosted plugin updater and full Connection & Activity settings dashboard",
+            'changelog' => "Initial production release of ShieldPax Connect:\n- Single-use signed one-click SSO authentication\n- Atomic DB-backed replay protection\n- Remote session revocation & offboarding\n- Built-in self-hosted plugin updater and full Connection & Activity settings dashboard",
             'requires_wp' => '6.0',
             'tested_up_to' => '6.7',
             'requires_php' => '7.4',

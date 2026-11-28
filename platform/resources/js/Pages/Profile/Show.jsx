@@ -26,7 +26,7 @@ import UserAvatar from '@/Components/UserAvatar';
 
 export default function ProfileShow({ profile, pendingTwoFactor, pendingEmailTwoFactor, serverTwoFactor, recentLogins }) {
     const { recoveryCodes, appName } = usePage().props;
-    const brandName = appName || 'ShieldPass';
+    const brandName = appName || 'ShieldPax';
 
     const [activeTab, setActiveTab] = useState(
         pendingTwoFactor || pendingEmailTwoFactor || (Array.isArray(recoveryCodes) && recoveryCodes.length > 0)

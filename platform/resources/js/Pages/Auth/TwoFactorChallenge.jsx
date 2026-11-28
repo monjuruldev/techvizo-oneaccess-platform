@@ -56,7 +56,7 @@ export default function TwoFactorChallenge({ email, maskedEmail, methods = { app
             <main className="mx-auto w-full max-w-md space-y-6">
                 <div className="text-center space-y-2.5">
                     <div className="flex justify-center">
-                        <BrandLogo name={appName || 'ShieldPass'} size="lg" />
+                        <BrandLogo name={appName || 'ShieldPax'} size="lg" />
                     </div>
                     <h1 className="text-xl font-semibold tracking-tight text-zinc-950">Two-Factor Verification</h1>
                     <p className="text-xs text-zinc-500">

@@ -63,7 +63,7 @@ export function formatDateTime(iso) {
 
 export default function AppLayout({ title, subtitle, actions, children }) {
     const { appName, organisationName, branding, maintenance, auth, flash, alerts, csrf_token: csrfToken } = usePage().props;
-    const brandName = appName || 'ShieldPass';
+    const brandName = appName || 'ShieldPax';
     const orgSubtitle = branding?.tagline || (organisationName && organisationName !== brandName ? organisationName : 'Access & SSO Control');
     const user = auth?.user;
     const currentUrl = usePage().url;
@@ -733,7 +733,7 @@ export default function AppLayout({ title, subtitle, actions, children }) {
                                         One-Time WordPress Integration Credentials — {flash.credentials.website_name}
                                     </h2>
                                     <p className="mt-0.5 text-xs text-zinc-600">
-                                        Paste this code into the ShieldPass Connect plugin on the registered WordPress site.
+                                        Paste this code into the ShieldPax Connect plugin on the registered WordPress site.
                                     </p>
                                 </div>
                                 <a

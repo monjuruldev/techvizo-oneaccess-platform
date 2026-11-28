@@ -24,7 +24,7 @@ class MagentoRestConnectorService
      */
     public function verifyOrCheckHealth(Website $website, ?User $actor = null, bool $isHealthCheck = false): array
     {
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpax.security.require_https', true));
         if ($requireHttps && ! str_starts_with(strtolower($website->url), 'https://')) {
             return [
                 'ok' => false,
@@ -33,7 +33,7 @@ class MagentoRestConnectorService
             ];
         }
 
-        $timeout = max(5, min(60, SystemSetting::getInt('http_timeout_seconds', (int) config('shieldpass.security.http_timeout_seconds', 15))));
+        $timeout = max(5, min(60, SystemSetting::getInt('http_timeout_seconds', (int) config('shieldpax.security.http_timeout_seconds', 15))));
 
         if ($website->isMagentoRestMode()) {
             $token = trim((string) $website->platformCredentialValue('rest_api_token', ''));

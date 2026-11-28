@@ -1,7 +1,9 @@
 .DS_Store
 Thumbs.db
 *.log
+dist/shieldpax-laravel-cpanel-installable.zip
+dist/shieldpax-cpanel-update-patch.zip
 dist/shieldpass-laravel-cpanel-installable.zip
 dist/shieldpass-cpanel-update-patch.zip
 dist/.stage-*
-dist/shieldpass-connect/
+dist/shieldpax-connect/

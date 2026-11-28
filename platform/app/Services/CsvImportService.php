@@ -341,7 +341,7 @@ class CsvImportService
                         'conflict_type' => 'existing_record',
                         'blocking' => false,
                         'suggested_value' => $suggested,
-                        'message' => "Project code '{$code}' already exists in ShieldPass.",
+                        'message' => "Project code '{$code}' already exists in ShieldPax.",
                     ];
                 }
                 continue;
@@ -377,7 +377,7 @@ class CsvImportService
                         'conflict_type' => 'existing_record',
                         'blocking' => false,
                         'suggested_value' => '',
-                        'message' => "Website URL '{$url}' already exists in ShieldPass.",
+                        'message' => "Website URL '{$url}' already exists in ShieldPax.",
                     ];
                 }
                 continue;
@@ -459,7 +459,7 @@ class CsvImportService
                         'conflict_type' => 'existing_record',
                         'blocking' => false,
                         'suggested_value' => $suggested,
-                        'message' => "Role slug '{$slug}' already exists in ShieldPass.",
+                        'message' => "Role slug '{$slug}' already exists in ShieldPax.",
                     ];
                 }
             }
@@ -1232,7 +1232,7 @@ class CsvImportService
             throw new \InvalidArgumentException("Invalid website URL '{$rawUrl}'.");
         }
 
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpax.security.require_https', true));
         if ($requireHttps && ! str_starts_with(strtolower($rawUrl), 'https://')) {
             throw new \InvalidArgumentException("HTTPS-only policy requires https:// URL ({$rawUrl}).");
         }
@@ -1252,8 +1252,8 @@ class CsvImportService
             'magento / adobe commerce' => Website::PLATFORM_MAGENTO,
         ];
         $platformType = $platformAliases[$rawPlatform] ?? $rawPlatform;
-        if (! array_key_exists($platformType, config('shieldpass.platforms', []))) {
-            $validList = implode(', ', array_keys(config('shieldpass.platforms', [])));
+        if (! array_key_exists($platformType, config('shieldpax.platforms', []))) {
+            $validList = implode(', ', array_keys(config('shieldpax.platforms', [])));
             throw new \InvalidArgumentException("Invalid platform_type '{$platformType}' (use {$validList}).");
         }
 
@@ -1291,7 +1291,7 @@ class CsvImportService
             : $actor->effectiveCompanyId();
 
         $isActive = $this->parseBoolean($row['is_active'] ?? '1', true);
-        $defaultAdminPath = (string) config("shieldpass.platform_meta.{$platformType}.default_admin_path", '/wp-admin/');
+        $defaultAdminPath = (string) config("shieldpax.platform_meta.{$platformType}.default_admin_path", '/wp-admin/');
         $adminPath = ($row['admin_path'] ?? '') !== '' ? mb_substr($row['admin_path'], 0, 120) : $defaultAdminPath;
 
         // Optional cPanel hosting login metadata
@@ -1383,7 +1383,7 @@ class CsvImportService
         }
 
         $pairingToken = $this->signer->generatePairingToken();
-        $pairingTtl = (int) config('shieldpass.security.pairing_ttl_minutes', 30);
+        $pairingTtl = (int) config('shieldpax.security.pairing_ttl_minutes', 30);
 
         Website::query()->create([
             'project_id' => $project?->id,
@@ -1427,7 +1427,7 @@ class CsvImportService
         if ($employeeEmail === '' || $websiteUrl === '') {
             throw new \InvalidArgumentException('Missing required columns: employee_email and website_url.');
         }
-        if (! array_key_exists($wpRole, config('shieldpass.wp_roles', []))) {
+        if (! array_key_exists($wpRole, config('shieldpax.wp_roles', []))) {
             throw new \InvalidArgumentException("Invalid wp_role '{$wpRole}'.");
         }
 
@@ -1538,7 +1538,7 @@ class CsvImportService
         }
 
         $level = max(1, min(95, (int) ($row['hierarchy_level'] ?? 30)));
-        $validPerms = array_keys(config('shieldpass.permissions_catalog', []));
+        $validPerms = array_keys(config('shieldpax.permissions_catalog', []));
         $rawPerms = preg_split('/[|,;\s]+/', (string) ($row['permissions'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $perms = array_values(array_unique(array_diff(
             array_intersect($rawPerms, $validPerms),

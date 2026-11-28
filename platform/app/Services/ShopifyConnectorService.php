@@ -24,7 +24,7 @@ class ShopifyConnectorService
      */
     public function verifyConnection(Website $website, ?User $actor = null, bool $isHealthCheck = false): array
     {
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpax.security.require_https', true));
         if ($requireHttps && ! str_starts_with(strtolower($website->url), 'https://')) {
             return [
                 'ok' => false,
@@ -33,7 +33,7 @@ class ShopifyConnectorService
             ];
         }
 
-        $timeout = max(5, min(60, SystemSetting::getInt('http_timeout_seconds', (int) config('shieldpass.security.http_timeout_seconds', 15))));
+        $timeout = max(5, min(60, SystemSetting::getInt('http_timeout_seconds', (int) config('shieldpax.security.http_timeout_seconds', 15))));
         $apiToken = trim((string) $website->platformCredentialValue('admin_api_token', ''));
         $shopDomain = $website->shopifyStoreDomain();
         $apiVersion = trim((string) $website->platformConfigValue('api_version', '2025-01')) ?: '2025-01';
@@ -374,16 +374,16 @@ class ShopifyConnectorService
     }
 
     /**
-     * Read ShieldPass Shopify Partners App configuration (client_secret stored encrypted at rest).
+     * Read ShieldPax Shopify Partners App configuration (client_secret stored encrypted at rest).
      *
      * @return array{configured: bool, client_id: string, client_secret: string, scopes: string, api_version: string}
      */
     public function getAppCredentials(): array
     {
-        $clientId = trim((string) SystemSetting::getValue('shopify_app_client_id', (string) config('shieldpass.shopify_app.client_id', '')));
-        $clientSecret = trim((string) SystemSetting::getValue('shopify_app_client_secret', (string) config('shieldpass.shopify_app.client_secret', '')));
-        $scopes = trim((string) SystemSetting::getValue('shopify_app_scopes', (string) config('shieldpass.shopify_app.scopes', 'read_themes,read_content'))) ?: 'read_themes,read_content';
-        $apiVersion = trim((string) SystemSetting::getValue('shopify_app_api_version', (string) config('shieldpass.shopify_app.api_version', '2025-01'))) ?: '2025-01';
+        $clientId = trim((string) SystemSetting::getValue('shopify_app_client_id', (string) config('shieldpax.shopify_app.client_id', '')));
+        $clientSecret = trim((string) SystemSetting::getValue('shopify_app_client_secret', (string) config('shieldpax.shopify_app.client_secret', '')));
+        $scopes = trim((string) SystemSetting::getValue('shopify_app_scopes', (string) config('shieldpax.shopify_app.scopes', 'read_themes,read_content'))) ?: 'read_themes,read_content';
+        $apiVersion = trim((string) SystemSetting::getValue('shopify_app_api_version', (string) config('shieldpax.shopify_app.api_version', '2025-01'))) ?: '2025-01';
 
         return [
             'configured' => $clientId !== '' && $clientSecret !== '',
@@ -485,7 +485,7 @@ class ShopifyConnectorService
     }
 
     /**
-     * Register real-time ShieldPass webhooks on a newly installed Shopify store.
+     * Register real-time ShieldPax webhooks on a newly installed Shopify store.
      *
      * @return list<string>
      */

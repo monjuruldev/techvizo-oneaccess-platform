@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
     <link rel="icon" type="{{ $branding['favicon_mime'] ?? 'image/svg+xml' }}" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
-    <title>Signing in to {{ $websiteName }} — {{ $branding['platform_name'] ?? 'ShieldPass' }}</title>
+    <title>Signing in to {{ $websiteName }} — {{ $branding['platform_name'] ?? 'ShieldPax' }}</title>
     @include('partials.typography')
     <style>
         :root { color-scheme: light; }

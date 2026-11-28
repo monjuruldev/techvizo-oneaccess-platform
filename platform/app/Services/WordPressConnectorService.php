@@ -51,7 +51,7 @@ class WordPressConnectorService
             throw new RuntimeException('This website is not currently connected or active.');
         }
 
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpax.security.require_https', true));
         if ($requireHttps && ! str_starts_with(strtolower($website->url), 'https://')) {
             $this->audit->log('security', 'sso.login.https_required', "Blocked login to non-HTTPS website {$website->name}.", [
                 'actor_id' => $user->id,
@@ -78,7 +78,7 @@ class WordPressConnectorService
         $wpUserLogin = $target['wp_user_login'];
         $autoCreateWpUser = (bool) ($target['auto_create_wp_user'] ?? false);
 
-        $ttl = max(15, min(300, SystemSetting::getInt('token_ttl_seconds', (int) config('shieldpass.security.token_ttl_seconds', 60))));
+        $ttl = max(15, min(300, SystemSetting::getInt('token_ttl_seconds', (int) config('shieldpax.security.token_ttl_seconds', 60))));
         $now = time();
         $expiresAt = $now + $ttl;
         $jti = $this->signer->generateJti();
@@ -366,7 +366,7 @@ class WordPressConnectorService
                 return [
                     'ok' => false,
                     'remote_synced' => false,
-                    'message' => "Site secret rotation cancelled so '{$website->name}' stays connected: WordPress could not receive the new secret ({$remoteResult['error']}). Update ShieldPass Connect on WordPress to v1.1.3 or check connectivity first.",
+                    'message' => "Site secret rotation cancelled so '{$website->name}' stays connected: WordPress could not receive the new secret ({$remoteResult['error']}). Update ShieldPax Connect on WordPress to v1.1.3 or check connectivity first.",
                 ];
             }
 
@@ -394,12 +394,12 @@ class WordPressConnectorService
             return [
                 'ok' => true,
                 'remote_synced' => true,
-                'message' => "Site secret rotated on both ShieldPass and {$website->name}. Website remains connected seamlessly.",
+                'message' => "Site secret rotated on both ShieldPax and {$website->name}. Website remains connected seamlessly.",
             ];
         }
 
         $pairingToken = $this->signer->generatePairingToken();
-        $pairingTtl = (int) config('shieldpass.security.pairing_ttl_minutes', 30);
+        $pairingTtl = (int) config('shieldpax.security.pairing_ttl_minutes', 30);
 
         $oldSecret = null;
         try {
@@ -462,7 +462,7 @@ class WordPressConnectorService
             return [
                 'ok' => true,
                 'remote_acknowledged' => true,
-                'message' => "{$website->platformLabel()} website disconnected in ShieldPass.",
+                'message' => "{$website->platformLabel()} website disconnected in ShieldPax.",
             ];
         }
 
@@ -507,8 +507,8 @@ class WordPressConnectorService
             'ok' => true,
             'remote_acknowledged' => $remoteResult['ok'],
             'message' => $remoteResult['ok']
-                ? 'Website securely disconnected and unlocked on both ShieldPass and WordPress.'
-                : 'Website disconnected in ShieldPass (remote WordPress unlock failed: '.$remoteResult['error'].'). WordPress will auto-unlock on its next sync/heartbeat, or click "Retry Remote WP Unlock".',
+                ? 'Website securely disconnected and unlocked on both ShieldPax and WordPress.'
+                : 'Website disconnected in ShieldPax (remote WordPress unlock failed: '.$remoteResult['error'].'). WordPress will auto-unlock on its next sync/heartbeat, or click "Retry Remote WP Unlock".',
         ];
     }
 
@@ -542,7 +542,7 @@ class WordPressConnectorService
                 'last_error' => null,
             ])->save();
 
-            $this->audit->log('revocation', 'revocation.completed', "Revoked central ShieldPass access for {$employee->email} on {$website->name} ({$website->platformLabel()}). Remove remote staff/collaborator access in {$website->adminLabel()} if required.", [
+            $this->audit->log('revocation', 'revocation.completed', "Revoked central ShieldPax access for {$employee->email} on {$website->name} ({$website->platformLabel()}). Remove remote staff/collaborator access in {$website->adminLabel()} if required.", [
                 'actor_id' => $actor?->id,
                 'target_user_id' => $employee->id,
                 'website_id' => $website->id,
@@ -616,7 +616,7 @@ class WordPressConnectorService
     public function restoreEmployeeOnWebsite(User $employee, Website $website, string $wpRole, ?User $actor = null): array
     {
         if (! $website->usesSignedConnector()) {
-            return ['ok' => true, 'message' => "Access restored in ShieldPass for {$website->platformLabel()}."];
+            return ['ok' => true, 'message' => "Access restored in ShieldPax for {$website->platformLabel()}."];
         }
 
         if ($website->connection_status !== Website::STATUS_CONNECTED) {
@@ -647,7 +647,7 @@ class WordPressConnectorService
     }
 
     /**
-     * Remotely provision (or update role for) a ShieldPass-managed user account on a connected website.
+     * Remotely provision (or update role for) a ShieldPax-managed user account on a connected website.
      *
      * @return array{ok: bool, created?: bool, wp_user_id?: int|null, wp_user_login?: string|null, wp_user_email?: string|null, message: string}
      */
@@ -810,7 +810,7 @@ class WordPressConnectorService
      */
     private function sendSignedPost(Website $website, string $path, array $payload, bool $allowHttpFallback = false, bool $credentialsInBody = false): array
     {
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpax.security.require_https', true));
         if (($credentialsInBody || ($requireHttps && ! $allowHttpFallback)) && ! str_starts_with(strtolower($website->url), 'https://')) {
             return [
                 'ok' => false,
@@ -840,7 +840,7 @@ class WordPressConnectorService
             ];
         }
 
-        $timeout = max(5, min(60, SystemSetting::getInt('http_timeout_seconds', (int) config('shieldpass.security.http_timeout_seconds', 15))));
+        $timeout = max(5, min(60, SystemSetting::getInt('http_timeout_seconds', (int) config('shieldpax.security.http_timeout_seconds', 15))));
         $rawBody = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         $baseUrl = rtrim($website->url, '/');
 
@@ -928,7 +928,7 @@ class WordPressConnectorService
                 ->withoutRedirecting()
                 ->withHeaders(array_merge($headers, [
                     'Accept' => 'application/json',
-                    'User-Agent' => 'ShieldPass/1.0',
+                    'User-Agent' => 'ShieldPax/1.0',
                 ]))
                 ->withBody($rawBody, 'application/json')
                 ->post($currentUrl);
@@ -1062,7 +1062,7 @@ class WordPressConnectorService
 
     /**
      * Request a live WordPress password rotation for a specific WP user on a connected website
-     * and store the newly generated encrypted password in ShieldPass.
+     * and store the newly generated encrypted password in ShieldPax.
      *
      * @return array{ok: bool, message: string, credential?: WebsiteWpCredential|null}
      */
@@ -1083,7 +1083,7 @@ class WordPressConnectorService
 
         if (! $result['ok']) {
             $err = (string) ($result['error'] ?? '');
-            $looksOutdated = str_contains(strtolower($err), 'unknown shieldpass api endpoint')
+            $looksOutdated = preg_match('/unknown shieldpa(?:ss|x) api endpoint/i', $err) === 1
                 || str_contains(strtolower($err), 'rest_no_route')
                 || str_contains(strtolower($err), 'http 404');
 
@@ -1094,13 +1094,13 @@ class WordPressConnectorService
 
                 return [
                     'ok' => false,
-                    'message' => "WordPress site '{$website->name}' is running ShieldPass Connect v{$installedVer}, which does not include the v1.2.2 password rotation endpoint yet. Please update the ShieldPass Connect plugin on WordPress to v1.2.2+ (via WP Admin -> Plugins -> Check for updates, or upload shieldpass-connect.zip from Integration Settings) and click Sync.",
+                    'message' => "WordPress site '{$website->name}' is running ShieldPax Connect v{$installedVer}, which does not include the v1.2.2 password rotation endpoint yet. Please update the ShieldPax Connect plugin on WordPress to v1.2.2+ (via WP Admin -> Plugins -> Check for updates, or upload shieldpax-connect.zip from Integration Settings) and click Sync.",
                 ];
             }
 
             return [
                 'ok' => false,
-                'message' => $err ?: 'WordPress did not confirm password rotation (ensure ShieldPass Connect v1.2.2+ is installed).',
+                'message' => $err ?: 'WordPress did not confirm password rotation (ensure ShieldPax Connect v1.2.2+ is installed).',
             ];
         }
 

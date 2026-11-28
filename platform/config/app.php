@@ -13,7 +13,9 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'Laravel'),
+    'name' => in_array(strtolower(trim((string) env('APP_NAME', ''))), ['', 'laravel', 'shieldpass'], true)
+        ? 'ShieldPax'
+        : env('APP_NAME', 'ShieldPax'),
 
     /*
     |--------------------------------------------------------------------------

@@ -20,7 +20,7 @@ class TemplatedEmailMail extends Mailable
         public readonly string $ctaLabel = '',
         public readonly string $ctaUrl = '',
         public readonly string $footerNote = '',
-        public readonly string $brandName = 'ShieldPass',
+        public readonly string $brandName = 'ShieldPax',
         public readonly string $brandColor = '#09090b',
         public readonly string $globalFooter = '',
         public readonly ?string $replyToAddress = null,

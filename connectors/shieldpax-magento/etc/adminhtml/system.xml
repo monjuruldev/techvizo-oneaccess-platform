@@ -1,0 +1,60 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
+    <system>
+        <tab id="shieldpass" translate="label" sortOrder="450">
+            <label>ShieldPax</label>
+        </tab>
+        <section id="shieldpass_connect" translate="label" sortOrder="10" showInDefault="1" showInWebsite="0" showInStore="0">
+            <label>ShieldPax Connect</label>
+            <tab>shieldpass</tab>
+            <resource>Magento_Backend::system</resource>
+            <group id="general" translate="label" sortOrder="10" showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Connection &amp; Security Settings</label>
+                <field id="platform_url" translate="label" type="text" sortOrder="10" showInDefault="1">
+                    <label>ShieldPax Platform URL</label>
+                </field>
+                <field id="site_key" translate="label" type="text" sortOrder="20" showInDefault="1">
+                    <label>Site Key</label>
+                </field>
+                <field id="site_secret" translate="label" type="obscure" sortOrder="30" showInDefault="1">
+                    <label>Site Secret (Encrypted)</label>
+                    <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
+                </field>
+                <field id="require_https" translate="label" type="select" sortOrder="40" showInDefault="1">
+                    <label>Require HTTPS</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="clock_skew" translate="label" type="text" sortOrder="50" showInDefault="1">
+                    <label>Allowed Clock Skew (Seconds)</label>
+                </field>
+                <field id="auto_provision" translate="label" type="select" sortOrder="60" showInDefault="1">
+                    <label>Auto-Provision Admin Accounts on SSO</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+            </group>
+            <group id="roles" translate="label comment" sortOrder="20" showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Admin Role Mapping</label>
+                <comment>Enter the exact Magento Admin role name for each ShieldPax role.</comment>
+                <field id="administrator" translate="label" type="text" sortOrder="10" showInDefault="1">
+                    <label>Administrator</label>
+                </field>
+                <field id="shop_manager" translate="label" type="text" sortOrder="20" showInDefault="1">
+                    <label>Shop Manager</label>
+                </field>
+                <field id="editor" translate="label" type="text" sortOrder="30" showInDefault="1">
+                    <label>Editor</label>
+                </field>
+                <field id="author" translate="label" type="text" sortOrder="40" showInDefault="1">
+                    <label>Author</label>
+                </field>
+                <field id="contributor" translate="label" type="text" sortOrder="50" showInDefault="1">
+                    <label>Contributor</label>
+                </field>
+                <field id="subscriber" translate="label" type="text" sortOrder="60" showInDefault="1">
+                    <label>Subscriber</label>
+                </field>
+            </group>
+        </section>
+    </system>
+</config>

@@ -25,7 +25,7 @@ class AppServiceProvider extends ServiceProvider
             .route('password.reset', ['token' => $token, 'email' => $user->email], absolute: false));
 
         RateLimiter::for('plugin-api', function (Request $request) {
-            $limit = max(20, SystemSetting::getInt('rate_limit_api_per_min', (int) config('shieldpass.security.rate_limit_api_per_min', 60)));
+            $limit = max(20, SystemSetting::getInt('rate_limit_api_per_min', (int) config('shieldpax.security.rate_limit_api_per_min', 60)));
 
             return Limit::perMinute($limit)->by($request->header('X-ShieldPass-Site-Key') ?: $request->ip());
         });

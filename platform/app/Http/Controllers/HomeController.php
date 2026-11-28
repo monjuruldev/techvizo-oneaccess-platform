@@ -17,9 +17,9 @@ class HomeController extends Controller
             return redirect()->route('register');
         }
 
-        $platformName = SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
+        $platformName = SystemSetting::getValue('platform_name', config('shieldpax.platform_name', 'ShieldPax'));
 
-        $pluginVersion = (string) config('shieldpass.plugin_version', '1.3.0');
+        $pluginVersion = (string) config('shieldpax.plugin_version', '1.3.0');
         try {
             $activeRelease = PluginRelease::currentActive();
             if ($activeRelease && $activeRelease->version) {
@@ -32,7 +32,7 @@ class HomeController extends Controller
         $initialModal = $request->boolean('login') ? 'login' : null;
 
         return Inertia::render('Home/Index', [
-            'platformName' => $platformName ?: 'ShieldPass',
+            'platformName' => $platformName ?: 'ShieldPax',
             'pluginVersion' => $pluginVersion,
             'initialModal' => $initialModal,
             'isAuthenticated' => $request->user() !== null,

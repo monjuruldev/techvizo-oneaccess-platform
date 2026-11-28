@@ -38,7 +38,7 @@ class InstallController extends Controller
         return view('install.step2', [
             'step' => 2,
             'defaults' => [
-                'app_name' => env('APP_NAME', 'ShieldPass'),
+                'app_name' => env('APP_NAME', 'ShieldPax'),
                 'app_url' => env('APP_URL', url('/')),
                 'db_connection' => env('DB_CONNECTION', 'mysql'),
                 'db_host' => env('DB_HOST', '127.0.0.1'),
@@ -152,9 +152,9 @@ class InstallController extends Controller
                 throw new \RuntimeException('Database migrations did not complete.');
             }
 
-            SystemSetting::setValue('platform_name', config('app.name', 'ShieldPass'), 'system');
-            SystemSetting::setValue('organisation_name', 'ShieldPass', 'system');
-            SystemSetting::setValue('require_https', (bool) config('shieldpass.security.require_https', true), 'integration');
+            SystemSetting::setValue('platform_name', config('app.name', 'ShieldPax'), 'system');
+            SystemSetting::setValue('organisation_name', 'ShieldPax', 'system');
+            SystemSetting::setValue('require_https', (bool) config('shieldpax.security.require_https', true), 'integration');
             SystemSetting::setValue('enforce_2fa_admins', false, 'system');
             SystemSetting::setValue('enforce_2fa_all', false, 'system');
             SystemSetting::setValue('audit_retention_days', 365, 'system');
@@ -211,15 +211,15 @@ class InstallController extends Controller
         );
 
         // Lock installer permanently so /install returns 404
-        $lockPath = config('shieldpass.installer_lock_path', storage_path('app/installed.lock'));
+        $lockPath = config('shieldpax.installer_lock_path', storage_path('app/installed.lock'));
         File::ensureDirectoryExists(dirname($lockPath));
         File::put($lockPath, json_encode([
             'installed_at' => now()->toIso8601String(),
-            'version' => config('shieldpass.plugin_version', '1.0.0'),
+            'version' => config('shieldpax.plugin_version', '1.0.0'),
             'super_admin_email' => $admin->email,
         ], JSON_PRETTY_PRINT));
 
-        $audit->log('system', 'system.installed', "Completed ShieldPass web installation and created Super Administrator {$admin->email}.", [
+        $audit->log('system', 'system.installed', "Completed ShieldPax web installation and created Super Administrator {$admin->email}.", [
             'actor_id' => $admin->id,
         ], 'info', 'success', $request);
 
@@ -228,7 +228,7 @@ class InstallController extends Controller
         $request->session()->put('shieldpass_2fa_verified', true);
 
         return redirect()->route('dashboard')
-            ->with('success', 'ShieldPass is installed and locked. Enable 2FA on your Profile page for maximum security.');
+            ->with('success', 'ShieldPax is installed and locked. Enable 2FA on your Profile page for maximum security.');
     }
 
     /**

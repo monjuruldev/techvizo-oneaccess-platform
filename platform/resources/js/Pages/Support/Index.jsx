@@ -219,15 +219,15 @@ export default function SupportIndex({
     const faqs = [
         {
             q: 'A WordPress website is not connecting or shows an API error',
-            a: 'Download the latest ShieldPass Connect ZIP from the WP Plugin page, upgrade the plugin on WordPress, verify HTTPS is active, and click Sync Now on the website details page. If a WAF blocks /wp-json/, the plugin automatically falls back to /?shieldpass_api= and admin-ajax.php.',
+            a: 'Download the latest ShieldPax Connect ZIP from the WP Plugin page, upgrade the plugin on WordPress, verify HTTPS is active, and click Sync Now on the website details page. If a WAF blocks /wp-json/, the plugin automatically falls back to /?shieldpass_api= and admin-ajax.php.',
         },
         {
             q: 'How do I grant Editor/Author access when a site only has an Administrator user?',
-            a: 'In Assign Website Access or Approve Access Request, switch to the "Create Role Account" tab, choose Editor/Author/Contributor, and save. ShieldPass automatically creates a passwordless SSO-only WordPress user with that role.',
+            a: 'In Assign Website Access or Approve Access Request, switch to the "Create Role Account" tab, choose Editor/Author/Contributor, and save. ShieldPax automatically creates a passwordless SSO-only WordPress user with that role.',
         },
         {
             q: 'I am locked out of WordPress wp-login.php due to Login Shield',
-            a: 'Sign in directly via ShieldPass One-Click Login. For hosting emergencies when ShieldPass is unreachable, add define(\'SHIELDPASS_BYPASS_LOGIN_BLOCK\', true); in wp-config.php temporarily.',
+            a: 'Sign in directly via ShieldPax One-Click Login. For hosting emergencies when ShieldPax is unreachable, add define(\'SHIELDPASS_BYPASS_LOGIN_BLOCK\', true); in wp-config.php temporarily.',
         },
         {
             q: 'How do I work across multiple companies or branches without multiple logins?',

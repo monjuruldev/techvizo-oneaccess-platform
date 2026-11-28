@@ -60,7 +60,7 @@ export default function IntegrationDocsModal({
     apiKey = 'sp_api_YOUR_WORKSPACE_KEY',
 }) {
     const { appName } = usePage().props;
-    const brandName = appName || 'ShieldPass';
+    const brandName = appName || 'ShieldPax';
     const [activeTab, setActiveTab] = useState(normalizeDocPlatform(initialPlatform));
     const [copiedId, setCopiedId] = useState(null);
     const tabRefs = useRef([]);
@@ -108,12 +108,12 @@ export default function IntegrationDocsModal({
             summary: 'Passwordless HMAC-SHA256 1-click SSO, Direct wp-login.php Shield, WP User Management Lock, encrypted password vault rotation, live inventory & instant session kill.',
             requirements: 'WordPress 6.0+ • PHP 7.4+ (8.1+ recommended) • HTTPS',
             downloadUrl: '/connectors/wordpress/download',
-            downloadLabel: 'Download shieldpass-connect.zip',
+            downloadLabel: 'Download shieldpax-connect.zip',
             steps: [
-                ['1. Download Plugin Archive', 'Download shieldpass-connect.zip using the button above (or from WP Plugin / Integration Settings).'],
-                ['2. Upload & Activate in WordPress', 'Open WP Admin → Plugins → Add New → Upload Plugin, select shieldpass-connect.zip, install, and activate.'],
-                ['3. Connect with 1-Click API Key', 'Copy your Server, Company, or Branch sp_api_... key from ShieldPass, paste it in Settings → ShieldPass Connect, and click Connect Website.'],
-                ['4. Automatic Sync & Native Updates', 'ShieldPass auto-registers the site, syncs plugins/themes/users, locks unauthorized disconnection, and delivers future updates directly inside WP Plugins.'],
+                ['1. Download Plugin Archive', 'Download shieldpax-connect.zip using the button above (or from WP Plugin / Integration Settings).'],
+                ['2. Upload & Activate in WordPress', 'Open WP Admin → Plugins → Add New → Upload Plugin, select shieldpax-connect.zip, install, and activate.'],
+                ['3. Connect with 1-Click API Key', 'Copy your Server, Company, or Branch sp_api_... key from ShieldPax, paste it in Settings → ShieldPax Connect, and click Connect Website.'],
+                ['4. Automatic Sync & Native Updates', 'ShieldPax auto-registers the site, syncs plugins/themes/users, locks unauthorized disconnection, and delivers future updates directly inside WP Plugins.'],
             ],
             codeBlocks: [
                 {
@@ -129,8 +129,8 @@ export default function IntegrationDocsModal({
                 ['HMAC Headers', 'X-ShieldPass-Site-Key, X-ShieldPass-Timestamp, X-ShieldPass-Nonce, X-ShieldPass-Signature'],
             ],
             tips: [
-                'Behind Cloudflare or strict WAFs, ShieldPass automatically retries query-string and admin-ajax fallbacks if /wp-json/ is blocked.',
-                'Only a ShieldPass Admin can disconnect a locked WordPress site; offboarding an employee destroys WP_Session_Tokens immediately.',
+                'Behind Cloudflare or strict WAFs, ShieldPax automatically retries query-string and admin-ajax fallbacks if /wp-json/ is blocked.',
+                'Only a ShieldPax Admin can disconnect a locked WordPress site; offboarding an employee destroys WP_Session_Tokens immediately.',
             ],
         },
         shopify: {
@@ -140,10 +140,10 @@ export default function IntegrationDocsModal({
             downloadUrl: '/connectors/shopify/download',
             downloadLabel: 'Download shopify.app.toml Package',
             steps: [
-                ['1. Create App in Shopify Partners', 'Sign in to partners.shopify.com → Apps → Create app manually named "ShieldPass Connect" (choose Custom Distribution for private client installs — no App Store review needed).'],
+                ['1. Create App in Shopify Partners', 'Sign in to partners.shopify.com → Apps → Create app manually named "ShieldPax Connect" (choose Custom Distribution for private client installs — no App Store review needed).'],
                 ['2. Configure App & Callback URLs', `Set App URL to ${resolvedOrigin}/shopify/app, Allowed Redirection URL to ${resolvedOrigin}/shopify/callback, and GDPR Compliance Webhook to ${resolvedOrigin}/api/v1/shopify/gdpr.`],
-                ['3. Save Client ID & Secret in ShieldPass', 'Open ShieldPass → Integration Settings → Shopify App, paste your Client ID and Client Secret (stored AES-256 encrypted), and save.'],
-                ['4. 1-Click Install on Any Client Store', 'Enter the client store domain (*.myshopify.com) in ShieldPass or send your scoped 1-click install URL. When the merchant clicks Install, ShieldPass exchanges the permanent encrypted token, syncs plan/themes, and subscribes real-time webhooks automatically.'],
+                ['3. Save Client ID & Secret in ShieldPax', 'Open ShieldPax → Integration Settings → Shopify App, paste your Client ID and Client Secret (stored AES-256 encrypted), and save.'],
+                ['4. 1-Click Install on Any Client Store', 'Enter the client store domain (*.myshopify.com) in ShieldPax or send your scoped 1-click install URL. When the merchant clicks Install, ShieldPax exchanges the permanent encrypted token, syncs plan/themes, and subscribes real-time webhooks automatically.'],
             ],
             codeBlocks: [
                 {
@@ -154,7 +154,7 @@ export default function IntegrationDocsModal({
                 {
                     id: 'shopify-cli',
                     title: 'Optional: Deploy Manifest with Shopify CLI',
-                    code: `# Unzip shieldpass-shopify-app.zip, update client_id & domain in shopify.app.toml\nshopify app deploy`,
+                    code: `# Unzip shieldpax-shopify-app.zip, update client_id & domain in shopify.app.toml\nshopify app deploy`,
                 },
             ],
             endpoints: [
@@ -174,9 +174,9 @@ export default function IntegrationDocsModal({
             summary: 'Native Composer package (shieldpass/laravel-connect) delivering passwordless HMAC-SHA256 SSO, Filament/Nova/Breeze guard support, live DB/Cache/Composer telemetry, and instant session + Sanctum token revocation.',
             requirements: 'PHP 8.2+ • Laravel 10, 11, 12, or 13 • HTTPS',
             downloadUrl: '/connectors/laravel/download',
-            downloadLabel: 'Download shieldpass-laravel-connect.zip',
+            downloadLabel: 'Download shieldpax-laravel-connect.zip',
             steps: [
-                ['1. Download & Extract Package', 'Download shieldpass-laravel-connect.zip and extract it into packages/shieldpass-laravel/ inside your client Laravel project.'],
+                ['1. Download & Extract Package', 'Download shieldpax-laravel-connect.zip and extract it into packages/shieldpax-laravel/ inside your client Laravel project.'],
                 ['2. Register Path Repository & Install', 'Add the local path repository in composer.json and run composer require shieldpass/laravel-connect:@dev.'],
                 ['3. Migrate & Auto-Connect via Artisan', 'Run php artisan migrate (creates shieldpass_used_tokens) and php artisan shieldpass:connect with your sp_api_... key.'],
                 ['4. Customize Guard or User Model (Optional)', 'Run php artisan vendor:publish --tag=shieldpass-config to target Filament, Nova, or custom admin guards.'],
@@ -185,7 +185,7 @@ export default function IntegrationDocsModal({
                 {
                     id: 'laravel-composer',
                     title: 'composer.json Path Repository',
-                    code: `"repositories": [\n  { "type": "path", "url": "packages/shieldpass-laravel" }\n]`,
+                    code: `"repositories": [\n  { "type": "path", "url": "packages/shieldpax-laravel" }\n]`,
                 },
                 {
                     id: 'laravel-cli',
@@ -201,7 +201,7 @@ export default function IntegrationDocsModal({
             ],
             tips: [
                 'Ensure .env is writable during php artisan shieldpass:connect or copy the printed SHIELDPASS_* lines into your deployment secrets.',
-                'If you do not want to install a package on a legacy Laravel app, choose Admin Portal Only mode in ShieldPass for HTTPS health checks and audited redirects.',
+                'If you do not want to install a package on a legacy Laravel app, choose Admin Portal Only mode in ShieldPax for HTTPS health checks and audited redirects.',
             ],
         },
         magento: {
@@ -209,11 +209,11 @@ export default function IntegrationDocsModal({
             summary: 'Official ShieldPass_Connect module for Magento Open Source 2.4.x & Adobe Commerce with passwordless Admin SSO, encrypted core_config_data secrets, edition/module/admin telemetry, and instant session + OAuth revocation.',
             requirements: 'Magento 2.4.x / Adobe Commerce • PHP 8.1+ • HTTPS',
             downloadUrl: '/connectors/magento/download',
-            downloadLabel: 'Download shieldpass-magento-connect.zip',
+            downloadLabel: 'Download shieldpax-magento-connect.zip',
             steps: [
-                ['1. Download & Extract Module', 'Download shieldpass-magento-connect.zip and extract its contents into app/code/ShieldPass/Connect/.'],
+                ['1. Download & Extract Module', 'Download shieldpax-magento-connect.zip and extract its contents into app/code/ShieldPass/Connect/.'],
                 ['2. Enable Module & Compile', 'Run bin/magento module:enable ShieldPass_Connect, setup:upgrade, setup:di:compile, and cache:flush.'],
-                ['3. Pair via Magento CLI', 'Run bin/magento shieldpass:connect with your ShieldPass sp_api_... key. Secrets are encrypted automatically via EncryptorInterface.'],
+                ['3. Pair via Magento CLI', 'Run bin/magento shieldpass:connect with your ShieldPax sp_api_... key. Secrets are encrypted automatically via EncryptorInterface.'],
                 ['4. Optional: REST API Token Mode', 'Without installing the module, create a Magento Integration Access Token (Stores → Settings read) and enter it under Configure Magento → Magento 2 REST API Token.'],
             ],
             codeBlocks: [
@@ -231,7 +231,7 @@ export default function IntegrationDocsModal({
             ],
             tips: [
                 'Set your custom Admin Frontname (from app/etc/env.php) under Configure Magento so direct admin launches route to the exact backend URL.',
-                'Admin settings can also be reviewed in Magento Admin → Stores → Configuration → ShieldPass → ShieldPass Connect.',
+                'Admin settings can also be reviewed in Magento Admin → Stores → Configuration → ShieldPax → ShieldPax Connect.',
             ],
         },
     };

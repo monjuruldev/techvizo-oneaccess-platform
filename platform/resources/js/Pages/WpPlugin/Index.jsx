@@ -21,7 +21,7 @@ import StatusBadge from '@/Components/StatusBadge';
 
 export default function WpPluginIndex({ plugin, releases = [], connectors = {}, shopifyApp = {}, connectionKeys = [], platformUrl }) {
     const { appName } = usePage().props;
-    const brandName = appName || 'ShieldPass';
+    const brandName = appName || 'ShieldPax';
     const [activeTab, setActiveTab] = useState('plugin');
     const [copiedId, setCopiedId] = useState(null);
 
@@ -106,7 +106,7 @@ export default function WpPluginIndex({ plugin, releases = [], connectors = {}, 
                                         <div className="min-w-0">
                                             <h2 className="text-lg font-bold tracking-tight text-zinc-950">{plugin.name}</h2>
                                             <p className="mt-1 text-xs leading-relaxed text-zinc-600">
-                                                Official WordPress &amp; WooCommerce connector plugin bundled directly with this ShieldPass server. Install on client websites for single-use HMAC one-click login, direct <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11px]">wp-login.php</code> shield, WP user lock, automatic role provisioning, and instant session revocation.
+                                                Official WordPress &amp; WooCommerce connector plugin bundled directly with this ShieldPax server. Install on client websites for single-use HMAC one-click login, direct <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11px]">wp-login.php</code> shield, WP user lock, automatic role provisioning, and instant session revocation.
                                             </p>
                                         </div>
                                     </div>
@@ -141,7 +141,7 @@ export default function WpPluginIndex({ plugin, releases = [], connectors = {}, 
                                     {[
                                         ['1. Download Plugin', `Use the Download Latest v${plugin.version} button in the top header.`],
                                         ['2. Upload to WordPress', 'Open WP Admin → Plugins → Add New → Upload Plugin, select the ZIP, and activate.'],
-                                        ['3. Paste Connection Key', `Switch to the Connection Keys tab, copy your key, and paste it in Settings → ShieldPass Connect (${platformUrl}).`],
+                                        ['3. Paste Connection Key', `Switch to the Connection Keys tab, copy your key, and paste it in Settings → ShieldPax Connect (${platformUrl}).`],
                                         ['4. Automatic Updates', 'Once connected, future plugin releases appear natively inside WordPress Plugins for 1-click upgrade.'],
                                     ].map(([stepTitle, stepBody]) => (
                                         <div key={stepTitle} className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-3.5 text-xs">
@@ -272,7 +272,7 @@ export default function WpPluginIndex({ plugin, releases = [], connectors = {}, 
                             <div>
                                 <h2 className="text-sm font-semibold text-zinc-950">One-Click WordPress Connection Keys</h2>
                                 <p className="text-xs text-zinc-500">
-                                    Paste a key into <strong>WP Admin &rarr; Settings &rarr; ShieldPass Connect</strong> to pair a WordPress site directly into your company or branch.
+                                    Paste a key into <strong>WP Admin &rarr; Settings &rarr; ShieldPax Connect</strong> to pair a WordPress site directly into your company or branch.
                                 </p>
                             </div>
                         </div>

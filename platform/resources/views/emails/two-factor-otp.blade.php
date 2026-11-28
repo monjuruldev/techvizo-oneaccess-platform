@@ -19,13 +19,13 @@
             </div>
         @elseif(empty($branding['use_text_logo']) && (strtolower(trim((string) $platformName)) === 'shieldpass' || trim((string) $platformName) === ''))
             <div style="margin:0 0 18px;">
-                <img src="{{ url('/brand/shieldpass-logo-light.png') }}" alt="ShieldPass" height="30" style="display:block;height:30px;width:auto;border:0;">
+                <img src="{{ url('/brand/shieldpax-logo-light.png') }}" alt="ShieldPax" height="30" style="display:block;height:30px;width:auto;border:0;">
             </div>
         @else
             <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 18px;">
                 <tr>
                     <td style="padding-right:10px;vertical-align:middle;">
-                        <img src="{{ $branding['email_icon_url'] ?? url('/brand/shieldpass-icon-64.png') }}" alt="{{ $platformName }}" width="36" height="36" style="display:block;border-radius:9px;border:0;object-fit:contain;">
+                        <img src="{{ $branding['email_icon_url'] ?? url('/brand/shieldpax-icon-256.png') }}" alt="{{ $platformName }}" width="36" height="36" style="display:block;border-radius:9px;border:0;object-fit:contain;">
                     </td>
                     <td style="vertical-align:middle;line-height:1.15;">
                         <div style="font-family:'Outfit','Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:20px;font-weight:800;letter-spacing:-0.03em;color:#09090b;">

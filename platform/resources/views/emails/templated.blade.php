@@ -14,19 +14,19 @@
             <td style="background-color:#ffffff;border:1px solid #e4e4e7;border-radius:16px;overflow:hidden;">
                 <div style="background-color:{{ $brandColor ?: '#09090B' }};padding:20px 28px;color:#ffffff;">
                     @php
-                        $emailName = $brandName ?: ($branding['platform_name'] ?? 'ShieldPass');
+                        $emailName = $brandName ?: ($branding['platform_name'] ?? 'ShieldPax');
                         $emailSplit = \App\Services\BrandingService::splitWordmark($emailName);
                         $emailTagline = $branding['tagline'] ?? '';
                     @endphp
                     @if(empty($branding['use_text_logo']) && (! empty($branding['has_custom_logo_dark']) || ! empty($branding['has_custom_logo_light']) || ! empty($branding['has_builtin_lockup'])))
                         <img src="{{ $branding['email_logo_dark_url'] }}" alt="{{ $emailName }}" height="32" style="display:block;height:32px;max-width:220px;width:auto;border:0;object-fit:contain;">
                     @elseif(empty($branding['use_text_logo']) && (strtolower(trim((string) $brandName)) === 'shieldpass' || trim((string) $brandName) === ''))
-                        <img src="{{ url('/brand/shieldpass-logo-dark.png') }}" alt="ShieldPass" height="30" style="display:block;height:30px;width:auto;border:0;">
+                        <img src="{{ url('/brand/shieldpax-logo-dark.png') }}" alt="ShieldPax" height="30" style="display:block;height:30px;width:auto;border:0;">
                     @else
                         <table role="presentation" cellspacing="0" cellpadding="0">
                             <tr>
                                 <td style="padding-right:10px;vertical-align:middle;">
-                                    <img src="{{ $branding['email_icon_url'] ?? url('/brand/shieldpass-icon-64.png') }}" alt="{{ $emailName }}" width="34" height="34" style="display:block;border-radius:8px;border:0;object-fit:contain;">
+                                    <img src="{{ $branding['email_icon_url'] ?? url('/brand/shieldpax-icon-256.png') }}" alt="{{ $emailName }}" width="34" height="34" style="display:block;border-radius:8px;border:0;object-fit:contain;">
                                 </td>
                                 <td style="vertical-align:middle;line-height:1.15;">
                                     <div style="font-family:'Outfit','Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:19px;font-weight:800;letter-spacing:-0.03em;color:#ffffff;">

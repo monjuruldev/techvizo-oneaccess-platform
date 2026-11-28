@@ -1,1 +1,0 @@
-import{t as e}from"./AuthPortal-By1x3iAz.js";import{t}from"./app-TeCpuqWo.js";var n=t();function r({platformName:t}){return(0,n.jsx)(e,{platformName:t,initialMode:`register`})}export{r as default};

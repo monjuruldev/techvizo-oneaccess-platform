@@ -634,7 +634,7 @@ export default function PermissionsIndex({
                                         Create WordPress &ldquo;{wpRoles[form.data.wp_role] || form.data.wp_role}&rdquo; account if missing
                                     </span>
                                     <span className="mt-0.5 block text-[11px] opacity-80">
-                                        Even if a project&apos;s website only has an Administrator user, ShieldPass automatically creates a dedicated SSO-only {wpRoles[form.data.wp_role] || form.data.wp_role} user on WordPress.
+                                        Even if a project&apos;s website only has an Administrator user, ShieldPax automatically creates a dedicated SSO-only {wpRoles[form.data.wp_role] || form.data.wp_role} user on WordPress.
                                     </span>
                                 </span>
                             </label>

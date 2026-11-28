@@ -10,7 +10,7 @@
         <link rel="icon" sizes="any" href="/favicon.ico">
     @endif
     <link rel="apple-touch-icon" href="{{ $branding['apple_touch_url'] ?? '/apple-touch-icon.png' }}">
-    <title inertia>{{ $branding['platform_name'] ?? config('shieldpass.platform_name', 'ShieldPass') }}</title>
+    <title inertia>{{ $branding['platform_name'] ?? config('shieldpax.platform_name', 'ShieldPax') }}</title>
     @viteReactRefresh
     @vite(['resources/css/app.css', 'resources/js/app.jsx'])
     @inertiaHead

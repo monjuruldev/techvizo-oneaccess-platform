@@ -46,6 +46,10 @@ Route::get('/', [HomeController::class, 'index'])->name('home');
 Route::get('/brand/asset/{slot}', [SystemSettingsController::class, 'serveBrandAsset'])
     ->where('slot', 'icon|logo_light|logo_dark')
     ->name('brand.asset');
+Route::get('/brand/shieldpass-{asset}', fn (string $asset) => redirect('/brand/shieldpax-'.match ($asset) {
+    'icon-64.png', 'icon-192.png' => 'icon-256.png',
+    default => $asset,
+}, 301))->where('asset', 'icon\.svg|icon-(64|192|256|512)\.png|logo-(light|dark)\.(svg|png)');
 Route::get('/maintenance-access/{token}', [SystemSettingsController::class, 'bypassMaintenance'])
     ->where('token', '[A-Za-z0-9_-]+')
     ->name('maintenance.bypass');

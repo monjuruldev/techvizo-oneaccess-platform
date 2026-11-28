@@ -43,7 +43,7 @@ class EmailOtpService
             'two_factor_email_sent_at' => now(),
         ])->save();
 
-        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
+        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpax.platform_name', 'ShieldPax'));
         $heading = $purpose === 'setup'
             ? 'Verify Email Two-Factor Setup'
             : 'Sign-In Verification Code';
@@ -74,7 +74,7 @@ class EmailOtpService
      */
     public function sendTestEmail(string $recipientEmail, ?string $ipAddress = null): array
     {
-        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass'));
+        $platformName = (string) SystemSetting::getValue('platform_name', config('shieldpax.platform_name', 'ShieldPax'));
 
         $dispatch = app(EmailTemplateService::class)->dispatchWithFailover(function () use ($recipientEmail, $platformName, $ipAddress): void {
             Mail::to($recipientEmail)->send(new TwoFactorOtpMail('123456', $platformName, 'Test 2FA Mail Configuration', $ipAddress));

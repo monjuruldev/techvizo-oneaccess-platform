@@ -28,7 +28,7 @@ import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
 import SmtpProfilesPanel from '@/Components/SmtpProfilesPanel';
 import ToggleSwitch from '@/Components/ToggleSwitch';
 
-function substituteSample(text, vars = [], platformName = 'ShieldPass') {
+function substituteSample(text, vars = [], platformName = 'ShieldPax') {
     let out = String(text || '');
     const map = { platform_name: platformName };
     (vars || []).forEach((v) => {
@@ -82,7 +82,7 @@ export default function EmailSettingsIndex({
         mail_reply_to_name: mailSettings.mail_reply_to_name || '',
         support_email: mailSettings.support_email || '',
         mail_brand_color: mailSettings.mail_brand_color || '#09090b',
-        mail_header_logo_text: mailSettings.mail_header_logo_text || appName || 'ShieldPass',
+        mail_header_logo_text: mailSettings.mail_header_logo_text || appName || 'ShieldPax',
         mail_footer_text: mailSettings.mail_footer_text || '',
         mail_enable_notifications: Boolean(mailSettings.mail_enable_notifications ?? true),
     });
@@ -132,13 +132,13 @@ export default function EmailSettingsIndex({
         subject: '',
         heading: '',
         body: "Hello {{user_name}},\n\nWrite your custom email message here.\n\nRegards,\n{{platform_name}}",
-        cta_label: 'Open ShieldPass Portal',
+        cta_label: 'Open ShieldPax Portal',
         cta_url: '{{action_url}}',
         footer_note: 'Sent from {{platform_name}}.',
         is_active: true,
         available_variables: [
             { key: 'user_name', label: 'Recipient Name', sample: 'Alex Rivera' },
-            { key: 'platform_name', label: 'Platform Name', sample: appName || 'ShieldPass' },
+            { key: 'platform_name', label: 'Platform Name', sample: appName || 'ShieldPax' },
             { key: 'action_url', label: 'Portal Link URL', sample: 'https://shieldpass.example.com' },
         ],
     });
@@ -464,7 +464,7 @@ export default function EmailSettingsIndex({
                                     type="text"
                                     value={formRef.data.cta_label}
                                     onChange={(e) => formRef.setData('cta_label', e.target.value)}
-                                    placeholder="e.g. Open ShieldPass Portal (leave empty to hide button)"
+                                    placeholder="e.g. Open ShieldPax Portal (leave empty to hide button)"
                                     className="min-h-[38px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                 />
                             </div>
@@ -808,7 +808,7 @@ export default function EmailSettingsIndex({
                                                         Server <code className="font-mono">.env</code> points to local SMTP (<code className="font-mono">{mailSettings.env_mail_host}:{mailSettings.env_mail_port}</code>)
                                                     </p>
                                                     <p className="leading-relaxed text-amber-900">
-                                                        ShieldPass automatically relaxes loopback TLS certificate verification to prevent cPanel <code className="font-mono">STARTTLS subjectAltName</code> errors. For reliable inbox delivery, add a dedicated SMTP provider below (Google / Gmail, AWS SES, Brevo, Mailgun, SendGrid, Postmark, or Zoho).
+                                                        ShieldPax automatically relaxes loopback TLS certificate verification to prevent cPanel <code className="font-mono">STARTTLS subjectAltName</code> errors. For reliable inbox delivery, add a dedicated SMTP provider below (Google / Gmail, AWS SES, Brevo, Mailgun, SendGrid, Postmark, or Zoho).
                                                     </p>
                                                 </div>
                                             </div>
@@ -975,7 +975,7 @@ export default function EmailSettingsIndex({
                                                 type="text"
                                                 value={settingsForm.data.mail_from_name}
                                                 onChange={(e) => settingsForm.setData('mail_from_name', e.target.value)}
-                                                placeholder={appName || 'ShieldPass'}
+                                                placeholder={appName || 'ShieldPax'}
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>
@@ -997,7 +997,7 @@ export default function EmailSettingsIndex({
                                                 type="text"
                                                 value={settingsForm.data.mail_reply_to_name}
                                                 onChange={(e) => settingsForm.setData('mail_reply_to_name', e.target.value)}
-                                                placeholder={`${appName || 'ShieldPass'} Support Desk`}
+                                                placeholder={`${appName || 'ShieldPax'} Support Desk`}
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>
@@ -1050,7 +1050,7 @@ export default function EmailSettingsIndex({
                                                 type="text"
                                                 value={settingsForm.data.mail_footer_text}
                                                 onChange={(e) => settingsForm.setData('mail_footer_text', e.target.value)}
-                                                placeholder={`Sent securely by ${appName || 'ShieldPass'}.`}
+                                                placeholder={`Sent securely by ${appName || 'ShieldPax'}.`}
                                                 className="min-h-[40px] w-full rounded-xl border border-zinc-200 px-3 text-sm"
                                             />
                                         </div>

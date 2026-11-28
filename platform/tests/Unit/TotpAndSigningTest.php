@@ -27,7 +27,7 @@ class TotpAndSigningTest extends TestCase
         $this->assertNull($replayed);
 
         // SVG QR code generates locally without external network calls
-        $uri = $totp->provisioningUri('ShieldPass', 'dev@shieldpass.app', $secret);
+        $uri = $totp->provisioningUri('ShieldPax', 'dev@shieldpass.app', $secret);
         $svg = $totp->generateQrSvg($uri);
         $this->assertStringContainsString('<svg', $svg);
     }

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" type="{{ $branding['favicon_mime'] ?? 'image/svg+xml' }}" href="{{ $branding['favicon_url'] ?? '/favicon.svg' }}">
-    <title>{{ $branding['platform_name'] ?? 'ShieldPass' }} — Shopify App</title>
+    <title>{{ $branding['platform_name'] ?? 'ShieldPax' }} — Shopify App</title>
     @include('partials.typography')
     @if(!empty($appBridgeClientId))
         <meta name="shopify-api-key" content="{{ $appBridgeClientId }}">
@@ -60,7 +60,7 @@
                     @include('partials.brand-lockup', ['dark' => false, 'height' => '30px', 'maxWidth' => '210px', 'iconSize' => '34px', 'titleSize' => '1.25rem', 'taglineSize' => '0.68rem'])
                 </div>
                 @if($website && $website->connection_status === 'connected')
-                    <span class="badge badge-ok">● Connected to {{ $branding['platform_name'] ?? 'ShieldPass' }}</span>
+                    <span class="badge badge-ok">● Connected to {{ $branding['platform_name'] ?? 'ShieldPax' }}</span>
                 @elseif($website)
                     <span class="badge badge-warn">● {{ ucfirst($website->connection_status) }}</span>
                 @elseif(empty($appBridgeClientId))
@@ -70,7 +70,7 @@
 
             @if($installedJustNow)
                 <div class="banner">
-                    ShieldPass Connect was successfully installed on <strong>{{ $shopDomain }}</strong>. Store telemetry and real-time webhooks are active.
+                    ShieldPax Connect was successfully installed on <strong>{{ $shopDomain }}</strong>. Store telemetry and real-time webhooks are active.
                 </div>
             @endif
 
@@ -78,7 +78,7 @@
                 <div class="err-box">{{ $errorMessage }}</div>
             @elseif($website)
                 <h1>{{ $website->name }}</h1>
-                <p style="margin-top:4px;">Connected Shopify store managed centrally through {{ $branding['platform_name'] ?? 'ShieldPass' }} access governance &amp; audit logging.</p>
+                <p style="margin-top:4px;">Connected Shopify store managed centrally through {{ $branding['platform_name'] ?? 'ShieldPax' }} access governance &amp; audit logging.</p>
 
                 <div class="grid">
                     <div class="stat">
@@ -103,29 +103,29 @@
                 </div>
 
                 <div style="margin-top:18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-                    <p>To manage employee access roles, Collaborator codes, or Multipass SSO, open this store in {{ $branding['platform_name'] ?? 'ShieldPass' }}:</p>
+                    <p>To manage employee access roles, Collaborator codes, or Multipass SSO, open this store in {{ $branding['platform_name'] ?? 'ShieldPax' }}:</p>
                     <a href="{{ route('websites.show', $website) }}" target="_blank" rel="noopener noreferrer" class="btn">
-                        Open in {{ $branding['platform_name'] ?? 'ShieldPass' }} &rarr;
+                        Open in {{ $branding['platform_name'] ?? 'ShieldPax' }} &rarr;
                     </a>
                 </div>
             @elseif(!empty($appBridgeClientId))
-                <h1>Open {{ $branding['platform_name'] ?? 'ShieldPass' }} in Shopify Admin</h1>
-                <p style="margin-top:6px;">Use the ShieldPass Connect app in Shopify Admin to view the store’s connection and activity.</p>
+                <h1>Open {{ $branding['platform_name'] ?? 'ShieldPax' }} in Shopify Admin</h1>
+                <p style="margin-top:6px;">Use the ShieldPax Connect app in Shopify Admin to view the store’s connection and activity.</p>
                 @if($shopDomain !== '')
                     <p style="margin-top:12px;"><a class="btn" href="https://{{ $shopDomain }}/admin" target="_top">Open Shopify Admin</a></p>
                 @endif
             @else
                 <h1>Connect Your Shopify Store</h1>
                 <p style="margin-top:6px;">
-                    This Shopify store ({{ $shopDomain ?: 'unknown domain' }}) is not linked to a {{ $branding['platform_name'] ?? 'ShieldPass' }} workspace yet.
-                    Ask your administrator for a 1-click {{ $branding['platform_name'] ?? 'ShieldPass' }} Shopify install link or install via <code>{{ rtrim((string) config('app.url'), '/') }}/shopify/install?shop={{ $shopDomain ?: 'your-store.myshopify.com' }}</code>.
+                    This Shopify store ({{ $shopDomain ?: 'unknown domain' }}) is not linked to a {{ $branding['platform_name'] ?? 'ShieldPax' }} workspace yet.
+                    Ask your administrator for a 1-click {{ $branding['platform_name'] ?? 'ShieldPax' }} Shopify install link or install via <code>{{ rtrim((string) config('app.url'), '/') }}/shopify/install?shop={{ $shopDomain ?: 'your-store.myshopify.com' }}</code>.
                 </p>
             @endif
         </section>
 
         @if($website && $recentLogs->count() > 0)
             <section class="card">
-                <h2>Recent {{ $branding['platform_name'] ?? 'ShieldPass' }} Activity ({{ $recentLogs->count() }})</h2>
+                <h2>Recent {{ $branding['platform_name'] ?? 'ShieldPax' }} Activity ({{ $recentLogs->count() }})</h2>
                 <table>
                     <thead>
                         <tr>
@@ -165,7 +165,7 @@
             } catch {
                 const error = document.createElement('p');
                 error.setAttribute('role', 'alert');
-                error.textContent = '{{ addslashes($branding['platform_name'] ?? 'ShieldPass') }} could not verify this Shopify session. Reopen the app in Shopify Admin.';
+                error.textContent = '{{ addslashes($branding['platform_name'] ?? 'ShieldPax') }} could not verify this Shopify session. Reopen the app in Shopify Admin.';
                 document.querySelector('main').append(error);
             }
         })();

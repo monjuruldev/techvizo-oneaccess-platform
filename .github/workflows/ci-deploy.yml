@@ -1,4 +1,4 @@
-name: ShieldPass CI & cPanel Deploy
+name: ShieldPax CI & cPanel Deploy
 
 on:
   push:
@@ -27,9 +27,9 @@ jobs:
 
       - name: Lint WordPress, Laravel & Magento Connectors
         run: |
-          find wp-plugin/shieldpass-connect -name "*.php" -print0 | xargs -0 -n1 php -l
-          find connectors/shieldpass-laravel -name "*.php" -print0 | xargs -0 -n1 php -l
-          find connectors/shieldpass-magento -name "*.php" -print0 | xargs -0 -n1 php -l
+          find wp-plugin/shieldpax-connect -name "*.php" -print0 | xargs -0 -n1 php -l
+          find connectors/shieldpax-laravel -name "*.php" -print0 | xargs -0 -n1 php -l
+          find connectors/shieldpax-magento -name "*.php" -print0 | xargs -0 -n1 php -l
 
       - name: Install Laravel & Frontend Dependencies
         working-directory: platform
@@ -60,7 +60,7 @@ jobs:
           bash scripts/build-wp-plugin.sh
           cd platform && npm ci && npm run build
 
-      - name: Deploy to ShieldPass cPanel Server via SSH
+      - name: Deploy to ShieldPax cPanel Server via SSH
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.CPANEL_SSH_HOST }}

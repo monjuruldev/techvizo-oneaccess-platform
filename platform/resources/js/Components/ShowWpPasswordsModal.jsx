@@ -38,7 +38,7 @@ const REASON_LABELS = {
 
 export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles = {} }) {
     const { appName } = usePage().props;
-    const brandName = appName || 'ShieldPass';
+    const brandName = appName || 'ShieldPax';
     const [currentPassword, setCurrentPassword] = useState('');
     const [syncLive, setSyncLive] = useState(website?.connection_status === 'connected');
     const [loading, setLoading] = useState(false);
@@ -334,7 +334,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                                     WordPress Plugin Update Required (Running {pluginVersion ? `v${pluginVersion}` : 'older version'} &rarr; Requires v1.2.2+)
                                 </p>
                                 <p className="mt-0.5 text-amber-900/90">
-                                    To rotate and sync WordPress account passwords into this vault, update <strong>ShieldPass Connect</strong> on WordPress to <strong>v1.2.2+</strong> (in WP Admin &rarr; Plugins click <em>Check for updates / Update</em>, or upload <code>shieldpass-connect.zip</code>), then click <strong>Sync</strong>.
+                                    To rotate and sync WordPress account passwords into this vault, update <strong>ShieldPax Connect</strong> on WordPress to <strong>v1.2.2+</strong> (in WP Admin &rarr; Plugins click <em>Check for updates / Update</em>, or upload <code>shieldpax-connect.zip</code>), then click <strong>Sync</strong>.
                                 </p>
                             </div>
                         </div>
@@ -424,7 +424,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                                                 </div>
                                             ) : (
                                                 <p className="text-xs text-zinc-500">
-                                                    Not yet rotated by ShieldPass — WordPress stores legacy passwords as one-way hashes. Click <strong>Rotate Password</strong> above (or enable automatic password rotation) to record the rotation here.
+                                                    Not yet rotated by ShieldPax — WordPress stores legacy passwords as one-way hashes. Click <strong>Rotate Password</strong> above (or enable automatic password rotation) to record the rotation here.
                                                 </p>
                                             )}
                                         </div>

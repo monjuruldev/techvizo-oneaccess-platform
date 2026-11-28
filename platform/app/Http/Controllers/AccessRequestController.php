@@ -171,9 +171,9 @@ class AccessRequestController extends Controller
             'myRequests' => $myRequests,
             'companies' => $companies,
             'branches' => $branches,
-            'wpRoles' => config('shieldpass.wp_roles'),
-            'platforms' => config('shieldpass.platforms'),
-            'projectTiers' => config('shieldpass.project_tiers'),
+            'wpRoles' => config('shieldpax.wp_roles'),
+            'platforms' => config('shieldpax.platforms'),
+            'projectTiers' => config('shieldpax.project_tiers'),
             'filters' => [
                 'status' => $statusFilter,
                 'search' => $search,
@@ -194,7 +194,7 @@ class AccessRequestController extends Controller
 
         $validated = $request->validate([
             'website_id' => ['required', 'integer', 'exists:websites,id'],
-            'requested_wp_role' => ['required', Rule::in(array_keys(config('shieldpass.wp_roles')))],
+            'requested_wp_role' => ['required', Rule::in(array_keys(config('shieldpax.wp_roles')))],
             'requested_wp_user_id' => ['nullable', 'integer', 'min:1'],
             'auto_create_wp_user' => ['sometimes', 'boolean'],
             'requested_expires_at' => ['nullable', 'date', 'after:now'],
@@ -239,7 +239,7 @@ class AccessRequestController extends Controller
                 $reqWpUserId = (int) $synced['id'];
                 $reqWpUserLogin = (string) ($synced['user_login'] ?? '');
                 $reqWpUserEmail = (string) ($synced['user_email'] ?? '');
-                if (! empty($synced['wp_role']) && in_array($synced['wp_role'], array_keys(config('shieldpass.wp_roles')), true)) {
+                if (! empty($synced['wp_role']) && in_array($synced['wp_role'], array_keys(config('shieldpax.wp_roles')), true)) {
                     $reqRole = (string) $synced['wp_role'];
                 }
             }
@@ -295,7 +295,7 @@ class AccessRequestController extends Controller
         }
 
         $validated = $request->validate([
-            'approved_wp_role' => ['required', Rule::in(array_keys(config('shieldpass.wp_roles')))],
+            'approved_wp_role' => ['required', Rule::in(array_keys(config('shieldpax.wp_roles')))],
             'approved_wp_user_id' => ['nullable', 'integer', 'min:1'],
             'use_default_wp_user' => ['sometimes', 'boolean'],
             'auto_create_wp_user' => ['sometimes', 'boolean'],
@@ -328,7 +328,7 @@ class AccessRequestController extends Controller
                 $appWpUserId = (int) $synced['id'];
                 $appWpUserLogin = (string) ($synced['user_login'] ?? '');
                 $appWpUserEmail = (string) ($synced['user_email'] ?? '');
-                if (! empty($synced['wp_role']) && in_array($synced['wp_role'], array_keys(config('shieldpass.wp_roles')), true)) {
+                if (! empty($synced['wp_role']) && in_array($synced['wp_role'], array_keys(config('shieldpax.wp_roles')), true)) {
                     $wpRole = (string) $synced['wp_role'];
                 }
             }
@@ -336,7 +336,7 @@ class AccessRequestController extends Controller
             $appWpUserId = (int) $website->default_wp_user_id;
             $appWpUserLogin = $website->default_wp_user_login;
             $appWpUserEmail = $website->default_wp_user_email;
-            if ($website->default_wp_role && in_array($website->default_wp_role, array_keys(config('shieldpass.wp_roles')), true)) {
+            if ($website->default_wp_role && in_array($website->default_wp_role, array_keys(config('shieldpax.wp_roles')), true)) {
                 $wpRole = (string) $website->default_wp_role;
             }
         }

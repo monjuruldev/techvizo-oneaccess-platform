@@ -1,4 +1,4 @@
-# Laravel Integration Guide — ShieldPass
+# Laravel Integration Guide — ShieldPax
 
 Connect Laravel 10, 11, 12, and 13 applications (including **Filament**, **Laravel Nova**, **Jetstream**, **Breeze**, and custom admin panels) with passwordless 1-click HMAC-SHA256 SSO, health/package telemetry, and instant remote session & Sanctum token revocation.
 
@@ -7,12 +7,12 @@ Connect Laravel 10, 11, 12, and 13 applications (including **Filament**, **Larav
 - HTTPS enabled in production
 
 ## Step-by-Step Installation
-1. Download **`shieldpass-laravel-connect.zip`** from **ShieldPass → Connectors / Integration Settings** (`/connectors/laravel/download`).
-2. Extract it into `packages/shieldpass-laravel/` inside your client Laravel repository.
+1. Download **`shieldpax-laravel-connect.zip`** from **ShieldPax → Connectors / Integration Settings** (`/connectors/laravel/download`).
+2. Extract it into `packages/shieldpax-laravel/` inside your client Laravel repository.
 3. Register the path repository in the client app's `composer.json`:
    ```json
    "repositories": [
-     { "type": "path", "url": "packages/shieldpass-laravel" }
+     { "type": "path", "url": "packages/shieldpax-laravel" }
    ]
    ```
 4. Require the package, run the migrations for replay protection and encrypted connector state, and auto-connect with your `sp_api_...` key:

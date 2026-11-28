@@ -1,17 +1,17 @@
-# Production cPanel Deployment Guide — ShieldPass
+# Production cPanel Deployment Guide — ShieldPax
 
 ## 1. Prerequisites on cPanel
 
 - **PHP 8.3+** with extensions: `openssl`, `pdo_mysql`, `mbstring`, `tokenizer`, `xml`, `ctype`, `json`, `bcmath`, `curl`, `fileinfo`, `zip`
 - **MySQL 8.0+ / MariaDB 10.6+** database and user with full privileges
-- **SSL / HTTPS certificate** (AutoSSL / Let's Encrypt) enabled on your ShieldPass domain (e.g., `https://shieldpass.example.com`)
+- **SSL / HTTPS certificate** (AutoSSL / Let's Encrypt) enabled on your ShieldPax domain (e.g., `https://shieldpass.example.com`)
 
 ## 2. Upload & Run the Laravel Web Installer
 
 1. Run `bash scripts/build-cpanel-installer.sh` to build the installer, update patch, assets and connectors.
 2. In **cPanel → Domains**, create a subdomain (e.g., `shieldpass.example.com`) and point its Document Root to `.../shieldpass/public` *(recommended)*.
    - *Fallback:* If shared cPanel forces the document root to the project folder itself, the included root `.htaccess` automatically blocks sensitive directories (`.env`, `storage/`, `vendor/`) and routes traffic to `public/`.
-3. Upload `shieldpass-laravel-cpanel-installable.zip` via **cPanel File Manager** and extract it into `.../shieldpass/`.
+3. Upload `shieldpax-laravel-cpanel-installable.zip` via **cPanel File Manager** and extract it into `.../shieldpass/`.
 4. Ensure the application root, `storage/` and `bootstrap/cache/` are writable by PHP. The first request generates a unique encryption key and writes `.env` before opening the installer.
 5. Open `https://shieldpass.example.com/install` in your browser and complete the 4 steps:
    - **Step 1:** Verify PHP version, extensions, and directory permissions.
@@ -35,10 +35,10 @@ This powers:
 
 ## 4. Connect a WordPress / WooCommerce Client Website
 
-1. In ShieldPass, open **WP Plugin** or **Integration Settings** and download `shieldpass-connect.zip`.
-2. Copy your **ShieldPass API Key** (`sp_api_...`) for the target Server, Company, or Branch.
-3. On the client's WordPress site, go to **Plugins → Add New → Upload Plugin**, upload `shieldpass-connect.zip`, and activate it.
-4. Go to **Settings → ShieldPass Connect**, paste your ShieldPass API Key, and click **Connect Website**.
+1. In ShieldPax, open **WP Plugin** or **Integration Settings** and download `shieldpax-connect.zip`.
+2. Copy your **ShieldPax API Key** (`sp_api_...`) for the target Server, Company, or Branch.
+3. On the client's WordPress site, go to **Plugins → Add New → Upload Plugin**, upload `shieldpax-connect.zip`, and activate it.
+4. Go to **Settings → ShieldPax Connect**, paste your ShieldPax API Key, and click **Connect Website**.
 5. Assign employees and their permitted WordPress roles in **Website Access Permissions**.
 
 ## 5. Recommended Post-Install Security Hardening
@@ -50,7 +50,7 @@ This powers:
 
 ## Updating an existing installation
 
-The update patch includes application files and migrations. Back up the current installation, extract it into the application root and run `php artisan migrate --force`. The built-in Git and ZIP updater uses an OS lock held for the entire update. The shared storage path must support file locking when serving an application on more than one worker.
+The update patch includes application files and migrations. Back up the current installation, extract the patch into the application root, run `php artisan optimize:clear` and then run `php artisan migrate --force`. The built-in Git and ZIP updater uses an OS lock held for the entire update. The shared storage path must support file locking when serving an application on more than one worker.
 
 For installations from an older ZIP that shipped an application key, rotate the key on the destination in a controlled change. Put the old key in `APP_PREVIOUS_KEYS`, set a fresh `APP_KEY`, rebuild config caches, and re-encrypt stored application credentials before removing the previous key. Verify connector operations and database backups before the rollout. Expect existing sessions to require a fresh sign-in.
 

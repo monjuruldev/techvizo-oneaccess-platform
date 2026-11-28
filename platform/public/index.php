@@ -9,12 +9,12 @@ define('LARAVEL_START', microtime(true));
 if (PHP_VERSION_ID < 80300) {
     http_response_code(503);
     header('Content-Type: text/html; charset=UTF-8');
-    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>PHP 8.3+ Required — ShieldPass</title>'
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>PHP 8.3+ Required — ShieldPax</title>'
         .'<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;display:grid;place-items:center;min-height:100vh;margin:0;padding:1.5rem}'
         .'.box{max-width:560px;background:#1e293b;border:1px solid #334155;border-radius:14px;padding:2rem}h1{margin:0 0 .75rem;font-size:1.3rem;color:#fff}'
         .'p{color:#cbd5e1;line-height:1.6}code{background:#0f172a;padding:.2rem .45rem;border-radius:6px;color:#38bdf8}</style></head><body>'
         .'<div class="box"><h1>PHP 8.3 or Higher Required</h1>'
-        .'<p><strong>ShieldPass</strong> requires <code>PHP 8.3+</code>. Your server is currently running <code>PHP '.htmlspecialchars(PHP_VERSION, ENT_QUOTES, 'UTF-8').'</code>.</p>'
+        .'<p><strong>ShieldPax</strong> requires <code>PHP 8.3+</code>. Your server is currently running <code>PHP '.htmlspecialchars(PHP_VERSION, ENT_QUOTES, 'UTF-8').'</code>.</p>'
         .'<p>In <strong>cPanel &rarr; MultiPHP Manager</strong>, select this domain and set its PHP version to <strong>PHP 8.3</strong> (or 8.4), then refresh this page.</p>'
         .'</div></body></html>';
     exit;
@@ -44,7 +44,7 @@ if (! is_file($shieldpassBaseDir.'/storage/app/installed.lock') && ! getenv('APP
         (require $shieldpassBaseDir.'/bootstrap/installer-environment.php')($shieldpassBaseDir);
     } catch (RuntimeException) {
         http_response_code(503);
-        echo 'ShieldPass could not initialize its environment. Check write permissions on the application directory and storage.';
+        echo 'ShieldPax could not initialize its environment. Check write permissions on the application directory and storage.';
         exit;
     }
 }

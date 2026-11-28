@@ -264,7 +264,7 @@ export default function CpanelConfigFields({
                                 className="min-h-[40px] w-full rounded-xl border border-zinc-300 bg-white px-3 font-mono text-xs"
                             />
                             <p className="text-[11px] text-zinc-500">
-                                Opens the cPanel login page in a new tab with full ShieldPass audit logging.
+                                Opens the cPanel login page in a new tab with full ShieldPax audit logging.
                             </p>
                             {errors.cpanel_url && <p role="alert" className="text-xs text-rose-600">{errors.cpanel_url}</p>}
                         </div>

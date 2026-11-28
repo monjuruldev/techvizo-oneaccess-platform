@@ -151,7 +151,7 @@ class MultiSmtpDeliveryTest extends TestCase
             'username' => 'AKIA_SES_USER',
             'password' => 'ses-super-secret-pass',
             'from_address' => 'no-reply@ses.agency.test',
-            'from_name' => 'ShieldPass SES',
+            'from_name' => 'ShieldPax SES',
             'verify_peer' => true,
             'priority' => 1,
             'is_active' => true,
@@ -391,7 +391,7 @@ class MultiSmtpDeliveryTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Auth/Register')
-                ->where('platformName', 'ShieldPass')
+                ->where('platformName', 'ShieldPax')
             );
         $this->get('/register-company')
             ->assertOk()

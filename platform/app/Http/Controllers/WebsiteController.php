@@ -207,7 +207,7 @@ class WebsiteController extends Controller
             'companies' => $companies,
             'branches' => $branches,
             'allBranches' => $allBranches,
-            'projectTiers' => config('shieldpass.project_tiers'),
+            'projectTiers' => config('shieldpax.project_tiers'),
             'environmentCounts' => $environmentCounts,
             'filters' => [
                 'search' => $search,
@@ -219,7 +219,7 @@ class WebsiteController extends Controller
                 'company_id' => $companyId,
                 'branch_id' => $branchId,
             ],
-            'platforms' => config('shieldpass.platforms'),
+            'platforms' => config('shieldpax.platforms'),
         ]);
     }
 
@@ -229,7 +229,7 @@ class WebsiteController extends Controller
         $actor = $request->user();
         abort_unless($actor->hasPermission('websites.manage'), 403);
 
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpax.security.require_https', true));
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -251,7 +251,7 @@ class WebsiteController extends Controller
             'project_id' => ['nullable', 'exists:projects,id'],
             'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
-            'platform_type' => ['required', Rule::in(array_keys(config('shieldpass.platforms')))],
+            'platform_type' => ['required', Rule::in(array_keys(config('shieldpax.platforms')))],
             'environment' => ['required', Rule::in(['production', 'staging', 'development'])],
             'tier_priority' => ['sometimes', 'nullable', Rule::in(Website::TIERS)],
             'admin_path' => ['nullable', 'string', 'max:120'],
@@ -318,10 +318,10 @@ class WebsiteController extends Controller
         $siteKey = $this->signer->generateSiteKey();
         $siteSecret = $this->signer->generateSiteSecret();
         $pairingToken = $this->signer->generatePairingToken();
-        $pairingTtl = (int) config('shieldpass.security.pairing_ttl_minutes', 30);
+        $pairingTtl = (int) config('shieldpax.security.pairing_ttl_minutes', 30);
 
         $platformType = (string) $validated['platform_type'];
-        $defaultAdminPath = (string) config("shieldpass.platform_meta.{$platformType}.default_admin_path", '/wp-admin/');
+        $defaultAdminPath = (string) config("shieldpax.platform_meta.{$platformType}.default_admin_path", '/wp-admin/');
         $platformAttrs = $this->buildPlatformIntegrationAttributes($platformType, $validated, null);
 
         $website = Website::query()->create([
@@ -368,7 +368,7 @@ class WebsiteController extends Controller
             Website::PLATFORM_SHOPIFY => "Shopify store '{$website->name}' registered. Click Verify Connection to sync live Shopify Admin telemetry and activate access.",
             Website::PLATFORM_LARAVEL => "Laravel application '{$website->name}' registered. Install shieldpass/laravel-connect and run php artisan shieldpass:connect, or click Verify Connection.",
             Website::PLATFORM_MAGENTO => "Magento / Adobe Commerce store '{$website->name}' registered. Install ShieldPass_Connect and run bin/magento shieldpass:connect, or verify via REST API.",
-            default => "Client website '{$website->name}' registered. Install ShieldPass Connect on WordPress and apply the credentials below.",
+            default => "Client website '{$website->name}' registered. Install ShieldPax Connect on WordPress and apply the credentials below.",
         };
 
         return redirect()->route('websites.show', $website)
@@ -528,11 +528,11 @@ class WebsiteController extends Controller
             'projects' => $projects,
             'companies' => $companies,
             'branches' => $branches,
-            'wpRoles' => config('shieldpass.wp_roles'),
-            'platformRoles' => config('shieldpass.platform_roles'),
-            'platforms' => config('shieldpass.platforms'),
-            'platformMeta' => config('shieldpass.platform_meta'),
-            'projectTiers' => config('shieldpass.project_tiers'),
+            'wpRoles' => config('shieldpax.wp_roles'),
+            'platformRoles' => config('shieldpax.platform_roles'),
+            'platforms' => config('shieldpax.platforms'),
+            'platformMeta' => config('shieldpax.platform_meta'),
+            'projectTiers' => config('shieldpax.project_tiers'),
             'connectorDownloads' => [
                 'wordpress' => route('connectors.download', 'wordpress'),
                 'woocommerce' => route('connectors.download', 'wordpress'),
@@ -555,7 +555,7 @@ class WebsiteController extends Controller
             403
         );
 
-        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpass.security.require_https', true));
+        $requireHttps = SystemSetting::getBool('require_https', (bool) config('shieldpax.security.require_https', true));
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -576,7 +576,7 @@ class WebsiteController extends Controller
             'project_id' => ['nullable', 'exists:projects,id'],
             'company_id' => ['nullable', 'integer', 'exists:companies,id'],
             'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
-            'platform_type' => ['required', Rule::in(array_keys(config('shieldpass.platforms')))],
+            'platform_type' => ['required', Rule::in(array_keys(config('shieldpax.platforms')))],
             'environment' => ['required', Rule::in(['production', 'staging', 'development'])],
             'tier_priority' => ['sometimes', 'nullable', Rule::in(Website::TIERS)],
             'admin_path' => ['nullable', 'string', 'max:120'],
@@ -644,7 +644,7 @@ class WebsiteController extends Controller
             : $website->company_id;
 
         $platformType = (string) $validated['platform_type'];
-        $defaultAdminPath = (string) config("shieldpass.platform_meta.{$platformType}.default_admin_path", '/wp-admin/');
+        $defaultAdminPath = (string) config("shieldpax.platform_meta.{$platformType}.default_admin_path", '/wp-admin/');
 
         $updateData = [
             'name' => $validated['name'],
@@ -946,7 +946,7 @@ class WebsiteController extends Controller
             ! empty($disconnectResult['remote_acknowledged']) ? 'success' : 'warning',
             ! empty($disconnectResult['remote_acknowledged'])
                 ? "Client website '{$name}' removed and unlocked cleanly in WordPress."
-                : "Client website '{$name}' removed from ShieldPass (WordPress could not be reached right now and will auto-unlock on its next check)."
+                : "Client website '{$name}' removed from ShieldPax (WordPress could not be reached right now and will auto-unlock on its next check)."
         );
     }
 
@@ -1015,7 +1015,7 @@ class WebsiteController extends Controller
     /**
      * Reveal current rotated WordPress passwords for a website.
      * Strictly limited to Server Super Admin, Server Admin, and the owning Company Admin (Master Admin),
-     * and requires re-verification of the admin's own current ShieldPass account password.
+     * and requires re-verification of the admin's own current ShieldPax account password.
      */
     public function revealWpPasswords(Request $request, Website $website): JsonResponse
     {

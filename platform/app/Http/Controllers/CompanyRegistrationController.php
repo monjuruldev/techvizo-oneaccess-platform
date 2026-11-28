@@ -36,7 +36,7 @@ class CompanyRegistrationController extends Controller
             return redirect()->route('dashboard');
         }
 
-        $platformName = SystemSetting::getValue('platform_name', config('shieldpass.platform_name', 'ShieldPass')) ?: 'ShieldPass';
+        $platformName = SystemSetting::getValue('platform_name', config('shieldpax.platform_name', 'ShieldPax')) ?: 'ShieldPax';
 
         return Inertia::render('Auth/Register', [
             'platformName' => $platformName,

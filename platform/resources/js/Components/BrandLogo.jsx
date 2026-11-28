@@ -43,7 +43,7 @@ export function BrandMark({ className = 'h-9 w-9', variant = 'badge', alt = null
 
     return (
         <img
-            src={branding.icon_url || '/brand/shieldpass-icon.svg'}
+            src={branding.icon_url || '/brand/shieldpax-icon.svg'}
             alt={resolvedAlt}
             decoding="async"
             className={`${className} shrink-0 rounded-xl object-contain select-none`}
@@ -70,7 +70,7 @@ const TEXT_LOCKUP_STYLES = {
 const BUILTIN_BRAND_NAMES = new Set(['', 'shieldpass', 'shieldpax']);
 
 export function splitBrandWordmark(name) {
-    const clean = (name || 'ShieldPass').trim() || 'ShieldPass';
+    const clean = (name || 'ShieldPax').trim() || 'ShieldPax';
     const lastSpace = clean.lastIndexOf(' ');
     if (lastSpace > 0) {
         return {
@@ -103,7 +103,7 @@ export default function BrandLogo({
 }) {
     const page = usePage();
     const branding = page?.props?.branding || {};
-    const cleanName = (name || branding.platform_name || page?.props?.appName || 'ShieldPass').trim();
+    const cleanName = (name || branding.platform_name || page?.props?.appName || 'ShieldPax').trim();
     const normalizedBrand = cleanName.toLowerCase();
     const isShieldPax = normalizedBrand === 'shieldpax';
     const isBuiltinBrand = BUILTIN_BRAND_NAMES.has(normalizedBrand);
@@ -152,11 +152,11 @@ export default function BrandLogo({
         );
     }
 
-    // 2. Built-in vector lockups (ShieldPass or ShieldPax) when Text Logo Mode is OFF & no custom override logo is uploaded
+    // 2. Built-in vector lockup when Text Logo Mode is off and no custom logo is uploaded.
     if (!useTextLogo && isBuiltinBrand && (!branding.has_custom_icon || isShieldPax)) {
         const builtinSrc = dark
-            ? (branding.logo_dark_url || (isShieldPax ? '/brand/shieldpax-logo-dark.svg' : '/brand/shieldpass-logo-dark.svg'))
-            : (branding.logo_light_url || (isShieldPax ? '/brand/shieldpax-logo-light.svg' : '/brand/shieldpass-logo-light.svg'));
+            ? (branding.logo_dark_url || '/brand/shieldpax-logo-dark.svg')
+            : (branding.logo_light_url || '/brand/shieldpax-logo-light.svg');
 
         return (
             <div className={`inline-flex min-w-0 flex-col justify-center ${className}`}>

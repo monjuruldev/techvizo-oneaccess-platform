@@ -23,7 +23,7 @@ class WpPluginController extends Controller
 
     /**
      * Accessible to Company Master Admins, Branch Admins, Team Leads, and Employees
-     * to download the bundled ShieldPass Connect WordPress plugin, inspect release notes,
+     * to download the bundled ShieldPax Connect WordPress plugin, inspect release notes,
      * and access their scoped One-Click Connection Keys.
      * Server Super Admins and Server Admins manage plugin releases directly under Integrations.
      */
@@ -37,16 +37,16 @@ class WpPluginController extends Controller
         }
 
         $activeRelease = PluginRelease::syncBundledReleaseIfNewer();
-        $fallbackPath = (string) config('shieldpass.bundled_plugin_zip_path', resource_path('plugins/shieldpass-connect.zip'));
+        $fallbackPath = (string) config('shieldpax.bundled_plugin_zip_path', resource_path('plugins/shieldpax-connect.zip'));
         if (! is_file($fallbackPath)) {
-            $fallbackPath = (string) config('shieldpass.plugin_zip_path');
+            $fallbackPath = (string) config('shieldpax.plugin_zip_path');
         }
 
         $activePath = $activeRelease && is_file($activeRelease->absoluteFilePath())
             ? $activeRelease->absoluteFilePath()
             : $fallbackPath;
         $pluginAvailable = is_file($activePath);
-        $activeVersion = $activeRelease?->version ?? (string) config('shieldpass.plugin_version', '1.3.0');
+        $activeVersion = $activeRelease?->version ?? (string) config('shieldpax.plugin_version', '1.3.0');
 
         $releases = PluginRelease::query()
             ->with('uploader:id,name')
@@ -65,7 +65,7 @@ class WpPluginController extends Controller
                 'is_active' => (bool) $r->is_active,
                 'download_count' => (int) $r->download_count,
                 'file_exists' => is_file($r->absoluteFilePath()),
-                'uploaded_by' => $r->uploader?->name ?? 'ShieldPass Platform',
+                'uploaded_by' => $r->uploader?->name ?? 'ShieldPax Platform',
                 'published_at' => $r->published_at?->toIso8601String(),
                 'download_url' => route('wp-plugin.releases.download', $r),
             ])
@@ -73,7 +73,7 @@ class WpPluginController extends Controller
 
         return Inertia::render('WpPlugin/Index', [
             'plugin' => [
-                'name' => 'ShieldPass Connect',
+                'name' => 'ShieldPax Connect',
                 'slug' => 'shieldpass-connect',
                 'version' => $activeVersion,
                 'available' => $pluginAvailable,
@@ -96,7 +96,7 @@ class WpPluginController extends Controller
     }
 
     /**
-     * Catalog of all ShieldPass platform connectors (Laravel, Magento / Adobe Commerce, Shopify)
+     * Catalog of all ShieldPax platform connectors (Laravel, Magento / Adobe Commerce, Shopify)
      * with live archive availability, sizes, checksums, and download URLs.
      *
      * @return array<string, array<string, mixed>>
@@ -106,7 +106,7 @@ class WpPluginController extends Controller
         $catalog = [];
 
         foreach (['laravel', 'magento', 'shopify'] as $platform) {
-            $meta = (array) config("shieldpass.connectors.{$platform}", []);
+            $meta = (array) config("shieldpax.connectors.{$platform}", []);
             $zipPath = (string) ($meta['zip_path'] ?? '');
             if (! is_file($zipPath) && ! empty($meta['dist_zip_path']) && is_file((string) $meta['dist_zip_path'])) {
                 $zipPath = (string) $meta['dist_zip_path'];
@@ -141,7 +141,7 @@ class WpPluginController extends Controller
             return $this->downloadLatest($request);
         }
 
-        $meta = (array) config("shieldpass.connectors.{$normalized}", []);
+        $meta = (array) config("shieldpax.connectors.{$normalized}", []);
         if ($meta === []) {
             abort(404, 'Unknown platform connector.');
         }
@@ -280,31 +280,31 @@ class WpPluginController extends Controller
         if ($active && is_file($active->absoluteFilePath())) {
             $active->increment('download_count');
 
-            $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded ShieldPass Connect v{$active->version}.", [
+            $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded ShieldPax Connect v{$active->version}.", [
                 'actor_id' => $user->id,
                 'metadata' => ['version' => $active->version, 'source' => 'wp_plugin_page'],
             ], 'info', 'success', $request);
 
-            return response()->download($active->absoluteFilePath(), "shieldpass-connect-{$active->version}.zip", [
+            return response()->download($active->absoluteFilePath(), "shieldpax-connect-{$active->version}.zip", [
                 'Content-Type' => 'application/zip',
             ]);
         }
 
-        $bundledPath = (string) config('shieldpass.bundled_plugin_zip_path', resource_path('plugins/shieldpass-connect.zip'));
-        $fallbackPath = is_file($bundledPath) ? $bundledPath : (string) config('shieldpass.plugin_zip_path');
+        $bundledPath = (string) config('shieldpax.bundled_plugin_zip_path', resource_path('plugins/shieldpax-connect.zip'));
+        $fallbackPath = is_file($bundledPath) ? $bundledPath : (string) config('shieldpax.plugin_zip_path');
 
         if (! is_file($fallbackPath)) {
             return back()->with('error', 'WordPress plugin archive is not currently available on this server.');
         }
 
-        $version = (string) config('shieldpass.plugin_version', '1.3.0');
+        $version = (string) config('shieldpax.plugin_version', '1.3.0');
 
-        $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded bundled ShieldPass Connect v{$version}.", [
+        $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded bundled ShieldPax Connect v{$version}.", [
             'actor_id' => $user->id,
             'metadata' => ['version' => $version, 'source' => 'wp_plugin_page'],
         ], 'info', 'success', $request);
 
-        return response()->download($fallbackPath, "shieldpass-connect-{$version}.zip", [
+        return response()->download($fallbackPath, "shieldpax-connect-{$version}.zip", [
             'Content-Type' => 'application/zip',
         ]);
     }
@@ -321,12 +321,12 @@ class WpPluginController extends Controller
 
         $release->increment('download_count');
 
-        $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded ShieldPass Connect v{$release->version}.", [
+        $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded ShieldPax Connect v{$release->version}.", [
             'actor_id' => $user->id,
             'metadata' => ['version' => $release->version, 'release_id' => $release->id, 'source' => 'wp_plugin_page'],
         ], 'info', 'success', $request);
 
-        return response()->download($path, "shieldpass-connect-{$release->version}.zip", [
+        return response()->download($path, "shieldpax-connect-{$release->version}.zip", [
             'Content-Type' => 'application/zip',
         ]);
     }

@@ -77,7 +77,7 @@ class SigningService
             return false;
         }
 
-        $skew = SystemSetting::getInt('clock_skew_seconds', (int) config('shieldpass.security.clock_skew_seconds', 30));
+        $skew = SystemSetting::getInt('clock_skew_seconds', (int) config('shieldpax.security.clock_skew_seconds', 30));
         if (abs(time() - (int) $timestamp) > max(10, $skew)) {
             return false;
         }
@@ -139,7 +139,7 @@ class SigningService
             return null;
         }
 
-        $skew = SystemSetting::getInt('clock_skew_seconds', (int) config('shieldpass.security.clock_skew_seconds', 30));
+        $skew = SystemSetting::getInt('clock_skew_seconds', (int) config('shieldpax.security.clock_skew_seconds', 30));
         $now = time();
 
         if (! isset($data['exp'], $data['iat'], $data['jti'])) {
@@ -179,7 +179,7 @@ class SigningService
 
     /**
      * Encrypt a sensitive payload (such as a rotated WordPress password) for transit
-     * between WordPress and ShieldPass using AES-256-GCM keyed by the website's site_secret.
+     * between WordPress and ShieldPax using AES-256-GCM keyed by the website's site_secret.
      */
     public function encryptForSite(string $plaintext, string $siteSecret): string
     {

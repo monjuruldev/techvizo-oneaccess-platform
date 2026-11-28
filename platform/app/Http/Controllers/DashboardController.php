@@ -288,8 +288,8 @@ class DashboardController extends Controller
                 'company_id' => $companyId,
                 'branch_id' => $branchId,
             ],
-            'platforms' => config('shieldpass.platforms'),
-            'projectTiers' => config('shieldpass.project_tiers'),
+            'platforms' => config('shieldpax.platforms'),
+            'projectTiers' => config('shieldpax.project_tiers'),
         ]);
     }
 }
