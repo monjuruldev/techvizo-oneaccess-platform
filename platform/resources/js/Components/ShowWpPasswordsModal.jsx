@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
@@ -48,10 +48,16 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
     const [unlocked, setUnlocked] = useState(false);
     const [credentials, setCredentials] = useState([]);
     const [pluginVersion, setPluginVersion] = useState(website?.plugin_version || '');
+    const [connectionStatus, setConnectionStatus] = useState(website?.connection_status);
     const [search, setSearch] = useState('');
     const [secondsLeft, setSecondsLeft] = useState(90);
+    const requestRef = useRef(null);
 
-    const lockAndWipe = () => {
+    const lockAndWipe = useCallback(() => {
+        requestRef.current?.abort();
+        requestRef.current = null;
+        setLoading(false);
+        setRotatingUserId(null);
         setUnlocked(false);
         setCredentials([]);
         setCurrentPassword('');
@@ -59,7 +65,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
         setStatusNote('');
         setSearch('');
         setSecondsLeft(90);
-    };
+    }, []);
 
     const handleClose = () => {
         lockAndWipe();
@@ -69,28 +75,29 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
     // Auto-lock the vault view after 90 seconds
     useEffect(() => {
         if (!open || !unlocked) return undefined;
+        const deadline = Date.now() + 90_000;
         const interval = setInterval(() => {
-            setSecondsLeft((prev) => {
-                if (prev <= 1) {
-                    lockAndWipe();
-                    return 90;
-                }
-                return prev - 1;
-            });
+            const remaining = Math.ceil((deadline - Date.now()) / 1000);
+            if (remaining <= 0) {
+                lockAndWipe();
+                return;
+            }
+            setSecondsLeft(remaining);
         }, 1000);
         return () => clearInterval(interval);
-    }, [open, unlocked]);
+    }, [lockAndWipe, open, unlocked]);
 
     // Ensure clean state whenever modal closes externally
     useEffect(() => {
-        if (!open) {
-            lockAndWipe();
-        }
-    }, [open]);
+        lockAndWipe();
+        return () => requestRef.current?.abort();
+    }, [lockAndWipe, open, website?.id]);
 
     const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
     const fetchReveal = async (pwd, shouldSyncLive) => {
+        const request = new AbortController();
+        requestRef.current = request;
         setLoading(true);
         setError('');
         setStatusNote('');
@@ -98,6 +105,8 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
             const res = await fetch(`/websites/${website.id}/wp-passwords/reveal`, {
                 method: 'POST',
                 credentials: 'same-origin',
+                cache: 'no-store',
+                signal: request.signal,
                 headers: {
                     'Content-Type': 'application/json',
                     Accept: 'application/json',
@@ -111,6 +120,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
             });
 
             const data = await res.json().catch(() => ({}));
+            if (request.signal.aborted) return false;
             if (!res.ok) {
                 const msg =
                     data?.errors?.current_password?.[0] ||
@@ -125,16 +135,23 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                 setPluginVersion(data.plugin_version || '');
             }
             setUnlocked(true);
-            setSecondsLeft(90);
-            if (shouldSyncLive) {
-                setStatusNote('Synced latest rotated credentials from WordPress.');
+            if (data.connection_status !== undefined) {
+                setConnectionStatus(data.connection_status);
+            }
+            if (data.live_sync === true) {
+                setStatusNote('WordPress connection verified. Showing the latest synced recovery credentials.');
+            } else if (data.live_sync === false || data.connection_status !== 'connected') {
+                setStatusNote('Showing the last synced recovery credentials. WordPress was unavailable for verification.');
             }
             return true;
         } catch {
-            setError('Network request failed while verifying your password.');
+            if (!request.signal.aborted) setError('Network request failed while verifying your password.');
             return false;
         } finally {
-            setLoading(false);
+            if (requestRef.current === request) {
+                requestRef.current = null;
+                setLoading(false);
+            }
         }
     };
 
@@ -152,6 +169,8 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
             lockAndWipe();
             return;
         }
+        const request = new AbortController();
+        requestRef.current = request;
         setRotatingUserId(wpUserId);
         setError('');
         setStatusNote('');
@@ -159,6 +178,8 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
             const res = await fetch(`/websites/${website.id}/wp-passwords/rotate`, {
                 method: 'POST',
                 credentials: 'same-origin',
+                cache: 'no-store',
+                signal: request.signal,
                 headers: {
                     'Content-Type': 'application/json',
                     Accept: 'application/json',
@@ -172,6 +193,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
             });
 
             const data = await res.json().catch(() => ({}));
+            if (request.signal.aborted) return;
             if (!res.ok) {
                 setError(data?.message || `Failed to rotate WordPress password (HTTP ${res.status}).`);
                 return;
@@ -183,12 +205,14 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
             if (data.plugin_version !== undefined) {
                 setPluginVersion(data.plugin_version || '');
             }
-            setSecondsLeft(90);
             setStatusNote(data?.message || 'WordPress password rotated and updated in vault.');
         } catch {
-            setError('Network error while contacting WordPress to rotate password.');
+            if (!request.signal.aborted) setError('Network error while contacting WordPress to rotate password.');
         } finally {
-            setRotatingUserId(null);
+            if (requestRef.current === request) {
+                requestRef.current = null;
+                setRotatingUserId(null);
+            }
         }
     };
 
@@ -221,7 +245,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                         <div className="space-y-1">
                             <p className="font-semibold">Encrypted WordPress Password Vault</p>
                             <p className="text-indigo-900/90">
-                                Enter <strong>your current {brandName} password</strong> to review the rotation status of WordPress accounts for this website. Every access is recorded in the security audit log.
+                                Enter <strong>your current {brandName} password</strong> to open the WordPress recovery vault. Every access is recorded in the security audit log.
                             </p>
                         </div>
                     </div>
@@ -241,7 +265,7 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                         required
                     />
 
-                    {website.connection_status === 'connected' && (
+                    {connectionStatus !== 'disconnected' && (
                         <label className="flex items-center gap-2 text-xs text-zinc-600">
                             <input
                                 type="checkbox"
@@ -286,10 +310,10 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                                 <Clock className="h-3 w-3" aria-hidden="true" />
                                 Auto-locks in {secondsLeft}s
                             </span>
-                            {website.connection_status === 'connected' && (
+                            {connectionStatus !== 'disconnected' && (
                                 <button
                                     type="button"
-                                    disabled={loading}
+                                    disabled={loading || rotatingUserId !== null}
                                     onClick={() => fetchReveal(currentPassword, true)}
                                     className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-60"
                                 >
@@ -385,10 +409,10 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                                                 )}
                                             </div>
 
-                                            {website.connection_status === 'connected' && (
+                                            {connectionStatus === 'connected' && (
                                                 <button
                                                     type="button"
-                                                    disabled={isRotating}
+                                                    disabled={loading || rotatingUserId !== null}
                                                     onClick={() => handleRotateWpUser(row.wp_user_id)}
                                                     className="inline-flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-60"
                                                 >
@@ -407,10 +431,23 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                                         <div className="mt-2.5 border-t border-zinc-100 pt-2.5">
                                             {row.has_password ? (
                                                 <div>
+                                                    {row.password && (
+                                                        <div className="mb-2 flex flex-wrap items-center gap-2">
+                                                            <code className="select-all break-all rounded bg-zinc-100 px-2.5 py-1 font-mono text-sm font-semibold text-zinc-900" aria-label="WordPress password">
+                                                                {row.password}
+                                                            </code>
+                                                            <a href={row.login_url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-sky-700 underline">
+                                                                {row.login_state === 'recovery' ? 'Open WordPress Recovery Login' : 'Open WordPress Login'}
+                                                            </a>
+                                                        </div>
+                                                    )}
+                                                    {row.login_state === 'legacy' && (
+                                                        <p className="mb-2 text-xs text-amber-800">Last saved password. Update ShieldPax Connect and sync to verify that it works for recovery.</p>
+                                                    )}
+                                                    {!row.password && (
+                                                        <p className="mb-2 text-xs text-zinc-600">This stored credential is unavailable for recovery sign-in.</p>
+                                                    )}
                                                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
-                                                        <span className="rounded bg-zinc-100 px-2 py-0.5 font-mono font-semibold tracking-widest text-zinc-800" aria-label="Stored password hidden">
-                                                            **
-                                                        </span>
                                                         {row.rotated_at && <span>Last rotated: {formatDateTime(row.rotated_at)}</span>}
                                                         {row.rotation_reason && (
                                                             <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-medium text-zinc-600">

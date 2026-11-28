@@ -16,6 +16,7 @@ use App\Services\BrandingService;
 use App\Services\SigningService;
 use App\Services\SuperAdminAuthorizer;
 use App\Services\WordPressConnectorService;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -1021,7 +1022,7 @@ class WebsiteController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->canRevealWpPasswordsFor($website), 403, 'Only Server Super Admin, Server Admin, or the owning Company Admin can view WordPress passwords.');
+        abort_unless($website->isWordPressFamily() && $actor->canRevealWpPasswordsFor($website), 403, 'Only Server Super Admin, Server Admin, or the owning Company Admin can view WordPress passwords.');
 
         $validated = $request->validate([
             'current_password' => ['required', 'string', 'max:190'],
@@ -1046,20 +1047,22 @@ class WebsiteController extends Controller
             ], 422);
         }
 
-        if (! empty($validated['sync_live']) && $website->connection_status === Website::STATUS_CONNECTED) {
-            $this->connector->checkHealth($website, $actor, false);
+        $liveSync = null;
+        if (! empty($validated['sync_live']) && $website->connection_status !== Website::STATUS_DISCONNECTED) {
+            $liveSync = (bool) $this->connector->checkHealth($website, $actor, false)['ok'];
             $website->refresh();
         }
 
         $credentialsPayload = $this->buildWpPasswordStatusList($website);
 
-        $this->audit->log('security', 'website.wp_password_revealed', "Reviewed WordPress password status for {$website->name} ({$actor->roleLabel()}).", [
+        $this->audit->log('security', 'website.wp_password_revealed', "Opened the WordPress recovery vault for {$website->name} ({$actor->roleLabel()}).", [
             'actor_id' => $actor->id,
             'website_id' => $website->id,
             'project_id' => $website->project_id,
             'metadata' => [
                 'actor_role' => $actor->role,
                 'stored_credentials_count' => collect($credentialsPayload)->where('has_password', true)->count(),
+                'revealed_count' => collect($credentialsPayload)->whereNotNull('password')->count(),
             ],
         ], 'warning', 'success', $request);
 
@@ -1068,8 +1071,10 @@ class WebsiteController extends Controller
             'website_id' => $website->id,
             'plugin_version' => $website->plugin_version,
             'credentials' => $credentialsPayload,
+            'live_sync' => $liveSync,
+            'connection_status' => $website->connection_status,
             'revealed_at' => now()->toIso8601String(),
-        ])->header('Cache-Control', 'no-store');
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     /**
@@ -1079,7 +1084,7 @@ class WebsiteController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        abort_unless($actor->canRevealWpPasswordsFor($website), 403, 'Only Server Super Admin, Server Admin, or the owning Company Admin can rotate WordPress passwords.');
+        abort_unless($website->isWordPressFamily() && $actor->canRevealWpPasswordsFor($website), 403, 'Only Server Super Admin, Server Admin, or the owning Company Admin can rotate WordPress passwords.');
 
         $validated = $request->validate([
             'current_password' => ['required', 'string', 'max:190'],
@@ -1143,11 +1148,11 @@ class WebsiteController extends Controller
             'message' => $result['message'],
             'plugin_version' => $website->plugin_version,
             'credentials' => $this->buildWpPasswordStatusList($website),
-        ])->header('Cache-Control', 'no-store');
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     /**
-     * Merge synced WordPress users with vault status and rotation timestamps.
+     * Merge synced WordPress users with their locally usable, last synced passwords.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -1155,7 +1160,7 @@ class WebsiteController extends Controller
     {
         $storedById = $website->wpCredentials()
             ->orderByDesc('rotated_at')
-            ->get(['wp_user_id', 'wp_user_login', 'wp_user_email', 'wp_role', 'rotation_reason', 'rotated_at'])
+            ->get()
             ->keyBy('wp_user_id');
 
         $rows = [];
@@ -1180,6 +1185,7 @@ class WebsiteController extends Controller
                 'has_password' => $cred !== null,
                 'rotation_reason' => $cred?->rotation_reason,
                 'rotated_at' => $cred?->rotated_at?->toIso8601String(),
+                ...$this->recoveryPassword($website, $cred, $wpUser),
             ];
         }
 
@@ -1198,10 +1204,44 @@ class WebsiteController extends Controller
                 'has_password' => true,
                 'rotation_reason' => $cred->rotation_reason,
                 'rotated_at' => $cred->rotated_at?->toIso8601String(),
+                ...$this->recoveryPassword($website, $cred),
             ];
         }
 
         return $rows;
+    }
+
+    private function recoveryPassword(Website $website, ?WebsiteWpCredential $credential, array $wpUser = []): array
+    {
+        $unavailable = ['password' => null, 'login_url' => null, 'login_state' => 'unavailable'];
+        if ($credential === null || ! empty($wpUser['is_shieldpass_managed'])
+            || (isset($wpUser['user_login']) && $wpUser['user_login'] !== $credential->wp_user_login)) {
+            return $unavailable;
+        }
+
+        $state = $credential->password_login_state;
+        if ($state === null && $credential->rotation_reason === 'manual_rotation'
+            && ($wpUser['is_shieldpass_managed'] ?? null) === false) {
+            $state = 'legacy';
+        }
+        if (! in_array($state, ['recovery', 'legacy'], true)) {
+            return $unavailable;
+        }
+
+        try {
+            $password = $credential->password_encrypted;
+        } catch (DecryptException) {
+            return $unavailable;
+        }
+        if (! is_string($password) || $password === '') {
+            return $unavailable;
+        }
+
+        return [
+            'password' => $password,
+            'login_url' => rtrim($website->url, '/').'/wp-login.php'.($state === 'recovery' ? '?shieldpax_recovery=1' : ''),
+            'login_state' => $state,
+        ];
     }
 
     /**

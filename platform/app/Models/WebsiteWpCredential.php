@@ -16,6 +16,8 @@ class WebsiteWpCredential extends Model
         'password_encrypted',
         'rotation_reason',
         'rotated_at',
+        'password_login_state',
+        'password_revision',
     ];
 
     protected $hidden = [
@@ -28,6 +30,7 @@ class WebsiteWpCredential extends Model
             'wp_user_id' => 'integer',
             'password_encrypted' => 'encrypted',
             'rotated_at' => 'datetime',
+            'password_revision' => 'integer',
         ];
     }
 

@@ -3182,7 +3182,7 @@ class ShieldPaxPlatformTest extends TestCase
             'default_wp_user_email' => 'wpadmin@alpha-vault.test',
             'default_wp_role' => 'administrator',
             'wp_users' => [
-                ['id' => 1, 'user_login' => 'wpadmin', 'user_email' => 'wpadmin@alpha-vault.test', 'display_name' => 'WP Admin', 'wp_role' => 'administrator'],
+                ['id' => 1, 'user_login' => 'wpadmin', 'user_email' => 'wpadmin@alpha-vault.test', 'display_name' => 'WP Admin', 'wp_role' => 'administrator', 'is_shieldpass_managed' => false],
                 ['id' => 2, 'user_login' => 'wpeditor', 'user_email' => 'editor@alpha-vault.test', 'display_name' => 'WP Editor', 'wp_role' => 'editor'],
             ],
         ]);
@@ -3199,7 +3199,7 @@ class ShieldPaxPlatformTest extends TestCase
                     'wp_user_email' => 'wpadmin@alpha-vault.test',
                     'wp_role' => 'administrator',
                     'password_enc' => $encTransit,
-                    'rotation_reason' => 'scheduled_rotation',
+                    'rotation_reason' => 'manual_rotation',
                     'rotated_at' => now()->toIso8601String(),
                 ],
             ],
@@ -3211,6 +3211,13 @@ class ShieldPaxPlatformTest extends TestCase
             ->postJson('/api/v1/plugin/sync-wp-credentials', $syncPayload)
             ->assertOk()
             ->assertJson(['status' => 'synced', 'stored' => 1]);
+
+        $probe = ['wp_rotated_credentials' => []];
+        $probeHeaders = $signer->buildRequestHeaders($siteA->site_key, $siteA->site_secret, 'POST', '/api/v1/plugin/sync-wp-credentials', json_encode($probe, JSON_THROW_ON_ERROR));
+        $this->withHeaders($probeHeaders)
+            ->postJson('/api/v1/plugin/sync-wp-credentials', $probe)
+            ->assertOk()
+            ->assertJson(['status' => 'synced', 'stored' => 0, 'connection_status' => 'connected']);
 
         // Verify stored at rest encrypted (raw DB row must NEVER contain plaintext password)
         $rawDbRow = \Illuminate\Support\Facades\DB::table('website_wp_credentials')
@@ -3262,8 +3269,9 @@ class ShieldPaxPlatformTest extends TestCase
                 ->assertOk()
                 ->assertJsonPath('credentials.0.wp_user_login', 'wpadmin')
                 ->assertJsonPath('credentials.0.has_password', true)
-                ->assertJsonMissingPath('credentials.0.current_password')
-                ->assertDontSee($plainWpPass)
+                ->assertJsonPath('credentials.0.login_state', 'legacy')
+                ->assertJsonPath('credentials.0.password', $plainWpPass)
+                ->assertHeader('Cache-Control', 'no-store, private')
                 ->assertJsonPath('credentials.1.wp_user_login', 'wpeditor')
                 ->assertJsonPath('credentials.1.has_password', false);
         }
@@ -3305,6 +3313,8 @@ class ShieldPaxPlatformTest extends TestCase
                         'password_enc' => $signer->encryptForSite($freshEditorPass, $siteA->site_secret),
                         'rotation_reason' => 'manual_rotation',
                         'rotated_at' => now()->toIso8601String(),
+                        'password_login_state' => 'recovery',
+                        'password_revision' => 1795900000000001,
                     ],
                 ],
             ], 200),
@@ -3319,9 +3329,48 @@ class ShieldPaxPlatformTest extends TestCase
             ->assertJsonPath('status', 'rotated')
             ->assertJsonPath('credentials.1.wp_user_login', 'wpeditor')
             ->assertJsonPath('credentials.1.has_password', true)
-            ->assertJsonMissingPath('credentials.1.current_password')
-            ->assertDontSee($freshEditorPass);
+            ->assertJsonPath('credentials.1.password', $freshEditorPass)
+            ->assertJsonPath('credentials.1.login_url', 'https://alpha-vault.test/wp-login.php?shieldpax_recovery=1');
         $this->assertSame($freshEditorPass, $siteA->wpCredentials()->where('wp_user_id', 2)->firstOrFail()->password_encrypted);
+
+        // A delayed upload of an earlier revision must not replace the recovery password.
+        $previousEditor = [
+            'wp_user_id' => 2,
+            'wp_user_login' => 'wpeditor',
+            'password_enc' => $signer->encryptForSite('Previous-local-password-99!', $siteA->site_secret),
+            'rotation_reason' => 'manual_rotation',
+            'rotated_at' => now()->subMinute()->toIso8601String(),
+            'password_login_state' => 'recovery',
+            'password_revision' => 1795900000000000,
+        ];
+        app(WordPressConnectorService::class)->ingestEncryptedWpCredentials($siteA, [$previousEditor]);
+        $siteA->update(['connection_status' => Website::STATUS_DISCONNECTED]);
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
+            ->postJson("/websites/{$siteA->id}/wp-passwords/reveal", [
+                'current_password' => 'MasterAPass123!',
+                'sync_live' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('live_sync', null)
+            ->assertJsonPath('credentials.1.password', $freshEditorPass);
+
+        // WordPress can invalidate a cached credential once it detects a local change.
+        $currentEditor = [
+            ...$previousEditor,
+            'password_enc' => $signer->encryptForSite($freshEditorPass, $siteA->site_secret),
+            'rotated_at' => now()->toIso8601String(),
+            'password_revision' => 1795900000000001,
+        ];
+        $connector = app(WordPressConnectorService::class);
+        $connector->ingestEncryptedWpCredentials($siteA, [[...$currentEditor, 'password_login_state' => 'unavailable']]);
+        $connector->ingestEncryptedWpCredentials($siteA, [$currentEditor]);
+        $this->actingAs($masterA)->withSession(['shieldpass_2fa_verified' => true])
+            ->postJson("/websites/{$siteA->id}/wp-passwords/reveal", [
+                'current_password' => 'MasterAPass123!',
+            ])
+            ->assertOk()
+            ->assertJsonPath('credentials.1.password', null)
+            ->assertDontSee($freshEditorPass);
     }
 
     public function test_outdated_wp_plugin_returns_upgrade_guidance_on_rotate(): void

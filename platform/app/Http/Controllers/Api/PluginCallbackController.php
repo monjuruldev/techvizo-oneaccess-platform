@@ -668,7 +668,8 @@ class PluginCallbackController extends Controller
         }
 
         $validated = $request->validate([
-            'wp_rotated_credentials' => ['required', 'array', 'max:200'],
+            // An empty batch lets WordPress check the vault endpoint before changing a password.
+            'wp_rotated_credentials' => ['present', 'array', 'max:200'],
             'wp_rotated_credentials.*.wp_user_id' => ['required', 'integer', 'min:1'],
             'wp_rotated_credentials.*.wp_user_login' => ['required', 'string', 'max:120'],
             'wp_rotated_credentials.*.wp_user_email' => ['nullable', 'string', 'max:190'],
@@ -676,6 +677,8 @@ class PluginCallbackController extends Controller
             'wp_rotated_credentials.*.password_enc' => ['required', 'string', 'max:512'],
             'wp_rotated_credentials.*.rotation_reason' => ['nullable', 'string', 'max:64'],
             'wp_rotated_credentials.*.rotated_at' => ['nullable', 'string', 'max:40'],
+            'wp_rotated_credentials.*.password_login_state' => ['nullable', 'in:recovery,unavailable'],
+            'wp_rotated_credentials.*.password_revision' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $matchedSecret = (string) ($request->attributes->get('shieldpass_matched_secret') ?: $website->site_secret);
@@ -685,6 +688,7 @@ class PluginCallbackController extends Controller
         return response()->json([
             'status' => 'synced',
             'stored' => $stored,
+            'connection_status' => $website->connection_status,
         ]);
     }
 

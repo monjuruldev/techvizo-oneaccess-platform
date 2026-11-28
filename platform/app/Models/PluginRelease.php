@@ -60,6 +60,7 @@ class PluginRelease extends Model
     public static function bundledChangelogFor(string $version): string
     {
         $catalog = [
+            '1.3.4' => "Bundled platform release v1.3.4 of ShieldPax Connect:\n- Add a native WordPress recovery sign-in for manually enrolled local accounts.\n- Keep their vault passwords valid through connector outages.",
             '1.3.3' => "Bundled platform release v1.3.3 of ShieldPax Connect:\n- Install under the ShieldPax folder.\n- Run connection diagnostics and full sync with progress.\n- Style the WordPress login and recovery screens.",
             '1.3.2' => "Bundled platform release v1.3.2 of ShieldPax Connect:\n- Update the product name, logo and download filename to ShieldPax.\n- Keep the registered WordPress plugin path for in-place upgrades.",
             '1.3.0' => implode("\n", [

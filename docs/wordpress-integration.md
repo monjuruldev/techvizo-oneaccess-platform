@@ -17,6 +17,12 @@ New installations use the `shieldpax-connect` folder. Existing ShieldPass Connec
 
 The **Connection** tab provides **Health Check** for the live platform connection and **Sync All** to send site inventory, WordPress users, pending activity, and encrypted vault records. The progress bar reflects completed batches.
 
+## WordPress recovery login
+
+On single-site installs with ShieldPax Connect 1.3.4 or later, open **WordPress Passwords** in ShieldPax, verify your ShieldPax password, and use **Rotate Password** on a local WordPress account while the site is connected. If the account already has a manually rotated password, **Sync** verifies it for recovery. Use the username and password displayed in the unlocked vault at **Open WordPress Recovery Login**. WordPress authenticates locally, including when the ShieldPax connector is unreachable.
+
+Rotations are paused whenever WordPress cannot verify the ShieldPax API connection. Manually enrolled recovery accounts keep their passwords during automatic and session-based rotations. If someone changes a password directly in WordPress, reconnect and rotate it from the vault to restore recovery access. The vault retains the last synced value during a connector outage. A site must have synced a recovery credential before it can be retrieved from ShieldPax.
+
 ## Security Endpoints & Protocol
 - **SSO Callback:** `POST /?shieldpass_sso=callback` (`shieldpass_token`, `shieldpass_site_key`)
 - **Signed REST API:** `/wp-json/shieldpass/v1/{verify,health,revoke,restore,provision-user,rotate-secret,rotate-wp-password,disconnect}`

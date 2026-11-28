@@ -577,7 +577,7 @@ class ShieldPass_Storage {
      * Store a locally AES-256-GCM encrypted copy of a ShieldPax-rotated WordPress user password
      * so authorized Super Admin / Admin / Company Admin accounts can reveal it after password verification.
      */
-    public static function store_rotated_password_meta( $user_id, $plaintext_password, $reason = 'rotated' ) {
+    public static function store_rotated_password_meta( $user_id, $plaintext_password, $reason = 'rotated', $current_hash = '' ) {
         $uid = absint( $user_id );
         if ( $uid <= 0 || ! is_string( $plaintext_password ) || $plaintext_password === '' ) {
             return;
@@ -587,6 +587,9 @@ class ShieldPass_Storage {
         if ( $enc !== '' ) {
             update_user_meta( $uid, '_shieldpass_rotated_pass_enc', $enc );
             update_user_meta( $uid, '_shieldpass_password_rotation_reason', sanitize_key( (string) $reason ) );
+            if ( $current_hash !== '' ) {
+                update_user_meta( $uid, '_shieldpax_vault_password_fingerprint', hash( 'sha256', $current_hash . '|' . $enc ) );
+            }
         }
     }
 
@@ -630,6 +633,15 @@ class ShieldPass_Storage {
                 continue;
             }
 
+            $login_state = ShieldPax_Recovery::can_use_vault( $u ) && self::matches_current_password( $u, $stored_local, $plain )
+                ? 'recovery'
+                : 'unavailable';
+            $rotated_at = (string) get_user_meta( $u->ID, '_shieldpass_password_rotated_at', true );
+            $revision = (int) get_user_meta( $u->ID, '_shieldpax_password_revision', true );
+            if ( $revision <= 0 ) {
+                $revision = (int) strtotime( $rotated_at ) * 1000000;
+            }
+
             $transit_enc = ShieldPass_Crypto::encrypt_for_platform( $plain, $site_secret );
             $plain       = null;
             unset( $plain );
@@ -646,11 +658,26 @@ class ShieldPass_Storage {
                 'wp_role'         => ! empty( $roles ) ? (string) $roles[0] : 'subscriber',
                 'password_enc'    => $transit_enc,
                 'rotation_reason' => (string) get_user_meta( $u->ID, '_shieldpass_password_rotation_reason', true ),
-                'rotated_at'      => (string) get_user_meta( $u->ID, '_shieldpass_password_rotated_at', true ),
+                'rotated_at'      => $rotated_at,
+                'password_login_state' => $login_state,
+                'password_revision'    => $revision > 0 ? $revision : null,
             );
         }
 
         return $out;
+    }
+
+    private static function matches_current_password( WP_User $user, $encrypted, $plaintext ) {
+        $fingerprint = hash( 'sha256', $user->user_pass . '|' . $encrypted );
+        if ( hash_equals( (string) get_user_meta( $user->ID, '_shieldpax_vault_password_fingerprint', true ), $fingerprint ) ) {
+            return true;
+        }
+        if ( ! wp_check_password( $plaintext, $user->user_pass, $user->ID ) ) {
+            return false;
+        }
+        update_user_meta( $user->ID, '_shieldpax_vault_password_fingerprint', $fingerprint );
+
+        return true;
     }
 
     private static function encryption_key() {

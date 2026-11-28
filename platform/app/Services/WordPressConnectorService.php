@@ -10,6 +10,7 @@ use App\Models\Website;
 use App\Models\WebsiteWpCredential;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -1039,20 +1040,35 @@ class WordPressConnectorService
                 }
             }
 
-            WebsiteWpCredential::query()->updateOrCreate(
-                [
-                    'website_id' => $website->id,
-                    'wp_user_id' => $wpUserId,
-                ],
-                [
+            $loginState = match ($item['password_login_state'] ?? null) {
+                'recovery' => 'recovery',
+                'unavailable' => 'unavailable',
+                default => null,
+            };
+            $revision = filter_var($item['password_revision'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+
+            DB::transaction(function () use ($website, $wpUserId, $wpLogin, $item, $plaintext, $rotatedAt, $loginState, $revision): void {
+                // Lock the parent so concurrent first uploads for the same user are also ordered.
+                Website::query()->whereKey($website->id)->lockForUpdate()->firstOrFail();
+                $credential = $website->wpCredentials()->firstOrNew(['wp_user_id' => $wpUserId]);
+                if (($credential->password_revision !== null && ($revision === null || $revision < $credential->password_revision))
+                    || ($revision === null && $credential->rotated_at?->gt($rotatedAt))
+                    || ($credential->password_revision !== null && $revision === $credential->password_revision
+                        && $credential->password_login_state === 'unavailable' && $loginState !== 'unavailable')) {
+                    return;
+                }
+
+                $credential->fill([
                     'wp_user_login' => mb_substr($wpLogin, 0, 120),
                     'wp_user_email' => ! empty($item['wp_user_email']) ? mb_substr(trim((string) $item['wp_user_email']), 0, 190) : null,
                     'wp_role' => ! empty($item['wp_role']) ? mb_substr(trim((string) $item['wp_role']), 0, 64) : null,
                     'password_encrypted' => $plaintext,
                     'rotation_reason' => ! empty($item['rotation_reason']) ? mb_substr(trim((string) $item['rotation_reason']), 0, 64) : 'rotated',
                     'rotated_at' => $rotatedAt,
-                ]
-            );
+                    'password_login_state' => $loginState,
+                    'password_revision' => $revision,
+                ])->save();
+            }, 3);
 
             $stored++;
         }

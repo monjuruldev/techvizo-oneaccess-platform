@@ -3,7 +3,7 @@ Contributors: shieldpass
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.3.3
+Stable tag: 1.3.4
 License: Proprietary
 
 Official WordPress & WooCommerce connector plugin linking client websites with the ShieldPax centralised access & security platform.
@@ -28,6 +28,10 @@ Features:
 4. Paste your ShieldPax API Key or the pairing code for this website and click Connect Website. The ShieldPax server must use HTTPS.
 
 == Changelog ==
+= 1.3.4 =
+* Add local recovery login for manually rotated, non-managed accounts on single-site WordPress installs.
+* Preserve a recovery account's password during automatic and session-based rotations.
+
 = 1.3.3 =
 * Install fresh downloads in the shieldpax-connect folder and offer an in-place folder move for existing single-site installations.
 * Add Health Check and Sync All with progress on the Connection tab.

@@ -402,14 +402,27 @@ class ShieldPass_REST {
         if ( ! ( $wp_user instanceof WP_User ) || ! $wp_user->exists() ) {
             return new WP_REST_Response( array( 'message' => 'WordPress user not found.' ), 404 );
         }
+        if ( get_user_meta( $wp_user->ID, '_shieldpass_revoked', true ) === '1' ) {
+            return new WP_REST_Response( array( 'message' => 'This WordPress account has been revoked.' ), 403 );
+        }
+        if ( ! ShieldPass_SSO::rotation_connection_ready() ) {
+            return new WP_REST_Response( array( 'message' => 'ShieldPax could not verify the connection. The WordPress password was kept.' ), 503 );
+        }
+        $secret = ShieldPass_Storage::get_site_secret();
+        $password = wp_generate_password( 24, true, false );
+        if ( ShieldPass_Crypto::encrypt_for_platform( $password, $secret ) === '' ) {
+            return new WP_REST_Response( array( 'message' => 'Encrypted vault sync is unavailable. The WordPress password was kept.' ), 503 );
+        }
 
-        $ok = ShieldPass_SSO::rotate_user_password_hash( $wp_user->ID, 'manual_rotation' );
+        $ok = ShieldPass_SSO::rotate_user_password_hash( $wp_user->ID, 'manual_rotation', $password );
         if ( ! $ok ) {
             return new WP_REST_Response( array( 'message' => 'Failed to rotate WordPress user password.' ), 500 );
         }
 
         $exported = ShieldPass_Storage::export_encrypted_wp_credentials( array( $wp_user->ID ) );
-        ShieldPass_SSO::clear_dirty_credentials( array( $wp_user->ID ) );
+        if ( empty( $exported ) ) {
+            return new WP_REST_Response( array( 'message' => 'WordPress could not export the rotated password.' ), 500 );
+        }
 
         ShieldPass_Storage::log_event(
             'wp.password_rotated_manual',

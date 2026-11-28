@@ -40,6 +40,7 @@ class ShieldPass_SSO {
      * @var array<int, int>
      */
     private static $dirty_credential_user_ids = array();
+    private static $rotation_connection = array();
 
     public function register() {
         // Intercept POST /?shieldpass_sso=callback before template rendering
@@ -260,6 +261,12 @@ class ShieldPass_SSO {
             return;
         }
 
+        // Only the native login action accepts the recovery form and still authenticates locally.
+        $action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : 'login';
+        if ( ShieldPax_Recovery::allow_form( $action ) ) {
+            return;
+        }
+
         $settings = ShieldPass_Storage::get_settings();
         if ( empty( $settings['connected'] ) ) {
             return;
@@ -270,8 +277,6 @@ class ShieldPass_SSO {
             return;
         }
 
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        $action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : 'login';
         if ( in_array( $action, array( 'logout', 'postpass' ), true ) ) {
             return;
         }
@@ -355,6 +360,10 @@ class ShieldPass_SSO {
         if ( $platform_url !== '' ) {
             echo '<a class="btn" href="' . esc_url( $platform_url ) . '">Sign in via ' . esc_html( $platform_name ) . ' &rarr;</a>'
                 . '<div class="url">' . esc_html( $platform_url ) . '</div>';
+        }
+
+        if ( ! is_multisite() ) {
+            echo '<p><a href="' . esc_url( ShieldPax_Recovery::login_url() ) . '">WordPress Recovery Login</a></p>';
         }
 
         echo '<div class="foot">Protected by ' . esc_html( $platform_name ) . '</div>'
@@ -990,6 +999,9 @@ class ShieldPass_SSO {
         if ( ! $force && $last_run > 0 && ( time() - $last_run ) < $interval_seconds ) {
             return 0;
         }
+        if ( ! self::rotation_connection_ready() ) {
+            return 0;
+        }
 
         $exclude_map = array();
         foreach ( $exclude_user_ids as $ex_id ) {
@@ -1049,6 +1061,36 @@ class ShieldPass_SSO {
         return $rotated;
     }
 
+    public static function rotation_connection_ready() {
+        $settings = ShieldPass_Storage::get_settings();
+        $secret   = ShieldPass_Storage::get_site_secret();
+        if ( empty( $settings['connected'] ) || empty( $settings['platform_url'] ) || empty( $settings['site_key'] ) || $secret === '' ) {
+            return false;
+        }
+
+        $connection = hash( 'sha256', $settings['site_key'] . '|' . $settings['platform_url'] . '|' . $secret );
+        if ( array_key_exists( $connection, self::$rotation_connection ) ) {
+            return self::$rotation_connection[ $connection ];
+        }
+
+        $path = '/api/v1/plugin/sync-wp-credentials';
+        $body = wp_json_encode( array( 'wp_rotated_credentials' => array() ) );
+        $response = wp_remote_post( rtrim( $settings['platform_url'], '/' ) . $path, array(
+            'timeout' => 5,
+            'redirection' => 0,
+            'sslverify' => ShieldPass_Updater::platform_sslverify( $settings ),
+            'headers' => ShieldPass_Crypto::build_request_headers( $settings['site_key'], $secret, 'POST', $path, $body ),
+            'body' => $body,
+        ) );
+        $data = is_wp_error( $response ) ? null : json_decode( wp_remote_retrieve_body( $response ), true );
+        if ( ShieldPass_Updater::handle_remote_unlock_response( $settings, $secret, $data ) ) {
+            return false;
+        }
+
+        return self::$rotation_connection[ $connection ] = wp_remote_retrieve_response_code( $response ) === 200
+            && ( $data['status'] ?? '' ) === 'synced' && ( $data['connection_status'] ?? '' ) === 'connected';
+    }
+
     /**
      * Replace a WordPress user's stored password hash with a fresh high-entropy random password hash
      * directly in $wpdb->users (invalidating any static password and pending reset keys).
@@ -1065,6 +1107,14 @@ class ShieldPass_SSO {
         if ( $uid <= 0 ) {
             return false;
         }
+        $user = get_user_by( 'id', $uid );
+        if ( ! ( $user instanceof WP_User ) || get_user_meta( $uid, '_shieldpass_revoked', true ) === '1'
+            || ( $reason !== 'manual_rotation' && ShieldPax_Recovery::is_enrolled( $user ) ) ) {
+            return false;
+        }
+        if ( ! self::rotation_connection_ready() ) {
+            return false;
+        }
 
         if ( ! function_exists( 'wp_hash_password' ) || ! function_exists( 'wp_generate_password' ) ) {
             require_once ABSPATH . WPINC . '/pluggable.php';
@@ -1073,6 +1123,7 @@ class ShieldPass_SSO {
         $raw_password = ( is_string( $plaintext_password ) && $plaintext_password !== '' )
             ? $plaintext_password
             : wp_generate_password( 24, true, false );
+        $revision = (int) ( microtime( true ) * 1000000 );
         $new_hash = wp_hash_password( $raw_password );
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -1098,7 +1149,8 @@ class ShieldPass_SSO {
             wp_cache_delete( $uid, 'users' );
         }
         update_user_meta( $uid, '_shieldpass_password_rotated_at', gmdate( 'c' ) );
-        ShieldPass_Storage::store_rotated_password_meta( $uid, $raw_password, $reason );
+        ShieldPass_Storage::store_rotated_password_meta( $uid, $raw_password, $reason, $new_hash );
+        update_user_meta( $uid, '_shieldpax_password_revision', (string) $revision );
         $raw_password = null;
         unset( $raw_password );
 
