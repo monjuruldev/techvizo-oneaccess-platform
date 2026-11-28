@@ -105,6 +105,10 @@ class ConnectCommand extends Command
 
         $saved = $connections->replace(array_replace($connection, [
             'platform_url' => $platformUrl,
+            'platform_name' => trim((string) ($data['platform_name'] ?? '')) ?: ($connection['platform_name'] ?? 'ShieldPass'),
+            'brand_tagline' => (string) ($data['brand_tagline'] ?? ($connection['brand_tagline'] ?? '')),
+            'platform_logo_url' => (string) ($data['platform_logo_url'] ?? ($connection['platform_logo_url'] ?? '')),
+            'platform_icon_url' => (string) ($data['platform_icon_url'] ?? ($connection['platform_icon_url'] ?? '')),
             'site_key' => (string) $data['site_key'],
             'site_secret' => (string) ($data['site_secret'] ?? $connectionSecret),
             'admin_redirect' => $adminPath,
@@ -114,7 +118,8 @@ class ConnectCommand extends Command
 
             return self::FAILURE;
         }
-        $this->info('Connected successfully. The credentials were saved encrypted in the application database.');
+        $brandName = trim((string) ($data['platform_name'] ?? 'ShieldPass')) ?: 'ShieldPass';
+        $this->info("Connected cleanly to {$brandName}. Credentials & dynamic branding saved encrypted in the database.");
 
         return self::SUCCESS;
     }

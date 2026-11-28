@@ -116,8 +116,9 @@ class ConnectCommand extends Command
             return Command::FAILURE;
         }
 
-        $this->config->saveConnection($platformUrl, (string) $data['site_key'], (string) ($data['site_secret'] ?? $connectionSecret));
-        $output->writeln('<info>ShieldPass Connect configured successfully (encrypted in core_config_data)!</info>');
+        $this->config->saveConnection($platformUrl, (string) $data['site_key'], (string) ($data['site_secret'] ?? $connectionSecret), $data);
+        $brandName = trim((string) ($data['platform_name'] ?? 'ShieldPass')) ?: 'ShieldPass';
+        $output->writeln("<info>Connected to {$brandName} successfully (credentials & branding saved encrypted in core_config_data)!</info>");
 
         return Command::SUCCESS;
     }

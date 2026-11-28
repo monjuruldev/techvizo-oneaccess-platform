@@ -28,19 +28,21 @@ class ShieldPassConnectorController extends Controller
         $siteKey = $connection['site_key'];
         $secret = $connection['site_secret'];
 
+        $brandName = (string) ($connection['platform_name'] ?? 'ShieldPass') ?: 'ShieldPass';
+
         if ($siteKey === '' || $secret === '') {
-            abort(503, 'ShieldPass Laravel Connect is not configured on this application.');
+            abort(503, "{$brandName} Laravel Connect is not configured on this application.");
         }
 
         if ((bool) config('shieldpass-connect.require_https', true) && ! $this->crypto->isHttpsRequest($request)) {
-            abort(403, 'HTTPS is required for ShieldPass one-click SSO.');
+            abort(403, "HTTPS is required for {$brandName} one-click SSO.");
         }
 
         $token = trim((string) $request->input('shieldpass_token', ''));
         $incomingKey = trim((string) $request->input('shieldpass_site_key', ''));
 
         if ($token === '' || ! hash_equals($siteKey, $incomingKey)) {
-            abort(403, 'Invalid or missing ShieldPass SSO token.');
+            abort(403, "Invalid or missing {$brandName} SSO token.");
         }
 
         try {
@@ -80,11 +82,14 @@ class ShieldPassConnectorController extends Controller
 
     public function verify(Request $request): JsonResponse
     {
+        $this->syncIncomingBranding($request);
+
         return response()->json($this->buildTelemetryPayload());
     }
 
     public function health(Request $request): JsonResponse
     {
+        $this->syncIncomingBranding($request);
         $dbOk = true;
         try {
             DB::connection()->getPdo();
@@ -441,6 +446,36 @@ class ShieldPassConnectorController extends Controller
             Http::timeout(8)->withoutRedirecting()->withHeaders($headers)->withBody($rawBody, 'application/json')->post($platformUrl.$path);
         } catch (Throwable) {
             // Non-blocking audit callback
+        }
+    }
+
+    private function syncIncomingBranding(Request $request): void
+    {
+        try {
+            $connection = $this->connections->current();
+            if (($connection['site_key'] ?? '') === '' || ! $this->connections->migrated()) {
+                return;
+            }
+
+            $updates = [];
+            if ($request->filled('platform_name')) {
+                $updates['platform_name'] = trim((string) $request->input('platform_name'));
+            }
+            if ($request->has('brand_tagline')) {
+                $updates['brand_tagline'] = trim((string) $request->input('brand_tagline', ''));
+            }
+            if ($request->has('platform_logo_url')) {
+                $updates['platform_logo_url'] = trim((string) $request->input('platform_logo_url', ''));
+            }
+            if ($request->has('platform_icon_url')) {
+                $updates['platform_icon_url'] = trim((string) $request->input('platform_icon_url', ''));
+            }
+
+            if ($updates !== []) {
+                $this->connections->replace(array_replace($connection, $updates));
+            }
+        } catch (Throwable) {
+            // Non-fatal metadata update
         }
     }
 }

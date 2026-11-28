@@ -51,19 +51,21 @@ class Callback implements HttpPostActionInterface, CsrfAwareActionInterface
         $siteKey = $this->config->getSiteKey();
         $secret = $this->config->getSiteSecret();
 
+        $brandName = $this->config->getPlatformName();
+
         if ($siteKey === '' || $secret === '') {
-            return $this->errorResponse(503, 'ShieldPass Connect is not configured on this Magento store.');
+            return $this->errorResponse(503, "{$brandName} Connect is not configured on this Magento store.");
         }
 
         if ($this->config->requireHttps() && ! $this->crypto->isHttpsRequest($this->request)) {
-            return $this->errorResponse(403, 'HTTPS is required for ShieldPass one-click SSO.');
+            return $this->errorResponse(403, "HTTPS is required for {$brandName} one-click SSO.");
         }
 
         $token = trim((string) $this->request->getParam('shieldpass_token', ''));
         $incomingKey = trim((string) $this->request->getParam('shieldpass_site_key', ''));
 
         if ($token === '' || ! hash_equals($siteKey, $incomingKey)) {
-            return $this->errorResponse(403, 'Invalid or missing ShieldPass SSO token.');
+            return $this->errorResponse(403, "Invalid or missing {$brandName} SSO token.");
         }
 
         try {

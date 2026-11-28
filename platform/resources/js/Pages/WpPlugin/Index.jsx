@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import {
     Building2,
     Check,
@@ -20,6 +20,8 @@ import SettingsTabsLayout from '@/Components/SettingsTabsLayout';
 import StatusBadge from '@/Components/StatusBadge';
 
 export default function WpPluginIndex({ plugin, releases = [], connectors = {}, shopifyApp = {}, connectionKeys = [], platformUrl }) {
+    const { appName } = usePage().props;
+    const brandName = appName || 'ShieldPass';
     const [activeTab, setActiveTab] = useState('plugin');
     const [copiedId, setCopiedId] = useState(null);
 
@@ -54,7 +56,7 @@ export default function WpPluginIndex({ plugin, releases = [], connectors = {}, 
     return (
         <AppLayout
             title="Platform Connectors & Plugins"
-            subtitle="Download ShieldPass connectors for WordPress, WooCommerce, Laravel, and Magento / Adobe Commerce, or configure Shopify."
+            subtitle={`Download ${brandName} connectors for WordPress, WooCommerce, Laravel, and Magento / Adobe Commerce, or configure Shopify.`}
             actions={
                 plugin.available ? (
                     <a

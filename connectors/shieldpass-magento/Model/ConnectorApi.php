@@ -35,6 +35,7 @@ class ConnectorApi implements ConnectorInterface
     public function verify(): array
     {
         $this->crypto->verifyIncomingRequest($this->request, '/rest/V1/shieldpass/verify');
+        $this->config->saveBranding($this->jsonBody());
 
         return $this->buildTelemetryPayload();
     }
@@ -42,6 +43,7 @@ class ConnectorApi implements ConnectorInterface
     public function health(): array
     {
         $this->crypto->verifyIncomingRequest($this->request, '/rest/V1/shieldpass/health');
+        $this->config->saveBranding($this->jsonBody());
 
         return $this->buildTelemetryPayload();
     }

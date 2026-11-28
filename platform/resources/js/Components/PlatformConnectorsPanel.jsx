@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { usePage } from '@inertiajs/react';
 import { Check, CheckCircle2, Copy, Download, ExternalLink, ShieldCheck, Terminal } from 'lucide-react';
 import { IntegrationDocButton } from '@/Components/IntegrationDocsModal';
 import { PlatformIcon } from '@/Components/PlatformBadge';
@@ -20,6 +21,8 @@ export default function PlatformConnectorsPanel({
     sampleApiKey = 'sp_api_YOUR_KEY_HERE',
     onConfigureShopifyApp = null,
 }) {
+    const { appName } = usePage().props;
+    const brandName = appName || 'ShieldPass';
     const [activePlatform, setActivePlatform] = useState('shopify');
     const [shopifyStoreInput, setShopifyStoreInput] = useState('');
     const [copiedId, setCopiedId] = useState(null);
@@ -128,7 +131,7 @@ export default function PlatformConnectorsPanel({
                                 </span>
                                 <span className="text-xs text-zinc-500">1-Click OAuth • Webhooks • Embedded Admin • Plus Multipass</span>
                             </div>
-                            <h3 className="text-sm font-bold text-zinc-950">ShieldPass Installable Shopify App</h3>
+                            <h3 className="text-sm font-bold text-zinc-950">{brandName} Installable Shopify App</h3>
                             <p className="text-xs leading-relaxed text-zinc-600">
                                 Install directly onto any Shopify or Shopify Plus store with 1-click OAuth 2.0 (auto-provisions encrypted <code className="font-mono">shpat_...</code> Admin API token, syncs store plan &amp; themes, embeds status inside <strong>Shopify Admin → Apps</strong>, and streams real-time webhooks).
                             </p>

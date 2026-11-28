@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { usePage } from '@inertiajs/react';
 import {
     BookOpen,
     Check,
@@ -58,6 +59,8 @@ export default function IntegrationDocsModal({
     platformUrl = '',
     apiKey = 'sp_api_YOUR_WORKSPACE_KEY',
 }) {
+    const { appName } = usePage().props;
+    const brandName = appName || 'ShieldPass';
     const [activeTab, setActiveTab] = useState(normalizeDocPlatform(initialPlatform));
     const [copiedId, setCopiedId] = useState(null);
     const tabRefs = useRef([]);
@@ -239,7 +242,7 @@ export default function IntegrationDocsModal({
         <ModalDialog
             open={open}
             onClose={onClose}
-            title="ShieldPass Integration Documentation"
+            title={`${brandName} Integration Documentation`}
             description="Step-by-step setup guides, copyable CLI commands, security endpoints, and downloadable packages."
             maxWidth="max-w-3xl"
         >

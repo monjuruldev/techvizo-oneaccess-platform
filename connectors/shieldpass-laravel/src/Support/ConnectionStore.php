@@ -16,12 +16,16 @@ class ConnectionStore
         return Schema::hasTable(self::TABLE);
     }
 
-    /** @return array{platform_url:string,site_key:string,site_secret:string,admin_redirect:string,revision:?string} */
+    /** @return array{platform_url:string,platform_name:string,brand_tagline:string,platform_logo_url:string,platform_icon_url:string,site_key:string,site_secret:string,admin_redirect:string,revision:?string} */
     public function current(): array
     {
         $record = $this->migrated() ? DB::table(self::TABLE)->useWritePdo()->where('id', 1)->first() : null;
         if ($record !== null) {
             $connection = json_decode(Crypt::decryptString($record->credentials), true, flags: JSON_THROW_ON_ERROR);
+            $connection['platform_name'] = (string) ($connection['platform_name'] ?? 'ShieldPass');
+            $connection['brand_tagline'] = (string) ($connection['brand_tagline'] ?? '');
+            $connection['platform_logo_url'] = (string) ($connection['platform_logo_url'] ?? '');
+            $connection['platform_icon_url'] = (string) ($connection['platform_icon_url'] ?? '');
             $connection['revision'] = $record->revision;
 
             return $connection;
@@ -30,6 +34,10 @@ class ConnectionStore
         // Existing installations may still use the package's original environment configuration.
         return [
             'platform_url' => (string) config('shieldpass-connect.platform_url', ''),
+            'platform_name' => 'ShieldPass',
+            'brand_tagline' => '',
+            'platform_logo_url' => '',
+            'platform_icon_url' => '',
             'site_key' => (string) config('shieldpass-connect.site_key', ''),
             'site_secret' => (string) config('shieldpass-connect.site_secret', ''),
             'admin_redirect' => (string) config('shieldpass-connect.admin_redirect', '/admin'),
