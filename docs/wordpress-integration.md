@@ -15,7 +15,7 @@ Connect any WordPress 6.0+ or WooCommerce website to ShieldPax for passwordless 
 
 New installations use the `shieldpax-connect` folder. Existing ShieldPass Connect installations can update in place. After updating, open **Settings → ShieldPax Connect → Connection → Move Plugin Folder** on a writable single-site installation to move to the renamed folder and keep the existing connection and settings. For multisite and managed deployments, have the hosting administrator handle the path change.
 
-The **Connection** tab provides **Health Check** for the live platform connection and **Sync All** to send site inventory, WordPress users, pending activity, and encrypted vault records. The progress bar reflects completed batches.
+In ShieldPax, open **Client Websites** and sync a single site, choose several sites and click **Sync Selected**, or click **Sync All Sites** to sync every eligible site you manage. This sends the current ShieldPax branding and WordPress security policy and refreshes the site's inventory and users. The progress bar reflects completed sites, and any failures appear below it. The WordPress **Connection** tab provides **Health Check**.
 
 ## WordPress recovery login
 

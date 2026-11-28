@@ -106,7 +106,7 @@ class ShieldPass_Activity {
      *
      * @return bool
      */
-    public static function flush_unsynced_logs( $force = false, $through_id = PHP_INT_MAX ) {
+    public static function flush_unsynced_logs( $force = false ) {
         if ( self::$syncing || ( ! $force && ! self::$dirty ) ) {
             return false;
         }
@@ -119,7 +119,7 @@ class ShieldPass_Activity {
         }
 
         $after_id = isset( $settings['last_synced_log_id'] ) ? absint( $settings['last_synced_log_id'] ) : 0;
-        $logs     = ShieldPass_Storage::unsynced_logs( $after_id, 50, $through_id );
+        $logs     = ShieldPass_Storage::unsynced_logs( $after_id, 50 );
 
         if ( empty( $logs ) ) {
             self::$dirty = false;

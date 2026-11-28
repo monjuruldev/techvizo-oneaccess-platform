@@ -1085,7 +1085,10 @@ class ShieldPass_Admin {
         if ( $is_connected ) {
             $unsynced = ShieldPass_Storage::unsynced_count();
             if ( $unsynced > 0 ) {
-                $sync_btn = '<a class="sp-btn sp-btn-secondary sp-btn-sm" href="' . esc_url( add_query_arg( 'tab', 'connection', $base_url ) . '#sp-diagnostics' ) . '">Open Sync All</a>';
+                $platform_url = rtrim( (string) $settings['platform_url'], '/' );
+                $sync_btn = $platform_url !== ''
+                    ? '<a class="sp-btn sp-btn-secondary sp-btn-sm" href="' . esc_url( $platform_url . '/websites' ) . '">Open Client Websites</a>'
+                    : '';
 
                 $alerts[] = array(
                     'type'    => 'warning',

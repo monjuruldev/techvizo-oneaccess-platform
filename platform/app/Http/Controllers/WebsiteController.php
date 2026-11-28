@@ -122,14 +122,16 @@ class WebsiteController extends Controller
         }
 
         $permissionsMap = $user->activeWebsitePermissions()->get()->keyBy('website_id');
+        $canSyncWebsites = $user->hasPermission('websites.health_check') || $user->hasPermission('websites.manage');
 
         $websites = $query
             ->orderByRaw("COALESCE(websites.tier_priority, 'tier_3') ASC")
             ->orderByDesc('created_at')
             ->paginate(20)
             ->withQueryString()
-            ->through(function (Website $site) use ($user, $permissionsMap): array {
+            ->through(function (Website $site) use ($user, $permissionsMap, $canSyncWebsites): array {
                 $perm = $permissionsMap->get($site->id);
+                $canManage = $user->canManageWebsite($site);
 
                 return [
                     'id' => $site->id,
@@ -169,7 +171,8 @@ class WebsiteController extends Controller
                     'cpanel_enabled' => (bool) $site->cpanel_enabled,
                     'cpanel_auth_type' => $site->cpanel_auth_type ?: Website::CPANEL_AUTH_CREDENTIALS,
                     'cpanel_host_label' => $site->cpanelHostLabel(),
-                    'can_manage' => $user->canManageWebsite($site),
+                    'can_manage' => $canManage,
+                    'can_sync' => $canSyncWebsites && $canManage && $site->canRunConnectorSync(),
                 ];
             });
 
@@ -203,6 +206,7 @@ class WebsiteController extends Controller
 
         return Inertia::render('Websites/Index', [
             'websites' => $websites,
+            'canSyncWebsites' => $canSyncWebsites,
             'projects' => $projects,
             'allProjects' => $allProjects,
             'companies' => $companies,
@@ -972,6 +976,37 @@ class WebsiteController extends Controller
         $result = $this->connector->checkHealth($website, $actor, $forceRefresh);
 
         return back()->with($result['ok'] ? 'success' : 'error', "Health & inventory sync: {$result['message']}");
+    }
+
+    public function syncTargets(Request $request): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $targets = $actor->viewableWebsitesQuery()
+            ->where('websites.is_active', true)
+            ->whereIn('websites.connection_status', Website::SYNCABLE_STATUSES)
+            ->orderBy('websites.name')
+            ->get(['websites.id', 'websites.name', 'websites.company_id', 'websites.branch_id', 'websites.project_id', 'websites.is_active', 'websites.connection_status', 'websites.platform_type', 'websites.platform_config'])
+            ->filter(fn (Website $site) => $site->canRunConnectorSync() && $actor->canManageWebsite($site))
+            ->map(fn (Website $site) => $site->only(['id', 'name']))
+            ->values();
+
+        return response()->json(['sites' => $targets])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function sync(Request $request, Website $website): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->canManageWebsite($website) && $actor->viewableWebsitesQuery()->whereKey($website->id)->exists(), 403);
+        abort_unless($website->canRunConnectorSync(), 409, 'This website must be active and paired with a supported integration before it can sync.');
+
+        $result = $this->connector->checkHealth($website, $actor);
+
+        return response()->json([
+            'ok' => $result['ok'],
+            'message' => $result['ok'] ? 'Website synced.' : $result['message'],
+        ], $result['ok'] ? 200 : 502);
     }
 
     public function disconnect(Request $request, Website $website): RedirectResponse

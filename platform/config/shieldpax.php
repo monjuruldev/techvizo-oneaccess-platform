@@ -4,7 +4,7 @@ return [
     'platform_name' => in_array(strtolower(trim((string) env('APP_NAME', ''))), ['', 'laravel', 'shieldpass'], true)
         ? 'ShieldPax'
         : env('APP_NAME', 'ShieldPax'),
-    'plugin_version' => '1.3.4',
+    'plugin_version' => '1.3.5',
     'plugin_zip_path' => storage_path('app/plugins/shieldpax-connect.zip'),
     'bundled_plugin_zip_path' => resource_path('plugins/shieldpax-connect.zip'),
     'installer_lock_path' => storage_path('app/installed.lock'),

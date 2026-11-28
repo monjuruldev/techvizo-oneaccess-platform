@@ -342,7 +342,7 @@ class ShieldPass_Updater {
      *
      * @return array{ok: bool, latency_ms: int, message: string}
      */
-    public static function send_heartbeat( $include_bulk = true ) {
+    public static function send_heartbeat() {
         $settings = ShieldPass_Storage::get_settings();
         $secret   = ShieldPass_Storage::get_site_secret();
 
@@ -369,8 +369,8 @@ class ShieldPass_Updater {
                 'default_wp_user'   => ShieldPass_REST::default_wp_user(),
                 'installed_plugins'      => $inventory['installed_plugins'],
                 'installed_themes'       => $inventory['installed_themes'],
-                'recent_logs'            => $include_bulk ? ShieldPass_Storage::export_recent_logs( 50 ) : array(),
-                'wp_rotated_credentials' => $include_bulk ? ShieldPass_Storage::export_encrypted_wp_credentials() : array(),
+                'recent_logs'            => ShieldPass_Storage::export_recent_logs( 50 ),
+                'wp_rotated_credentials' => ShieldPass_Storage::export_encrypted_wp_credentials(),
             )
         );
 
@@ -431,9 +431,7 @@ class ShieldPass_Updater {
 
             if ( is_array( $body ) && ! empty( $body['wp_security_policy'] ) && is_array( $body['wp_security_policy'] ) ) {
                 ShieldPass_Storage::apply_security_policy( $body['wp_security_policy'] );
-                if ( $include_bulk ) {
-                    ShieldPass_SSO::rotate_due_passwords( false );
-                }
+                ShieldPass_SSO::rotate_due_passwords( false );
             }
 
             ShieldPass_Storage::log_event( 'site.heartbeat_ok', 'success', 'Verified signed connection heartbeat with ShieldPax (' . $latency_ms . 'ms).' );

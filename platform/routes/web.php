@@ -142,6 +142,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     // 2. Client Websites & One-Click Login
     Route::get('/websites', [WebsiteController::class, 'index'])->name('websites.index');
     Route::post('/websites', [WebsiteController::class, 'store'])->middleware('permission:websites.manage')->name('websites.store');
+    Route::get('/websites/sync-targets', [WebsiteController::class, 'syncTargets'])->middleware('permission:websites.health_check,websites.manage')->name('websites.sync-targets');
     Route::get('/websites/{website}', [WebsiteController::class, 'show'])->name('websites.show');
     Route::put('/websites/{website}', [WebsiteController::class, 'update'])->middleware('permission:websites.manage')->name('websites.update');
     Route::put('/websites/{website}/default-wp-user', [WebsiteController::class, 'updateDefaultWpUser'])->middleware('permission:websites.manage')->name('websites.default-wp-user');
@@ -150,6 +151,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
     Route::delete('/websites/{website}', [WebsiteController::class, 'destroy'])->middleware('permission:websites.manage')->name('websites.destroy');
     Route::post('/websites/{website}/verify', [WebsiteController::class, 'verify'])->middleware('permission:websites.manage')->name('websites.verify');
     Route::post('/websites/{website}/health-check', [WebsiteController::class, 'healthCheck'])->middleware('permission:websites.health_check,websites.manage')->name('websites.health');
+    Route::post('/websites/{website}/sync', [WebsiteController::class, 'sync'])->middleware('permission:websites.health_check,websites.manage')->name('websites.sync');
     Route::post('/websites/{website}/disconnect', [WebsiteController::class, 'disconnect'])->middleware('permission:websites.manage')->name('websites.disconnect');
     Route::post('/websites/{website}/regenerate-credentials', [WebsiteController::class, 'regenerateCredentials'])->middleware('permission:websites.manage')->name('websites.regenerate');
     Route::post('/websites/{website}/wp-passwords/reveal', [WebsiteController::class, 'revealWpPasswords'])->middleware('throttle:12,1')->name('websites.wp-passwords.reveal');

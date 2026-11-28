@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Eye, KeyRound, Loader2, Plus, RefreshCw, Search, ShieldCheck, Upload } from 'lucide-react';
 import ActionIconButton from '@/Components/ActionIconButton';
@@ -36,12 +36,91 @@ export default function WebsitesIndex({
     environmentCounts = { all: 0, production: 0, staging: 0, development: 0 },
     filters = {},
     platforms,
+    canSyncWebsites = false,
 }) {
     const { auth } = usePage().props;
     const user = auth?.user;
     const [showCreate, setShowCreate] = useState(false);
     const [showCsvImport, setShowCsvImport] = useState(false);
     const [showFilters, setShowFilters] = useState(false);
+    const [selectedSites, setSelectedSites] = useState({});
+    const [syncRun, setSyncRun] = useState(null);
+    const syncRequest = useRef(null);
+    const selectableSites = websites.data.filter((site) => site.can_sync);
+    const currentPageSelected = selectableSites.filter((site) => selectedSites[site.id]).length;
+    const allOnPageSelected = selectableSites.length > 0 && currentPageSelected === selectableSites.length;
+    const selectedCount = Object.keys(selectedSites).length;
+
+    useEffect(() => () => syncRequest.current?.abort(), []);
+
+    const selectSites = (sites, checked) => {
+        setSelectedSites((previous) => {
+            const next = { ...previous };
+            for (const { id, name } of sites) {
+                if (checked) next[id] = { id, name };
+                else delete next[id];
+            }
+            return next;
+        });
+    };
+
+    const syncSites = async (selection = null) => {
+        if (syncRequest.current) return;
+
+        const controller = new AbortController();
+        syncRequest.current = controller;
+        const run = {
+            running: true,
+            total: selection?.length ?? null,
+            completed: 0,
+            failures: [],
+            current: '',
+            error: '',
+        };
+        setSyncRun(run);
+
+        const request = async (path, method = 'GET') => {
+            const response = await fetch(path, {
+                method,
+                credentials: 'same-origin',
+                cache: 'no-store',
+                signal: controller.signal,
+                headers: {
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
+                },
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || !payload) {
+                throw new Error(payload?.message || 'The request did not complete.');
+            }
+            return payload;
+        };
+
+        try {
+            const sites = selection ?? (await request('/websites/sync-targets')).sites;
+            run.total = sites.length;
+            for (const site of sites) {
+                setSyncRun({ ...run, current: site.name });
+                try {
+                    const result = await request(`/websites/${site.id}/sync`, 'POST');
+                    if (result.ok !== true) throw new Error(result.message || 'The sync did not complete.');
+                } catch (error) {
+                    if (controller.signal.aborted) return;
+                    run.failures = [...run.failures, { ...site, message: error.message }];
+                }
+                run.completed++;
+            }
+            setSyncRun({ ...run, running: false });
+            if (sites.length) router.reload({ only: ['websites'] });
+        } catch (error) {
+            if (!controller.signal.aborted) setSyncRun({ ...run, running: false, error: error.message });
+        } finally {
+            syncRequest.current = null;
+        }
+    };
+
+    const syncPercent = syncRun?.total ? Math.floor((100 * syncRun.completed) / syncRun.total) : 0;
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/websites', {
         search: filters.search || '',
@@ -389,6 +468,71 @@ export default function WebsitesIndex({
                 </div>
             </FilterDrawer>
 
+            {canSyncWebsites && (
+                <section aria-label="Website sync" className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-2xs">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-3">
+                            <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-700">
+                                <input
+                                    type="checkbox"
+                                    checked={allOnPageSelected}
+                                    ref={(input) => { if (input) input.indeterminate = currentPageSelected > 0 && !allOnPageSelected; }}
+                                    onChange={(event) => selectSites(selectableSites, event.target.checked)}
+                                    disabled={!selectableSites.length || syncRun?.running}
+                                />
+                                Select this page
+                            </label>
+                            {selectedCount > 0 && (
+                                <button type="button" disabled={syncRun?.running} onClick={() => setSelectedSites({})} className="text-xs font-semibold text-sky-700 underline disabled:text-zinc-400">
+                                    Clear {selectedCount} selected
+                                </button>
+                            )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                disabled={!selectedCount || syncRun?.running}
+                                onClick={() => syncSites(Object.values(selectedSites))}
+                                className="min-h-[38px] rounded-xl bg-zinc-950 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:bg-zinc-100 disabled:text-zinc-500"
+                            >
+                                Sync Selected{selectedCount > 0 && ` (${selectedCount})`}
+                            </button>
+                            <button
+                                type="button"
+                                disabled={syncRun?.running}
+                                onClick={() => syncSites()}
+                                title="Sync every eligible website you manage, across all pages and filters."
+                                className="min-h-[38px] rounded-xl border border-zinc-200 px-3.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:text-zinc-400"
+                            >
+                                Sync All Sites
+                            </button>
+                        </div>
+                    </div>
+                    {syncRun && (
+                        <div className="space-y-2 border-t border-zinc-100 pt-3">
+                            {syncRun.running && (
+                                <div className="flex items-center gap-3">
+                                    <progress aria-label="Website sync progress" max="100" value={syncRun.total === null ? undefined : syncPercent} className="h-2.5 flex-1 accent-sky-700" />
+                                    {syncRun.total !== null && <span className="text-xs font-semibold text-zinc-700 tabular-nums">{syncPercent}%</span>}
+                                </div>
+                            )}
+                            <p role="status" className="text-xs font-medium text-zinc-700">
+                                {syncRun.running
+                                    ? (syncRun.current ? `Syncing ${syncRun.current} · ${syncRun.completed} of ${syncRun.total} complete` : 'Loading eligible websites…')
+                                    : syncRun.error || (syncRun.total
+                                        ? `100% complete · ${syncRun.completed - syncRun.failures.length} synced · ${syncRun.failures.length} failed`
+                                        : 'No eligible websites to sync.')}
+                            </p>
+                            {!syncRun.running && syncRun.failures.length > 0 && (
+                                <ul className="max-h-40 list-inside list-disc overflow-y-auto text-xs text-rose-700">
+                                    {syncRun.failures.map((site) => <li key={site.id}>{site.name} · {site.message}</li>)}
+                                </ul>
+                            )}
+                        </div>
+                    )}
+                </section>
+            )}
+
             <ResponsiveTable
                 caption="Registered client websites"
                 headers={['Website', 'Tier Priority', 'Project', 'Platform / Env', 'Status & Telemetry', 'Updates', 'Assigned', 'Actions']}
@@ -399,6 +543,15 @@ export default function WebsitesIndex({
                     <tr key={site.id} className="hover:bg-slate-50/80">
                         <th scope="row" className="px-4 py-3.5 text-left font-medium">
                             <div className="flex flex-wrap items-center gap-2">
+                                {site.can_sync && (
+                                    <input
+                                        type="checkbox"
+                                        aria-label={`Select ${site.name} for sync`}
+                                        checked={Boolean(selectedSites[site.id])}
+                                        disabled={syncRun?.running}
+                                        onChange={(event) => selectSites([site], event.target.checked)}
+                                    />
+                                )}
                                 <Link href={`/websites/${site.id}`} className="font-semibold text-slate-900 hover:text-sky-700">
                                     {site.name}
                                 </Link>
@@ -494,11 +647,12 @@ export default function WebsitesIndex({
                                     canManage={site.can_manage}
                                     iconOnly
                                 />
-                                {site.can_manage && (
+                                {canSyncWebsites && site.can_manage && (
                                     <ActionIconButton
                                         icon={RefreshCw}
-                                        label="Run Health Check & Sync"
-                                        onClick={() => router.post(`/websites/${site.id}/health-check`)}
+                                        label={site.can_sync ? `Sync ${site.name}` : `Run Health Check for ${site.name}`}
+                                        disabled={syncRun?.running}
+                                        onClick={() => site.can_sync ? syncSites([site]) : router.post(`/websites/${site.id}/health-check`)}
                                         variant="neutral"
                                     />
                                 )}

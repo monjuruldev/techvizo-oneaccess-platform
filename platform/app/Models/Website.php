@@ -17,6 +17,7 @@ class Website extends Model
     public const STATUS_CONNECTED = 'connected';
     public const STATUS_DISCONNECTED = 'disconnected';
     public const STATUS_ERROR = 'error';
+    public const SYNCABLE_STATUSES = [self::STATUS_CONNECTED, self::STATUS_ERROR];
 
     public const PLATFORM_WORDPRESS = 'wordpress';
     public const PLATFORM_WOOCOMMERCE = 'woocommerce';
@@ -331,6 +332,13 @@ class Website extends Model
         }
 
         return false;
+    }
+
+    public function canRunConnectorSync(): bool
+    {
+        return $this->is_active
+            && in_array($this->connection_status, self::SYNCABLE_STATUSES, true)
+            && ! $this->isPortalOnlyMode();
     }
 
     public function hasShopifyApiToken(): bool

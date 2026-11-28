@@ -128,6 +128,61 @@ class ShieldPaxPlatformTest extends TestCase
         $this->actingAs($dev)->withSession(['shieldpass_2fa_verified' => true])->get('/security-audit')->assertForbidden();
     }
 
+    public function test_client_website_sync_targets_are_scoped_and_sync_pushes_current_settings(): void
+    {
+        $company = Company::query()->create(['name' => 'Sync Co', 'code' => 'SYNC', 'status' => Company::STATUS_ACTIVE]);
+        $manager = $this->createUser(User::ROLE_MASTER_ADMIN, ['company_id' => $company->id]);
+        $employee = $this->createUser(User::ROLE_EMPLOYEE, ['company_id' => $company->id]);
+        $site = $this->createWebsite(['name' => 'Active Site', 'company_id' => $company->id, 'url' => 'https://bulk-ready.example.com']);
+        $retry = $this->createWebsite(['name' => 'Retry Site', 'company_id' => $company->id, 'url' => 'https://bulk-retry.example.com', 'connection_status' => Website::STATUS_ERROR]);
+        $disconnected = $this->createWebsite(['company_id' => $company->id, 'connection_status' => Website::STATUS_DISCONNECTED]);
+        $this->createWebsite(['company_id' => $company->id, 'connection_status' => Website::STATUS_PENDING]);
+        $this->createWebsite(['company_id' => $company->id, 'is_active' => false]);
+        $this->createWebsite(['company_id' => $company->id, 'platform_type' => Website::PLATFORM_SHOPIFY, 'platform_config' => ['auth_mode' => Website::SHOPIFY_AUTH_PORTAL_ONLY]]);
+        $outsideScope = $this->createWebsite();
+
+        SystemSetting::setValue('platform_name', 'Sync Branding');
+        SystemSetting::setValue('wp_block_login_page', '1', 'security');
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://bulk-ready.example.com/wp-json/shieldpass/v1/health' => Http::response([
+                'status' => 'healthy',
+                'wp_users' => [['id' => 7, 'user_login' => 'synced-editor', 'wp_role' => 'editor']],
+            ]),
+            'https://bulk-retry.example.com/*' => Http::response(['message' => 'Connector temporarily unavailable.'], 503),
+        ]);
+
+        $this->actingAs($employee)->withSession(['shieldpass_2fa_verified' => true])
+            ->getJson('/websites/sync-targets')->assertForbidden();
+        $this->postJson("/websites/{$site->id}/sync")->assertForbidden();
+
+        $this->actingAs($manager)->withSession(['shieldpass_2fa_verified' => true])
+            ->getJson('/websites/sync-targets')
+            ->assertOk()
+            ->assertExactJson(['sites' => [
+                ['id' => $site->id, 'name' => $site->name],
+                ['id' => $retry->id, 'name' => $retry->name],
+            ]]);
+        $this->postJson("/websites/{$outsideScope->id}/sync")->assertForbidden();
+        $this->postJson("/websites/{$disconnected->id}/sync")->assertConflict();
+        Http::assertNothingSent();
+
+        $this->postJson("/websites/{$site->id}/sync")
+            ->assertOk()
+            ->assertExactJson(['ok' => true, 'message' => 'Website synced.']);
+        $this->assertSame('synced-editor', $site->fresh()->wp_users[0]['user_login']);
+        Http::assertSent(fn (\Illuminate\Http\Client\Request $request): bool =>
+            $request->url() === 'https://bulk-ready.example.com/wp-json/shieldpass/v1/health'
+            && $request->hasHeader('X-ShieldPass-Signature')
+            && $request['platform_name'] === 'Sync Branding'
+            && $request['wp_security_policy']['block_wp_login_page'] === true
+        );
+
+        $this->postJson("/websites/{$retry->id}/sync")->assertStatus(502)->assertJsonPath('ok', false);
+        $this->assertSame(Website::STATUS_ERROR, $retry->fresh()->connection_status);
+    }
+
     public function test_website_registration_pairing_and_signed_login_confirmation(): void
     {
         $admin = $this->createUser(User::ROLE_SUPER_ADMIN);

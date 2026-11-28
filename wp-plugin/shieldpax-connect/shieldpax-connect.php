@@ -3,7 +3,7 @@
  * Plugin Name:       ShieldPax Connect
  * Plugin URI:        https://shieldpass.app
  * Description:       Official WordPress & WooCommerce connector plugin for ShieldPax. Provides passwordless single-use HMAC-SHA256 one-click SSO, Direct wp-login.php Shield, scheduled password rotation, ephemeral sessions, WordPress user management lock, live activity syncing, instant remote session revocation, and signed native auto-updates.
- * Version:           1.3.4
+ * Version:           1.3.5
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            ShieldPax
@@ -18,7 +18,7 @@ if ( defined( 'SHIELDPASS_CONNECT_VERSION' ) ) {
     return;
 }
 
-define( 'SHIELDPASS_CONNECT_VERSION', '1.3.4' );
+define( 'SHIELDPASS_CONNECT_VERSION', '1.3.5' );
 define( 'SHIELDPASS_CONNECT_FILE', __FILE__ );
 define( 'SHIELDPASS_CONNECT_BASENAME', plugin_basename( __FILE__ ) );
 define( 'SHIELDPASS_CONNECT_SLUG', dirname( SHIELDPASS_CONNECT_BASENAME ) );

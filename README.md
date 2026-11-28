@@ -5,14 +5,14 @@ Centralised Multi-Platform Client Website Access & Management Platform for **Wor
 ## Architecture
 
 - **`platform/`** — Production Laravel 13 + Inertia.js + React + Tailwind CSS + MySQL central dashboard with built-in cPanel Web Installer (`/install`), TOTP & Email OTP 2FA, multi-tenant RBAC, encrypted integration secrets, one-click signed SSO handoff, immediate offboarding revocation, health monitoring, cPanel/WHM launcher, and CSV audit export.
-- **`wp-plugin/shieldpax-connect/`** — Official WordPress & WooCommerce Connector Plugin (`ShieldPax Connect` v1.3.4) with HMAC-SHA256 signature verification, atomic replay protection, Direct `wp-login.php` Shield, WP User Lock, scheduled password rotation, and instant remote `WP_Session_Tokens` destruction.
+- **`wp-plugin/shieldpax-connect/`** — Official WordPress & WooCommerce Connector Plugin (`ShieldPax Connect` v1.3.5) with HMAC-SHA256 signature verification, atomic replay protection, Direct `wp-login.php` Shield, WP User Lock, scheduled password rotation, and instant remote `WP_Session_Tokens` destruction.
 - **`connectors/shieldpax-laravel/`** — Official Laravel 10–13 Connector Package (`shieldpass/laravel-connect` v1.0.1) with `php artisan shieldpass:connect`, passwordless HMAC-SHA256 SSO (`/shieldpass/sso/callback`), Filament/Nova/Breeze guard support, DB/Cache/Composer telemetry, and instant session + Sanctum token revocation.
 - **`connectors/shieldpax-magento/`** — Official Magento 2.4+ & Adobe Commerce Module (`ShieldPass_Connect` v1.0.1) with `bin/magento shieldpass:connect`, passwordless Admin SSO (`/shieldpass/sso/callback`), encrypted `core_config_data` secrets, edition/module/admin-user telemetry (`/rest/V1/shieldpass/*`), and instant `admin_user_session` + OAuth revocation (plus native Magento 2 REST API Integration Bearer Token fallback).
 - **`connectors/shieldpax-shopify/`** — Official Installable Shopify App (`ShieldPax Connect` v1.0.0) with `shopify.app.toml` CLI manifest, Shopify Partners OAuth 2.0 1-click install (`/shopify/install`, `/shopify/callback`), embedded Shopify Admin screen (`/shopify/app`), real-time HMAC-verified webhooks (`/api/v1/shopify/webhooks`), mandatory GDPR compliance webhooks (`/api/v1/shopify/gdpr`), encrypted Admin API Access Token (`shpat_...`), Collaborator Code tracking, and **Shopify Plus Multipass** (AES-128-CBC + HMAC-SHA256) SSO.
 - **`dist/`** — Ready-to-install build archives:
   - `dist/shieldpax-laravel-cpanel-installable.zip` — Upload directly to cPanel & open `/install` in your browser.
   - `dist/shieldpax-cpanel-update-patch.zip` — In-place cPanel update archive (preserves `.env`, `storage`, `vendor`).
-  - `dist/shieldpax-connect.zip` — WordPress & WooCommerce connector plugin (`v1.3.4`).
+  - `dist/shieldpax-connect.zip` — WordPress & WooCommerce connector plugin (`v1.3.5`).
   - `dist/shieldpax-shopify-app.zip` — Installable Shopify App CLI package (`shopify.app.toml` + `README.md`, `v1.0.0`).
   - `dist/shieldpax-laravel-connect.zip` — Laravel Composer connector package (`v1.0.1`).
   - `dist/shieldpax-magento-connect.zip` — Magento 2 / Adobe Commerce module (`v1.0.1`).
