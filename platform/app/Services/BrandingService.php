@@ -112,6 +112,14 @@ class BrandingService
         $customLogoLight = $this->activeCustomAssetUrl(self::SLOT_LOGO_LIGHT);
         $customLogoDark = $this->activeCustomAssetUrl(self::SLOT_LOGO_DARK);
 
+        $isShieldPax = strtolower(trim($platformName)) === 'shieldpax';
+        $defaultPrefix = $isShieldPax ? 'shieldpax' : 'shieldpass';
+
+        $defaultIconUrl = $this->baseUrl("/brand/{$defaultPrefix}-icon.svg");
+        $defaultFaviconUrl = $isShieldPax ? $defaultIconUrl : $this->baseUrl('/favicon.svg');
+        $defaultLogoLightUrl = $this->baseUrl("/brand/{$defaultPrefix}-logo-light.svg");
+        $defaultLogoDarkUrl = $this->baseUrl("/brand/{$defaultPrefix}-logo-dark.svg");
+
         return [
             'platform_name' => $platformName,
             'organisation_name' => $organisationName,
@@ -119,16 +127,17 @@ class BrandingService
             'has_custom_icon' => $customIcon !== null,
             'has_custom_logo_light' => $customLogoLight !== null,
             'has_custom_logo_dark' => $customLogoDark !== null,
-            'icon_url' => $customIcon ?? $this->baseUrl('/brand/shieldpass-icon.svg'),
-            'favicon_url' => $customIcon ?? $this->baseUrl('/favicon.svg'),
+            'has_builtin_lockup' => $isShieldPax || in_array(strtolower(trim($platformName)), ['', 'shieldpass'], true),
+            'icon_url' => $customIcon ?? $defaultIconUrl,
+            'favicon_url' => $customIcon ?? $defaultFaviconUrl,
             'favicon_mime' => $this->assetMimeType(self::SLOT_ICON, 'image/svg+xml'),
-            'apple_touch_url' => $customIcon ?? $this->baseUrl('/apple-touch-icon.png'),
-            'logo_light_url' => $customLogoLight ?? $this->baseUrl('/brand/shieldpass-logo-light.svg'),
-            'logo_dark_url' => $customLogoDark ?? $customLogoLight ?? $this->baseUrl('/brand/shieldpass-logo-dark.svg'),
-            'raw_logo_dark_url' => $customLogoDark ?? $this->baseUrl('/brand/shieldpass-logo-dark.svg'),
-            'email_logo_light_url' => ($customLogoLight ?? $customLogoDark) ? url($customLogoLight ?? $customLogoDark) : url('/brand/shieldpass-logo-light.png'),
-            'email_logo_dark_url' => ($customLogoDark ?? $customLogoLight) ? url($customLogoDark ?? $customLogoLight) : url('/brand/shieldpass-logo-dark.png'),
-            'email_icon_url' => $customIcon ? url($customIcon) : url('/brand/shieldpass-icon-64.png'),
+            'apple_touch_url' => $customIcon ?? ($isShieldPax ? $this->baseUrl('/brand/shieldpax-icon-256.png') : $this->baseUrl('/apple-touch-icon.png')),
+            'logo_light_url' => $customLogoLight ?? $defaultLogoLightUrl,
+            'logo_dark_url' => $customLogoDark ?? $customLogoLight ?? $defaultLogoDarkUrl,
+            'raw_logo_dark_url' => $customLogoDark ?? $defaultLogoDarkUrl,
+            'email_logo_light_url' => ($customLogoLight ?? $customLogoDark) ? url($customLogoLight ?? $customLogoDark) : url("/brand/{$defaultPrefix}-logo-light.png"),
+            'email_logo_dark_url' => ($customLogoDark ?? $customLogoLight) ? url($customLogoDark ?? $customLogoLight) : url("/brand/{$defaultPrefix}-logo-dark.png"),
+            'email_icon_url' => $customIcon ? url($customIcon) : url("/brand/{$defaultPrefix}-icon-64.png"),
         ];
     }
 
@@ -140,18 +149,19 @@ class BrandingService
     public function connectorBranding(): array
     {
         $b = $this->resolve();
+        $useBuiltinAsset = strtolower(trim((string) $b['platform_name'])) === 'shieldpax';
 
         return [
             'platform_name' => $b['platform_name'],
             'organisation_name' => $b['organisation_name'],
             'brand_tagline' => $b['tagline'],
-            'platform_logo_url' => ($b['has_custom_logo_light'] || $b['has_custom_logo_dark'])
-                ? url($b['has_custom_logo_light'] ? $b['logo_light_url'] : $b['logo_dark_url'])
+            'platform_logo_url' => ($b['has_custom_logo_light'] || $b['has_custom_logo_dark'] || $useBuiltinAsset)
+                ? url($b['has_custom_logo_light'] || ! $b['has_custom_logo_dark'] ? $b['logo_light_url'] : $b['logo_dark_url'])
                 : '',
-            'platform_logo_dark_url' => ($b['has_custom_logo_dark'] || $b['has_custom_logo_light'])
+            'platform_logo_dark_url' => ($b['has_custom_logo_dark'] || $b['has_custom_logo_light'] || $useBuiltinAsset)
                 ? url($b['logo_dark_url'])
                 : '',
-            'platform_icon_url' => $b['has_custom_icon'] ? url($b['icon_url']) : '',
+            'platform_icon_url' => ($b['has_custom_icon'] || $useBuiltinAsset) ? url($b['icon_url']) : '',
         ];
     }
 

@@ -10,7 +10,7 @@
         <tr>
             <td style="background-color:#ffffff;border:1px solid #e4e4e7;border-radius:16px;overflow:hidden;">
                 <div style="background-color:{{ $brandColor ?: '#09090B' }};padding:20px 28px;color:#ffffff;">
-                    @if(! empty($branding['has_custom_logo_dark']) || ! empty($branding['has_custom_logo_light']))
+                    @if(! empty($branding['has_custom_logo_dark']) || ! empty($branding['has_custom_logo_light']) || ! empty($branding['has_builtin_lockup']))
                         <img src="{{ $branding['email_logo_dark_url'] }}" alt="{{ $brandName ?: ($branding['platform_name'] ?? 'ShieldPass') }}" height="32" style="display:block;height:32px;max-width:220px;width:auto;border:0;object-fit:contain;">
                     @elseif(strtolower(trim((string) $brandName)) === 'shieldpass' || trim((string) $brandName) === '')
                         <img src="{{ url('/brand/shieldpass-logo-dark.png') }}" alt="ShieldPass" height="30" style="display:block;height:30px;width:auto;border:0;">

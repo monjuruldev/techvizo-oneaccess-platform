@@ -6,7 +6,7 @@
 </head>
 <body style="margin:0;padding:24px;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;">
     <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:16px;padding:28px;">
-        @if(! empty($branding['has_custom_logo_light']))
+        @if(! empty($branding['has_custom_logo_light']) || ! empty($branding['has_builtin_lockup']))
             <div style="margin:0 0 18px;">
                 <img src="{{ $branding['email_logo_light_url'] }}" alt="{{ $platformName }}" height="32" style="display:block;height:32px;max-width:220px;width:auto;border:0;object-fit:contain;">
             </div>

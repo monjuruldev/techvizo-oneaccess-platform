@@ -357,4 +357,43 @@ class BrandingSettingsTest extends TestCase
         $this->assertStringContainsString('/brand/asset/logo_dark', $connectorBrand['platform_logo_url']);
         $this->assertStringContainsString('/brand/asset/icon', $connectorBrand['platform_icon_url']);
     }
+
+    public function test_shieldpax_platform_name_automatically_resolves_builtin_svg_and_png_logos_without_manual_upload(): void
+    {
+        $superAdmin = $this->createSuperAdmin();
+
+        $this->actingAs($superAdmin)->put('/settings', [
+            'platform_name' => 'ShieldPax',
+            'organisation_name' => 'ShieldPax Security',
+            'brand_tagline' => 'One Click. Every Website. Securely',
+            'enforce_2fa_all' => false,
+            'enforce_2fa_admins' => false,
+            'audit_retention_days' => 90,
+        ])->assertRedirect();
+
+        $resolved = app(BrandingService::class)->resolve();
+        $this->assertTrue($resolved['has_builtin_lockup']);
+        $this->assertSame('/brand/shieldpax-logo-light.svg', $resolved['logo_light_url']);
+        $this->assertSame('/brand/shieldpax-logo-dark.svg', $resolved['logo_dark_url']);
+        $this->assertSame('/brand/shieldpax-icon.svg', $resolved['icon_url']);
+        $this->assertStringEndsWith('/brand/shieldpax-logo-dark.png', $resolved['email_logo_dark_url']);
+
+        $connectorBrand = app(BrandingService::class)->connectorBranding();
+        $this->assertSame('ShieldPax', $connectorBrand['platform_name']);
+        $this->assertStringContainsString('/brand/shieldpax-logo-light.svg', $connectorBrand['platform_logo_url']);
+        $this->assertStringContainsString('/brand/shieldpax-icon.svg', $connectorBrand['platform_icon_url']);
+
+        $this->post('/logout')->assertRedirect();
+
+        $this->get('/login')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->where('branding.has_builtin_lockup', true)
+            ->where('branding.logo_light_url', '/brand/shieldpax-logo-light.svg')
+            ->where('branding.logo_dark_url', '/brand/shieldpax-logo-dark.svg')
+            ->where('branding.icon_url', '/brand/shieldpax-icon.svg')
+        );
+        $this->get('/register')->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->where('branding.has_builtin_lockup', true)
+            ->where('branding.logo_light_url', '/brand/shieldpax-logo-light.svg')
+        );
+    }
 }

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 64" width="1360" height="256" fill="none" role="img" aria-label="ShieldPax — One Click. Every Website. Securely">
+  <defs>
+    <linearGradient id="iconBgDark" x1="6" y1="4" x2="50" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#27272A"/>
+      <stop offset="100%" stop-color="#18181B"/>
+    </linearGradient>
+    <linearGradient id="boltDark" x1="22" y1="16" x2="34" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+  </defs>
+  <!-- Emblem Badge -->
+  <rect x="2" y="5" width="54" height="54" rx="14" fill="url(#iconBgDark)" stroke="#3F3F46" stroke-width="1.5"/>
+  <path d="M29 14.2L42.8 19.3V30.4C42.8 39.4 36.8 45.4 29 48.5C21.2 45.4 15.2 39.4 15.2 30.4V19.3L29 14.2Z" stroke="#FFFFFF" stroke-width="3.4" stroke-linejoin="round"/>
+  <path d="M30.8 19.4L22.2 32.6H27.4L24.7 40.7L34.7 27.8H29.5L30.8 19.4Z" fill="url(#boltDark)"/>
+
+  <!-- Wordmark -->
+  <text x="69" y="32" font-family="Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.85">
+    <tspan fill="#FFFFFF">Shield</tspan><tspan fill="#38BDF8">Pax</tspan>
+  </text>
+
+  <!-- Tagline -->
+  <text x="70" y="50" font-family="Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.2" font-weight="500" letter-spacing="0.15" fill="#94A3B8">
+    One Click. Every Website. Securely
+  </text>
+</svg>

@@ -67,7 +67,7 @@ const ICON_SIZE_CLASSES = {
     xl: 'h-11 w-11',
 };
 
-const DEFAULT_BRAND_NAMES = new Set(['', 'shieldpass']);
+const BUILTIN_BRAND_NAMES = new Set(['', 'shieldpass', 'shieldpax']);
 
 export default function BrandLogo({
     name = null,
@@ -79,7 +79,9 @@ export default function BrandLogo({
     const page = usePage();
     const branding = page?.props?.branding || {};
     const cleanName = (name || branding.platform_name || page?.props?.appName || 'ShieldPass').trim();
-    const isDefaultBrand = DEFAULT_BRAND_NAMES.has(cleanName.toLowerCase());
+    const normalizedBrand = cleanName.toLowerCase();
+    const isShieldPax = normalizedBrand === 'shieldpax';
+    const isBuiltinBrand = BUILTIN_BRAND_NAMES.has(normalizedBrand);
     const heightClass = SIZE_CLASSES[size] || SIZE_CLASSES.md;
     const iconSizeClass = ICON_SIZE_CLASSES[size] || ICON_SIZE_CLASSES.md;
 
@@ -95,6 +97,12 @@ export default function BrandLogo({
               ? branding.logo_dark_url
               : null);
 
+    // Hide generic tagline subtitle beneath a logo graphic that already embeds its own tagline (e.g. ShieldPax SVG)
+    const displaySubtitle =
+        subtitle && !(isShieldPax && branding.tagline && subtitle === branding.tagline)
+            ? subtitle
+            : null;
+
     // 1. Custom uploaded full logo always takes priority globally (works on light or dark themes)
     if (customLogoUrl) {
         return (
@@ -105,36 +113,40 @@ export default function BrandLogo({
                     decoding="async"
                     className={`${heightClass} w-auto max-w-full shrink-0 object-contain object-left select-none`}
                 />
-                {subtitle && (
+                {displaySubtitle && (
                     <p
                         className={`mt-1 truncate text-[11px] font-medium leading-tight ${
                             dark ? 'text-zinc-400' : 'text-zinc-500'
                         }`}
                     >
-                        {subtitle}
+                        {displaySubtitle}
                     </p>
                 )}
             </div>
         );
     }
 
-    // 2. Default ShieldPass wordmark SVG when platform name is default and neither custom logo nor custom icon is uploaded
-    if (isDefaultBrand && !branding.has_custom_icon) {
+    // 2. Built-in vector lockups (ShieldPass or ShieldPax) when no custom override logo is uploaded
+    if (isBuiltinBrand && (!branding.has_custom_icon || isShieldPax)) {
+        const builtinSrc = dark
+            ? (branding.logo_dark_url || (isShieldPax ? '/brand/shieldpax-logo-dark.svg' : '/brand/shieldpass-logo-dark.svg'))
+            : (branding.logo_light_url || (isShieldPax ? '/brand/shieldpax-logo-light.svg' : '/brand/shieldpass-logo-light.svg'));
+
         return (
             <div className={`inline-flex min-w-0 flex-col justify-center ${className}`}>
                 <img
-                    src={dark ? '/brand/shieldpass-logo-dark.svg' : '/brand/shieldpass-logo-light.svg'}
+                    src={builtinSrc}
                     alt={cleanName}
                     decoding="async"
                     className={`${heightClass} w-auto max-w-full shrink-0 object-contain object-left select-none`}
                 />
-                {subtitle && (
+                {displaySubtitle && (
                     <p
                         className={`mt-1 truncate text-[11px] font-medium leading-tight ${
                             dark ? 'text-zinc-400' : 'text-zinc-500'
                         }`}
                     >
-                        {subtitle}
+                        {displaySubtitle}
                     </p>
                 )}
             </div>

@@ -391,7 +391,8 @@
     $hasCustomLogoDark = ! empty($branding['has_custom_logo_dark']);
     $hasCustomLogoLight = ! empty($branding['has_custom_logo_light']);
     $hasCustomIcon = ! empty($branding['has_custom_icon']);
-    $isDefaultName = in_array(strtolower(trim((string) $platformName)), ['', 'shieldpass'], true);
+    $isDefaultName = ! empty($branding['has_builtin_lockup'])
+        || in_array(strtolower(trim((string) $platformName)), ['', 'shieldpass', 'shieldpax'], true);
     $useLightHeader = !$hasCustomLogoDark && $hasCustomLogoLight;
 @endphp
 <main class="shell">
