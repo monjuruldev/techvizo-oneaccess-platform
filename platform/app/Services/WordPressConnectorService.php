@@ -163,10 +163,10 @@ class WordPressConnectorService
         $path = $website->restEndpointPath('verify');
         $payload = [
             'platform_url' => rtrim((string) config('app.url'), '/'),
-            'platform_name' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name')),
             'site_key' => $website->site_key,
             'callback_confirm_url' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
             'wp_security_policy' => $website->isWordPressFamily() ? $this->wpSecurity->toPluginPayload($website) : null,
+            ...app(BrandingService::class)->connectorBranding(),
         ];
 
         $result = $this->sendSignedPost($website, $path, $payload);
@@ -255,6 +255,7 @@ class WordPressConnectorService
             'checked_at' => now()->toIso8601String(),
             'force_refresh' => $forceRefreshUpdates,
             'wp_security_policy' => $website->isWordPressFamily() ? $this->wpSecurity->toPluginPayload($website) : null,
+            ...app(BrandingService::class)->connectorBranding(),
         ]);
 
         if ($result['ok']) {

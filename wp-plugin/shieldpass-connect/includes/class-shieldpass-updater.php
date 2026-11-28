@@ -422,6 +422,9 @@ class ShieldPass_Updater {
             $settings['last_heartbeat_latency_ms'] = $latency_ms;
             $settings['last_error']                = '';
             $settings['last_error_at']             = '';
+            if ( is_array( $body ) ) {
+                ShieldPass_Storage::apply_remote_branding( $settings, $body );
+            }
             ShieldPass_Storage::save_settings( $settings );
 
             if ( is_array( $body ) && ! empty( $body['wp_security_policy'] ) && is_array( $body['wp_security_policy'] ) ) {
@@ -646,6 +649,10 @@ class ShieldPass_Updater {
         }
 
         if ( $code === 200 ) {
+            if ( is_array( $body ) ) {
+                ShieldPass_Storage::apply_remote_branding( $settings, $body );
+                ShieldPass_Storage::save_settings( $settings );
+            }
             if ( is_array( $body ) && ! empty( $body['wp_security_policy'] ) && is_array( $body['wp_security_policy'] ) ) {
                 ShieldPass_Storage::apply_security_policy( $body['wp_security_policy'] );
             }

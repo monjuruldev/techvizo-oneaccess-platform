@@ -197,6 +197,8 @@ class MaintenanceService
         $supportEmail = trim($this->setting('support_email', ''));
 
         $countdownTargetIso = $eval['ends_at_iso'];
+        $countdownTargetEpochMs = $countdownTargetIso ? CarbonImmutable::parse($countdownTargetIso)->getTimestampMs() : null;
+        $serverNowEpochMs = CarbonImmutable::now('UTC')->getTimestampMs();
         $countdownLabel = 'Estimated time remaining until access resumes';
         $windowLabel = match ($eval['mode']) {
             self::MODE_SPECIFIC_DATE => 'Specific Date Window',
@@ -209,16 +211,24 @@ class MaintenanceService
             // In preview mode when maintenance is off or has no end timestamp, display a live 2-hour sample countdown.
             $sampleEnd = CarbonImmutable::now($eval['timezone'])->addHours(2);
             $countdownTargetIso = $sampleEnd->toIso8601String();
+            $countdownTargetEpochMs = $sampleEnd->getTimestampMs();
             $eval['remaining_seconds'] = 7200;
             $eval['ends_at_formatted'] = $sampleEnd->format('M j, Y · H:i T');
             $countdownLabel = 'Sample preview countdown (live countdown uses your scheduled end time)';
         }
+
+        $startsAtEpochMs = ! empty($eval['starts_at_iso'])
+            ? CarbonImmutable::parse($eval['starts_at_iso'])->getTimestampMs()
+            : null;
 
         return [
             ...$eval,
             'is_preview' => $isPreview,
             'window_label' => $windowLabel,
             'countdown_target_iso' => $eval['show_countdown'] ? $countdownTargetIso : null,
+            'countdown_target_epoch_ms' => $eval['show_countdown'] ? $countdownTargetEpochMs : null,
+            'starts_at_epoch_ms' => $startsAtEpochMs,
+            'server_now_epoch_ms' => $serverNowEpochMs,
             'countdown_label' => $countdownLabel,
             'support_email' => $supportEmail !== '' ? $supportEmail : null,
         ];

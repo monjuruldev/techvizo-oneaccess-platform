@@ -305,8 +305,13 @@ class ShieldPass_SSO {
             header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
         }
 
+        $platform_logo = ! empty( $settings['platform_logo_url'] )
+            ? (string) $settings['platform_logo_url']
+            : ( SHIELDPASS_CONNECT_URL . 'assets/shieldpass-logo-light.svg' );
+
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             . '<meta name="robots" content="noindex,nofollow">'
+            . ( ! empty( $settings['platform_icon_url'] ) ? '<link rel="icon" href="' . esc_url( (string) $settings['platform_icon_url'] ) . '">' : '' )
             . '<title>' . esc_html( $site_name . ' — ' . $title ) . '</title>'
             . '<style>'
             . '*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;'
@@ -325,7 +330,7 @@ class ShieldPass_SSO {
             . '.url{margin-top:12px;font-size:11px;color:#71717a;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}'
             . '.foot{margin-top:22px;padding-top:16px;border-top:1px solid #f4f4f5;font-size:11px;color:#a1a1aa;}'
             . '</style></head><body><main class="card">'
-            . '<div style="margin:0 auto 18px;display:flex;justify-content:center;"><img src="' . esc_url( SHIELDPASS_CONNECT_URL . 'assets/shieldpass-logo-light.svg' ) . '" alt="' . esc_attr( $platform_name ) . '" style="height:34px;width:auto;display:block;"></div>'
+            . '<div style="margin:0 auto 18px;display:flex;justify-content:center;"><img src="' . esc_url( $platform_logo ) . '" alt="' . esc_attr( $platform_name ) . '" style="height:36px;max-width:240px;width:auto;display:block;object-fit:contain;"></div>'
             . '<p class="site">' . esc_html( $site_name ) . '</p>'
             . '<h1>' . esc_html( $title ) . '</h1>'
             . '<div class="msg">' . nl2br( esc_html( $message ) ) . '</div>';

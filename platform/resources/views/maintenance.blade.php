@@ -9,16 +9,19 @@
     <style>
         :root {
             color-scheme: light;
-            --bg: #f8fafc;
-            --card: #ffffff;
-            --border: #e2e8f0;
-            --text: #09090b;
+            --canvas: #f4f4f5;
+            --surface: #ffffff;
+            --obsidian: #09090b;
+            --ink: #09090b;
             --muted: #52525b;
-            --soft: #f4f4f5;
-            --accent: #0284c7;
-            --amber-bg: #fffbeb;
+            --subtle: #71717a;
+            --border: #e4e4e7;
+            --soft: #fafafa;
+            --sky: #0284c7;
+            --amber: #f59e0b;
+            --amber-soft: #fffbeb;
             --amber-border: #fde68a;
-            --amber-text: #92400e;
+            --amber-ink: #92400e;
         }
         * { box-sizing: border-box; }
         body {
@@ -29,25 +32,23 @@
             align-items: center;
             justify-content: center;
             padding: 1.5rem;
-            background:
-                radial-gradient(circle at 12% 18%, rgba(14, 165, 233, 0.09), transparent 36%),
-                radial-gradient(circle at 88% 82%, rgba(245, 158, 11, 0.08), transparent 40%),
-                var(--bg);
-            color: var(--text);
+            background-color: var(--canvas);
+            color: var(--ink);
             font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             -webkit-font-smoothing: antialiased;
         }
         .shell {
             width: 100%;
-            max-width: 640px;
+            max-width: 720px;
+            animation: card-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
         }
         .preview-ribbon {
-            margin-bottom: 0.875rem;
-            border-radius: 12px;
+            margin-bottom: 0.9rem;
+            border-radius: 14px;
             border: 1px solid #bae6fd;
-            background: #f0f9ff;
+            background-color: #f0f9ff;
             color: #075985;
-            padding: 0.625rem 1rem;
+            padding: 0.6875rem 1rem;
             font-size: 0.8125rem;
             font-weight: 600;
             display: flex;
@@ -56,20 +57,21 @@
             gap: 0.75rem;
         }
         .card {
-            background: var(--card);
+            background-color: var(--surface);
             border: 1px solid var(--border);
-            border-radius: 22px;
-            padding: 2.25rem;
-            box-shadow: 0 24px 60px -28px rgba(15, 23, 42, 0.16);
+            border-radius: 24px;
+            overflow: hidden;
+            box-shadow: 0 22px 50px -28px rgba(9, 9, 11, 0.16);
         }
-        .header-row {
+        .top-bar {
+            background-color: var(--obsidian);
+            color: #ffffff;
+            padding: 1.25rem 2rem;
             display: flex;
             flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
             gap: 1rem;
-            padding-bottom: 1.5rem;
-            border-bottom: 1px solid #f1f5f9;
         }
         .brand-lockup {
             display: inline-flex;
@@ -80,7 +82,7 @@
         .brand-lockup img.brand-logo-img {
             height: 36px;
             width: auto;
-            max-width: 220px;
+            max-width: 230px;
             object-fit: contain;
             display: block;
         }
@@ -100,38 +102,95 @@
             font-size: 1rem;
             font-weight: 800;
             letter-spacing: -0.02em;
-            color: var(--text);
+            color: #ffffff;
         }
         .brand-sub {
-            font-size: 0.75rem;
-            color: var(--muted);
+            font-size: 0.72rem;
+            color: #a1a1aa;
         }
         .status-pill {
             display: inline-flex;
             align-items: center;
-            gap: 0.5rem;
+            gap: 0.55rem;
             border-radius: 9999px;
-            border: 1px solid var(--amber-border);
-            background: var(--amber-bg);
-            color: var(--amber-text);
-            padding: 0.35rem 0.8rem;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background-color: rgba(255, 255, 255, 0.08);
+            color: #fef3c7;
+            padding: 0.4rem 0.85rem;
             font-size: 0.75rem;
             font-weight: 700;
             letter-spacing: 0.01em;
         }
-        .dot {
-            width: 8px;
-            height: 8px;
+        .beacon-wrap {
+            position: relative;
+            width: 10px;
+            height: 10px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .beacon-ring {
+            position: absolute;
+            inset: -3px;
             border-radius: 9999px;
-            background: #f59e0b;
-            box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+            border: 1.5px solid var(--amber);
+            animation: beacon-pulse 2.2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+        }
+        .beacon-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 9999px;
+            background-color: var(--amber);
+        }
+        .progress-track {
+            position: relative;
+            height: 3px;
+            width: 100%;
+            background-color: #27272a;
+            overflow: hidden;
+        }
+        .progress-fill {
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            background-color: #38bdf8;
+            transition: width 600ms ease;
+        }
+        .progress-indeterminate {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 34%;
+            background-color: #38bdf8;
+            animation: bar-slide 2.1s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+        }
+        .card-body {
+            padding: 2.25rem;
+        }
+        .section-eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.09em;
+            color: var(--sky);
+            margin: 0 0 0.6rem;
+        }
+        .gear-spin {
+            width: 15px;
+            height: 15px;
+            animation: slow-spin 9s linear infinite;
         }
         h1 {
-            margin: 1.5rem 0 0.65rem;
-            font-size: clamp(1.5rem, 2.8vw, 1.95rem);
-            line-height: 1.2;
+            margin: 0 0 0.7rem;
+            font-size: clamp(1.55rem, 3vw, 2.05rem);
+            line-height: 1.18;
             letter-spacing: -0.025em;
             font-weight: 800;
+            color: var(--ink);
         }
         .message {
             margin: 0;
@@ -142,18 +201,26 @@
         }
         .countdown-box {
             margin-top: 1.75rem;
-            border-radius: 16px;
+            border-radius: 18px;
             border: 1px solid var(--border);
-            background: #fafafa;
-            padding: 1.25rem;
+            background-color: var(--soft);
+            padding: 1.35rem;
+        }
+        .countdown-header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
         }
         .countdown-title {
-            margin: 0 0 0.85rem;
-            font-size: 0.75rem;
+            margin: 0;
+            font-size: 0.72rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.08em;
-            color: #64748b;
+            color: var(--subtle);
         }
         .countdown-grid {
             display: grid;
@@ -161,46 +228,69 @@
             gap: 0.75rem;
         }
         .cd-tile {
-            background: #ffffff;
-            border: 1px solid #e4e4e7;
+            background-color: #ffffff;
+            border: 1px solid var(--border);
             border-radius: 14px;
-            padding: 0.85rem 0.5rem;
+            padding: 1rem 0.5rem;
             text-align: center;
+            box-shadow: 0 2px 6px rgba(9, 9, 11, 0.03);
+            transition: transform 180ms ease, border-color 180ms ease;
+        }
+        .cd-tile.is-ticking {
+            border-color: #bae6fd;
+            transform: translateY(-1px);
         }
         .cd-num {
-            display: block;
+            display: inline-block;
             font-variant-numeric: tabular-nums;
-            font-size: clamp(1.6rem, 4vw, 2.25rem);
+            font-size: clamp(1.75rem, 4.2vw, 2.4rem);
             line-height: 1;
             font-weight: 800;
-            color: var(--text);
+            color: var(--obsidian);
             letter-spacing: -0.03em;
+        }
+        .cd-num.tick-pop {
+            animation: digit-pop 240ms cubic-bezier(0.22, 1, 0.36, 1);
         }
         .cd-unit {
             display: block;
-            margin-top: 0.35rem;
+            margin-top: 0.45rem;
             font-size: 0.6875rem;
             font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: #71717a;
+            letter-spacing: 0.09em;
+            color: var(--subtle);
         }
         .cd-summary {
-            margin: 0.9rem 0 0;
+            margin: 1rem 0 0;
             font-size: 0.8125rem;
+            font-weight: 500;
             color: var(--muted);
             text-align: center;
+        }
+        .manual-status-box {
+            margin-top: 1.75rem;
+            border-radius: 16px;
+            border: 1px solid var(--amber-border);
+            background-color: var(--amber-soft);
+            padding: 1.15rem 1.25rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
         }
         .meta-grid {
             margin-top: 1.35rem;
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
             gap: 0.75rem;
         }
         .meta-item {
             border-radius: 12px;
-            background: var(--soft);
-            padding: 0.75rem 0.95rem;
+            border: 1px solid #f4f4f5;
+            background-color: var(--soft);
+            padding: 0.85rem 1rem;
         }
         .meta-label {
             display: block;
@@ -208,59 +298,88 @@
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.06em;
-            color: #71717a;
+            color: var(--subtle);
         }
         .meta-val {
             display: block;
-            margin-top: 0.2rem;
-            font-size: 0.8125rem;
+            margin-top: 0.25rem;
+            font-size: 0.83rem;
             font-weight: 600;
-            color: var(--text);
+            color: var(--ink);
         }
         .actions {
-            margin-top: 1.5rem;
+            margin-top: 1.65rem;
             display: flex;
             flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
             gap: 0.75rem;
-            padding-top: 1.25rem;
-            border-top: 1px solid #f1f5f9;
+            padding-top: 1.35rem;
+            border-top: 1px solid #f4f4f5;
         }
         .btn {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 0.45rem;
-            min-height: 40px;
-            border-radius: 11px;
-            padding: 0 1rem;
+            gap: 0.5rem;
+            min-height: 42px;
+            border-radius: 12px;
+            padding: 0 1.15rem;
             font-size: 0.8125rem;
             font-weight: 600;
             text-decoration: none;
             cursor: pointer;
             border: 1px solid transparent;
-            transition: background-color 150ms ease, border-color 150ms ease;
+            transition: background-color 150ms ease, transform 150ms ease, border-color 150ms ease;
         }
+        .btn:active { transform: scale(0.98); }
         .btn-primary {
-            background: #09090b;
+            background-color: var(--obsidian);
             color: #ffffff;
         }
-        .btn-primary:hover { background: #27272a; }
+        .btn-primary:hover { background-color: #27272a; }
         .btn-secondary {
-            background: #ffffff;
+            background-color: #ffffff;
             color: #18181b;
             border-color: #d4d4d8;
         }
-        .btn-secondary:hover { background: #f4f4f5; }
+        .btn-secondary:hover { background-color: #f4f4f5; }
         .footer-note {
-            margin-top: 1rem;
+            margin-top: 1.15rem;
             text-align: center;
             font-size: 0.75rem;
-            color: #71717a;
+            color: var(--subtle);
         }
-        @media (max-width: 480px) {
-            .card { padding: 1.5rem; }
+
+        @keyframes card-enter {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes beacon-pulse {
+            0% { transform: scale(0.9); opacity: 0.9; }
+            70%, 100% { transform: scale(2.15); opacity: 0; }
+        }
+        @keyframes bar-slide {
+            0% { transform: translateX(-110%); }
+            100% { transform: translateX(310%); }
+        }
+        @keyframes slow-spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        @keyframes digit-pop {
+            0% { opacity: 0.65; transform: scale(0.94); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+        @media (max-width: 520px) {
+            .top-bar, .card-body { padding: 1.4rem; }
             .countdown-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
     </style>
@@ -269,31 +388,33 @@
 @php
     $platformName = $branding['platform_name'] ?? 'ShieldPass';
     $orgName = $branding['organisation_name'] ?? $platformName;
-    $hasCustomLogoLight = ! empty($branding['has_custom_logo_light']);
     $hasCustomLogoDark = ! empty($branding['has_custom_logo_dark']);
+    $hasCustomLogoLight = ! empty($branding['has_custom_logo_light']);
     $hasCustomIcon = ! empty($branding['has_custom_icon']);
     $isDefaultName = in_array(strtolower(trim((string) $platformName)), ['', 'shieldpass'], true);
+    $useLightHeader = !$hasCustomLogoDark && $hasCustomLogoLight;
 @endphp
 <main class="shell">
     @if(!empty($is_preview))
         <div class="preview-ribbon" role="status">
-            <span>Preview Mode — Only visible to Super Administrators</span>
+            <span>Preview Mode — Normal visitors still access the portal normally</span>
             <a href="{{ route('settings.index') }}" style="color:#0369a1;text-decoration:underline;">Back to Settings</a>
         </div>
     @endif
 
     <section class="card" aria-labelledby="maintenance-title">
-        <div class="header-row">
+        <!-- Architectural Header (adapts surface automatically for dark or light custom logo) -->
+        <div class="top-bar" @if($useLightHeader) style="background-color:#ffffff;color:#09090b;border-bottom:1px solid #e4e4e7;" @endif>
             <div class="brand-lockup">
-                @if($hasCustomLogoLight || $hasCustomLogoDark)
+                @if($hasCustomLogoDark || $hasCustomLogoLight)
                     <img
-                        src="{{ $hasCustomLogoLight ? $branding['logo_light_url'] : $branding['logo_dark_url'] }}"
+                        src="{{ $hasCustomLogoDark ? $branding['logo_dark_url'] : $branding['logo_light_url'] }}"
                         alt="{{ $platformName }}"
                         class="brand-logo-img"
                     >
                 @elseif($isDefaultName && !$hasCustomIcon)
                     <img
-                        src="{{ $branding['logo_light_url'] ?? '/brand/shieldpass-logo-light.svg' }}"
+                        src="{{ $branding['logo_dark_url'] ?? '/brand/shieldpass-logo-dark.svg' }}"
                         alt="{{ $platformName }}"
                         class="brand-logo-img"
                     >
@@ -312,85 +433,124 @@
                 @endif
             </div>
 
-            <span class="status-pill">
-                <span class="dot" aria-hidden="true"></span>
+            <span class="status-pill" @if($useLightHeader) style="background-color:#fffbeb;border-color:#fde68a;color:#92400e;" @endif>
+                <span class="beacon-wrap" aria-hidden="true">
+                    <span class="beacon-ring"></span>
+                    <span class="beacon-dot"></span>
+                </span>
                 <span>{{ $window_label ?? 'Under Maintenance' }}</span>
             </span>
         </div>
 
-        <h1 id="maintenance-title">{{ $title }}</h1>
-        <p class="message">{{ $message }}</p>
-
-        @if(!empty($countdown_target_iso))
-            <div
-                class="countdown-box"
-                id="countdown-widget"
-                data-target="{{ $countdown_target_iso }}"
-                data-server-now="{{ $server_now_iso ?? '' }}"
-                data-tz="{{ $timezone ?? 'UTC' }}"
-                data-preview="{{ !empty($is_preview) ? '1' : '0' }}"
-            >
-                <p class="countdown-title">{{ $countdown_label ?? 'Time Remaining Until Resume' }}</p>
-                <div class="countdown-grid" role="timer" aria-label="Maintenance countdown">
-                    <div class="cd-tile">
-                        <span class="cd-num" id="cd-days">00</span>
-                        <span class="cd-unit">Days</span>
-                    </div>
-                    <div class="cd-tile">
-                        <span class="cd-num" id="cd-hours">00</span>
-                        <span class="cd-unit">Hours</span>
-                    </div>
-                    <div class="cd-tile">
-                        <span class="cd-num" id="cd-minutes">00</span>
-                        <span class="cd-unit">Minutes</span>
-                    </div>
-                    <div class="cd-tile">
-                        <span class="cd-num" id="cd-seconds">00</span>
-                        <span class="cd-unit">Seconds</span>
-                    </div>
-                </div>
-                <p class="cd-summary" id="cd-summary" aria-live="polite">
-                    Target completion:
-                    <time datetime="{{ $countdown_target_iso }}">{{ $ends_at_formatted ?? $countdown_target_iso }}</time>
-                </p>
-            </div>
-        @endif
-
-        @if(!empty($starts_at_formatted) || !empty($ends_at_formatted))
-            <div class="meta-grid">
-                @if(!empty($starts_at_formatted))
-                    <div class="meta-item">
-                        <span class="meta-label">Maintenance Started</span>
-                        <time class="meta-val" datetime="{{ $starts_at_iso ?? '' }}" data-local-time="{{ $starts_at_iso ?? '' }}">
-                            {{ $starts_at_formatted }}
-                        </time>
-                    </div>
-                @endif
-                @if(!empty($ends_at_formatted))
-                    <div class="meta-item">
-                        <span class="meta-label">Scheduled Completion</span>
-                        <time class="meta-val" datetime="{{ $ends_at_iso ?? '' }}" data-local-time="{{ $ends_at_iso ?? '' }}">
-                            {{ $ends_at_formatted }}
-                        </time>
-                    </div>
-                @endif
-            </div>
-        @endif
-
-        <div class="actions">
-            <button type="button" id="refresh-status-btn" class="btn btn-primary">
-                Check Availability Now
-            </button>
-            @if(!empty($support_email))
-                <a href="mailto:{{ $support_email }}" class="btn btn-secondary">
-                    Contact Support ({{ $support_email }})
-                </a>
+        <!-- Animated Progress Strip -->
+        <div class="progress-track" aria-hidden="true">
+            @if(!empty($countdown_target_epoch_ms) && !empty($starts_at_epoch_ms))
+                <div class="progress-fill" id="window-progress-bar" style="width: 12%;"></div>
+            @else
+                <div class="progress-indeterminate"></div>
             @endif
+        </div>
+
+        <div class="card-body">
+            <p class="section-eyebrow">
+                <svg class="gear-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <span>System Status Notice</span>
+            </p>
+
+            <h1 id="maintenance-title">{{ $title }}</h1>
+            <p class="message">{{ $message }}</p>
+
+            @if(!empty($countdown_target_iso))
+                <div
+                    class="countdown-box"
+                    id="countdown-widget"
+                    data-target="{{ $countdown_target_iso }}"
+                    data-target-epoch="{{ $countdown_target_epoch_ms ?? '' }}"
+                    data-start-epoch="{{ $starts_at_epoch_ms ?? '' }}"
+                    data-server-now="{{ $server_now_iso ?? '' }}"
+                    data-server-now-epoch="{{ $server_now_epoch_ms ?? '' }}"
+                    data-tz="{{ $timezone ?? 'UTC' }}"
+                    data-preview="{{ !empty($is_preview) ? '1' : '0' }}"
+                >
+                    <div class="countdown-header">
+                        <p class="countdown-title">{{ $countdown_label ?? 'Time Remaining Until Resume' }}</p>
+                    </div>
+                    <div class="countdown-grid" role="timer" aria-label="Maintenance countdown">
+                        <div class="cd-tile">
+                            <span class="cd-num" id="cd-days">00</span>
+                            <span class="cd-unit">Days</span>
+                        </div>
+                        <div class="cd-tile">
+                            <span class="cd-num" id="cd-hours">00</span>
+                            <span class="cd-unit">Hours</span>
+                        </div>
+                        <div class="cd-tile">
+                            <span class="cd-num" id="cd-minutes">00</span>
+                            <span class="cd-unit">Minutes</span>
+                        </div>
+                        <div class="cd-tile is-ticking">
+                            <span class="cd-num" id="cd-seconds">00</span>
+                            <span class="cd-unit">Seconds</span>
+                        </div>
+                    </div>
+                    <p class="cd-summary" id="cd-summary" aria-live="polite">
+                        Target completion:
+                        <time datetime="{{ $countdown_target_iso }}">{{ $ends_at_formatted ?? $countdown_target_iso }}</time>
+                    </p>
+                </div>
+            @else
+                <div class="manual-status-box">
+                    <div>
+                        <p style="margin:0;font-size:0.85rem;font-weight:700;color:#92400e;">
+                            Maintenance Currently Underway
+                        </p>
+                        <p style="margin:0.2rem 0 0;font-size:0.78rem;color:#78350f;">
+                            Services will restore automatically once engineers verify system stability.
+                        </p>
+                    </div>
+                    <span class="cd-summary" style="margin:0;color:#92400e;font-weight:700;">HTTP 503</span>
+                </div>
+            @endif
+
+            @if(!empty($starts_at_formatted) || !empty($ends_at_formatted))
+                <div class="meta-grid">
+                    @if(!empty($starts_at_formatted))
+                        <div class="meta-item">
+                            <span class="meta-label">Window Start</span>
+                            <time class="meta-val" datetime="{{ $starts_at_iso ?? '' }}" data-local-time="{{ $starts_at_iso ?? '' }}">
+                                {{ $starts_at_formatted }}
+                            </time>
+                        </div>
+                    @endif
+                    @if(!empty($ends_at_formatted))
+                        <div class="meta-item">
+                            <span class="meta-label">Scheduled Completion</span>
+                            <time class="meta-val" datetime="{{ $ends_at_iso ?? '' }}" data-local-time="{{ $ends_at_iso ?? '' }}">
+                                {{ $ends_at_formatted }}
+                            </time>
+                        </div>
+                    @endif
+                </div>
+            @endif
+
+            <div class="actions">
+                <button type="button" id="refresh-status-btn" class="btn btn-primary">
+                    Check Availability Now
+                </button>
+                @if(!empty($support_email))
+                    <a href="mailto:{{ $support_email }}" class="btn btn-secondary">
+                        Contact Support ({{ $support_email }})
+                    </a>
+                @endif
+            </div>
         </div>
     </section>
 
     <p class="footer-note">
-        {{ $orgName }} • Timezone: {{ $timezone ?? 'UTC' }}
+        {{ $orgName }} • Reference Timezone: {{ $timezone ?? 'UTC' }}
     </p>
 </main>
 
@@ -401,95 +561,129 @@
         refreshBtn.addEventListener('click', () => window.location.reload());
     }
 
-    // Format scheduled start/end times alongside visitor's local timezone using Intl.DateTimeFormat
+    // Display start/end times in visitor's local timezone via Intl.DateTimeFormat
     document.querySelectorAll('time[data-local-time]').forEach((el) => {
         const iso = el.getAttribute('data-local-time');
         if (!iso) return;
         try {
             const dt = new Date(iso);
             if (!Number.isNaN(dt.getTime())) {
-                const localFormatted = new Intl.DateTimeFormat(undefined, {
+                el.textContent = new Intl.DateTimeFormat(undefined, {
                     dateStyle: 'medium',
                     timeStyle: 'short',
                     timeZoneName: 'short',
                 }).format(dt);
-                el.textContent = localFormatted;
             }
         } catch {
-            // Retain server-rendered timestamp fallback
+            // Keep server-rendered formatted timestamp
         }
     });
 
     const box = document.getElementById('countdown-widget');
     if (!box) return;
 
-    const targetIso = box.getAttribute('data-target');
-    const serverNowIso = box.getAttribute('data-server-now');
+    const targetIso = box.getAttribute('data-target') || '';
+    const targetEpochAttr = Number(box.getAttribute('data-target-epoch') || '');
+    const startEpochAttr = Number(box.getAttribute('data-start-epoch') || '');
+    const serverNowIso = box.getAttribute('data-server-now') || '';
+    const serverNowEpochAttr = Number(box.getAttribute('data-server-now-epoch') || '');
+    const tz = box.getAttribute('data-tz') || 'UTC';
     const isPreview = box.getAttribute('data-preview') === '1';
-    if (!targetIso) return;
 
     const elDays = document.getElementById('cd-days');
     const elHours = document.getElementById('cd-hours');
     const elMinutes = document.getElementById('cd-minutes');
     const elSeconds = document.getElementById('cd-seconds');
     const elSummary = document.getElementById('cd-summary');
+    const progressEl = document.getElementById('window-progress-bar');
 
     const pad = (n) => String(Math.max(0, Math.floor(n))).padStart(2, '0');
     const hasTemporal = typeof globalThis.Temporal !== 'undefined' && typeof globalThis.Temporal.Instant === 'function';
     const hasDurationFormat = typeof Intl !== 'undefined' && typeof Intl.DurationFormat === 'function';
 
-    // Account for minor client clock skew using server_now_iso
-    let clockOffsetMs = 0;
-    if (serverNowIso) {
-        const parsedServer = Date.parse(serverNowIso);
-        if (!Number.isNaN(parsedServer)) {
-            clockOffsetMs = parsedServer - Date.now();
+    const serverNowMs = Number.isFinite(serverNowEpochAttr) && serverNowEpochAttr > 0
+        ? serverNowEpochAttr
+        : Date.parse(serverNowIso);
+    const clockOffsetMs = Number.isFinite(serverNowMs) ? (serverNowMs - Date.now()) : 0;
+
+    const targetEpochMs = Number.isFinite(targetEpochAttr) && targetEpochAttr > 0
+        ? targetEpochAttr
+        : Date.parse(targetIso);
+
+    let targetZoned = null;
+    if (hasTemporal && targetIso) {
+        try {
+            targetZoned = globalThis.Temporal.Instant.from(targetIso).toZonedDateTimeISO(tz);
+        } catch {
+            targetZoned = null;
         }
     }
 
-    const targetInstant = hasTemporal ? globalThis.Temporal.Instant.from(targetIso) : null;
-    const targetEpochMs = Date.parse(targetIso);
     let reloadScheduled = false;
+    const prevVals = { d: null, h: null, m: null, s: null };
+
+    const updateDigit = (el, key, value) => {
+        if (!el) return;
+        const formatted = pad(value);
+        if (prevVals[key] !== formatted) {
+            prevVals[key] = formatted;
+            el.textContent = formatted;
+            el.classList.remove('tick-pop');
+            void el.offsetWidth;
+            el.classList.add('tick-pop');
+        }
+    };
 
     const formatReadableDuration = (days, hours, minutes, seconds) => {
-        const parts = { days, hours, minutes, seconds };
         if (hasDurationFormat) {
             try {
-                return new Intl.DurationFormat(undefined, { style: 'long' }).format(parts);
+                return new Intl.DurationFormat(undefined, { style: 'long' }).format({ days, hours, minutes, seconds });
             } catch {
-                // Fall back to clean English format below
+                // Fallback below
             }
         }
         return `${days}d ${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`;
     };
 
     const tick = () => {
+        const nowEpochMs = Math.round(Date.now() + clockOffsetMs);
         let days = 0, hours = 0, minutes = 0, seconds = 0, totalRemainingSec = 0;
 
-        if (targetInstant) {
-            const nowInstant = globalThis.Temporal.Instant.fromEpochMilliseconds(Math.round(Date.now() + clockOffsetMs));
-            if (globalThis.Temporal.Instant.compare(nowInstant, targetInstant) >= 0) {
-                totalRemainingSec = 0;
-            } else {
-                const dur = nowInstant.until(targetInstant, { largestUnit: 'day', smallestUnit: 'second' });
-                days = dur.days;
-                hours = dur.hours;
-                minutes = dur.minutes;
-                seconds = dur.seconds;
-                totalRemainingSec = (days * 86400) + (hours * 3600) + (minutes * 60) + seconds;
+        if (targetZoned) {
+            try {
+                const nowZoned = globalThis.Temporal.Instant.fromEpochMilliseconds(nowEpochMs).toZonedDateTimeISO(tz);
+                if (globalThis.Temporal.ZonedDateTime.compare(nowZoned, targetZoned) >= 0) {
+                    totalRemainingSec = 0;
+                } else {
+                    const dur = nowZoned.until(targetZoned, { largestUnit: 'day', smallestUnit: 'second' });
+                    days = dur.days;
+                    hours = dur.hours;
+                    minutes = dur.minutes;
+                    seconds = dur.seconds;
+                    totalRemainingSec = Math.max(0, Math.floor((targetEpochMs - nowEpochMs) / 1000));
+                }
+            } catch {
+                targetZoned = null;
             }
-        } else if (!Number.isNaN(targetEpochMs)) {
-            totalRemainingSec = Math.max(0, Math.floor((targetEpochMs - (Date.now() + clockOffsetMs)) / 1000));
+        }
+
+        if (!targetZoned && Number.isFinite(targetEpochMs)) {
+            totalRemainingSec = Math.max(0, Math.floor((targetEpochMs - nowEpochMs) / 1000));
             days = Math.floor(totalRemainingSec / 86400);
             hours = Math.floor((totalRemainingSec % 86400) / 3600);
             minutes = Math.floor((totalRemainingSec % 3600) / 60);
             seconds = totalRemainingSec % 60;
         }
 
-        if (elDays) elDays.textContent = pad(days);
-        if (elHours) elHours.textContent = pad(hours);
-        if (elMinutes) elMinutes.textContent = pad(minutes);
-        if (elSeconds) elSeconds.textContent = pad(seconds);
+        updateDigit(elDays, 'd', days);
+        updateDigit(elHours, 'h', hours);
+        updateDigit(elMinutes, 'm', minutes);
+        updateDigit(elSeconds, 's', seconds);
+
+        if (progressEl && Number.isFinite(startEpochAttr) && Number.isFinite(targetEpochMs) && targetEpochMs > startEpochAttr) {
+            const pct = Math.min(100, Math.max(4, ((nowEpochMs - startEpochAttr) / (targetEpochMs - startEpochAttr)) * 100));
+            progressEl.style.width = `${pct.toFixed(1)}%`;
+        }
 
         if (totalRemainingSec <= 0) {
             if (elSummary) {
@@ -504,7 +698,7 @@
             return false;
         }
 
-        if (elSummary && seconds % 15 === 0) {
+        if (elSummary) {
             elSummary.textContent = 'Resuming in ' + formatReadableDuration(days, hours, minutes, seconds);
         }
         return true;

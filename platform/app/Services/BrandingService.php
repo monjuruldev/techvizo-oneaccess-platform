@@ -133,6 +133,29 @@ class BrandingService
     }
 
     /**
+     * Dynamic branding payload sent to connected WordPress / Laravel / Magento plugins & connectors.
+     *
+     * @return array<string, string>
+     */
+    public function connectorBranding(): array
+    {
+        $b = $this->resolve();
+
+        return [
+            'platform_name' => $b['platform_name'],
+            'organisation_name' => $b['organisation_name'],
+            'brand_tagline' => $b['tagline'],
+            'platform_logo_url' => ($b['has_custom_logo_light'] || $b['has_custom_logo_dark'])
+                ? url($b['has_custom_logo_light'] ? $b['logo_light_url'] : $b['logo_dark_url'])
+                : '',
+            'platform_logo_dark_url' => ($b['has_custom_logo_dark'] || $b['has_custom_logo_light'])
+                ? url($b['logo_dark_url'])
+                : '',
+            'platform_icon_url' => $b['has_custom_icon'] ? url($b['icon_url']) : '',
+        ];
+    }
+
+    /**
      * Store an uploaded custom logo or icon inside storage/app/brand/ (cPanel-safe without public/storage symlinks).
      *
      * @return array{url: string, version: string}

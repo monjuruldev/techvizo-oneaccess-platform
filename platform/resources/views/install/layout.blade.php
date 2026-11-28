@@ -153,10 +153,10 @@
 <body>
     <div class="shell">
         <header class="brand">
-            <img src="/brand/shieldpass-logo-dark.svg" alt="ShieldPass" style="height:40px;width:auto;margin:0 auto 12px;display:block;">
+            <img src="{{ $branding['logo_dark_url'] ?? '/brand/shieldpass-logo-dark.svg' }}" alt="{{ $branding['platform_name'] ?? 'ShieldPass' }}" style="height:40px;max-width:240px;width:auto;margin:0 auto 12px;display:block;object-fit:contain;">
             <small>Production Installer</small>
-            <h1>ShieldPass Platform Setup</h1>
-            <p>Passwordless WordPress, WooCommerce &amp; cPanel SSO Control Plane</p>
+            <h1>{{ $branding['platform_name'] ?? 'ShieldPass' }} Platform Setup</h1>
+            <p>{{ $branding['tagline'] ?? 'Passwordless WordPress, WooCommerce &amp; cPanel SSO Control Plane' }}</p>
         </header>
 
         <nav aria-label="Installation progress">

@@ -1157,11 +1157,47 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                 )}
 
                                 {maintForm.data.maintenance_mode === 'always' && (
-                                    <div className="space-y-2 rounded-xl border border-amber-200/80 bg-amber-50/50 p-4">
-                                        <label htmlFor="maint-manual-until" className="flex items-center gap-1.5 text-xs font-semibold text-amber-950">
-                                            <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                                            <span>Optional Countdown ETA (Expected Resume Date &amp; Time)</span>
-                                        </label>
+                                    <div className="space-y-2.5 rounded-xl border border-amber-200/80 bg-amber-50/50 p-4">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <label htmlFor="maint-manual-until" className="flex items-center gap-1.5 text-xs font-semibold text-amber-950">
+                                                <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                                                <span>Countdown ETA (Expected Resume Date &amp; Time)</span>
+                                            </label>
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                {[
+                                                    { label: '+30 min', mins: 30 },
+                                                    { label: '+1 hour', mins: 60 },
+                                                    { label: '+2 hours', mins: 120 },
+                                                    { label: '+4 hours', mins: 240 },
+                                                ].map((preset) => (
+                                                    <button
+                                                        key={preset.mins}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            try {
+                                                                const tz = maintForm.data.maintenance_timezone || 'UTC';
+                                                                const target = new Date(Date.now() + preset.mins * 60000);
+                                                                const parts = new Intl.DateTimeFormat('sv-SE', {
+                                                                    timeZone: tz,
+                                                                    year: 'numeric',
+                                                                    month: '2-digit',
+                                                                    day: '2-digit',
+                                                                    hour: '2-digit',
+                                                                    minute: '2-digit',
+                                                                    hour12: false,
+                                                                }).format(target).replace(' ', 'T').slice(0, 16);
+                                                                maintForm.setData('maintenance_manual_until', parts);
+                                                            } catch {
+                                                                // Fallback to local formatting
+                                                            }
+                                                        }}
+                                                        className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                                                    >
+                                                        {preset.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
                                         <input
                                             id="maint-manual-until"
                                             type="datetime-local"
@@ -1170,7 +1206,7 @@ export default function SystemSettingsIndex({ settings, wpRoles = {}, github, gi
                                             className="min-h-[38px] w-full max-w-sm rounded-xl border border-zinc-200 bg-white px-3 text-sm"
                                         />
                                         <p className="text-[11px] text-amber-900/80">
-                                            Leave blank if restoration time is unknown, or enter a target timestamp to show a live countdown on the maintenance page.
+                                            Pick an ETA (or click a quick preset above) to show a live countdown clock on the maintenance page. Leave blank for an open-ended maintenance window.
                                         </p>
                                         {maintForm.errors.maintenance_manual_until && (
                                             <p className="text-xs text-rose-600">{maintForm.errors.maintenance_manual_until}</p>

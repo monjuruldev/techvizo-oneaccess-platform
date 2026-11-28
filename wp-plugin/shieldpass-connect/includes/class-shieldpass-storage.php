@@ -329,6 +329,10 @@ class ShieldPass_Storage {
             'connected'                 => false,
             'platform_url'              => '',
             'platform_name'             => 'ShieldPass',
+            'brand_tagline'             => '',
+            'platform_logo_url'         => '',
+            'platform_logo_dark_url'    => '',
+            'platform_icon_url'         => '',
             'site_key'                  => '',
             'site_secret_enc'           => '',
             'confirm_endpoint'          => '',
@@ -370,6 +374,36 @@ class ShieldPass_Storage {
 
     public static function save_settings( array $settings ) {
         update_option( SHIELDPASS_CONNECT_OPTION_KEY, $settings, false );
+    }
+
+    /**
+     * Synchronize dynamic white-label platform name, tagline, and logo URLs sent by the control plane.
+     *
+     * @param array<string, mixed> $settings
+     * @param array<string, mixed> $payload
+     */
+    public static function apply_remote_branding( array &$settings, array $payload ) {
+        if ( isset( $payload['platform_name'] ) && trim( (string) $payload['platform_name'] ) !== '' ) {
+            $settings['platform_name'] = sanitize_text_field( (string) $payload['platform_name'] );
+        }
+        if ( array_key_exists( 'brand_tagline', $payload ) ) {
+            $settings['brand_tagline'] = sanitize_text_field( (string) $payload['brand_tagline'] );
+        }
+        if ( array_key_exists( 'platform_logo_url', $payload ) ) {
+            $settings['platform_logo_url'] = $payload['platform_logo_url'] !== ''
+                ? esc_url_raw( (string) $payload['platform_logo_url'] )
+                : '';
+        }
+        if ( array_key_exists( 'platform_logo_dark_url', $payload ) ) {
+            $settings['platform_logo_dark_url'] = $payload['platform_logo_dark_url'] !== ''
+                ? esc_url_raw( (string) $payload['platform_logo_dark_url'] )
+                : '';
+        }
+        if ( array_key_exists( 'platform_icon_url', $payload ) ) {
+            $settings['platform_icon_url'] = $payload['platform_icon_url'] !== ''
+                ? esc_url_raw( (string) $payload['platform_icon_url'] )
+                : '';
+        }
     }
 
     /**

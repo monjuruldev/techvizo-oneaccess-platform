@@ -1,1 +1,0 @@
-import{t as e}from"./AuthPortal-Bfne4dPN.js";import{t}from"./app-ThmaL3_X.js";var n=t();function r({platformName:t}){return(0,n.jsx)(e,{platformName:t,initialMode:`register`})}export{r as default};

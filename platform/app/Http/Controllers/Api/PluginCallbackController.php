@@ -135,8 +135,8 @@ class PluginCallbackController extends Controller
             'default_wp_role' => $website->default_wp_role,
             'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
             'platform_url' => rtrim((string) config('app.url'), '/'),
-            'platform_name' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name')),
             'confirm_endpoint' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
+            ...app(\App\Services\BrandingService::class)->connectorBranding(),
         ]);
     }
 
@@ -352,8 +352,8 @@ class PluginCallbackController extends Controller
             'default_wp_role' => $website->default_wp_role,
             'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
             'platform_url' => rtrim((string) config('app.url'), '/'),
-            'platform_name' => SystemSetting::getValue('platform_name', config('shieldpass.platform_name')),
             'confirm_endpoint' => rtrim((string) config('app.url'), '/').'/api/v1/plugin/confirm-login',
+            ...app(\App\Services\BrandingService::class)->connectorBranding(),
         ]);
     }
 
@@ -448,6 +448,7 @@ class PluginCallbackController extends Controller
             'connection_status' => $resolved->connection_status,
             'wp_security_policy' => $this->wpSecurity->toPluginPayload($resolved),
             'server_time' => time(),
+            ...app(\App\Services\BrandingService::class)->connectorBranding(),
         ]);
     }
 
@@ -618,6 +619,7 @@ class PluginCallbackController extends Controller
             'status' => 'ok',
             'wp_security_policy' => $this->wpSecurity->toPluginPayload($website),
             'server_time' => time(),
+            ...app(\App\Services\BrandingService::class)->connectorBranding(),
         ]);
     }
 

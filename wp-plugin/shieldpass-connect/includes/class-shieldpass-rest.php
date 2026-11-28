@@ -213,8 +213,8 @@ class ShieldPass_REST {
         if ( ! empty( $params['platform_url'] ) ) {
             $settings['platform_url'] = esc_url_raw( (string) $params['platform_url'] );
         }
-        if ( ! empty( $params['platform_name'] ) ) {
-            $settings['platform_name'] = sanitize_text_field( (string) $params['platform_name'] );
+        if ( is_array( $params ) ) {
+            ShieldPass_Storage::apply_remote_branding( $settings, $params );
         }
         if ( ! empty( $params['callback_confirm_url'] ) ) {
             $settings['confirm_endpoint'] = esc_url_raw( (string) $params['callback_confirm_url'] );
@@ -241,6 +241,9 @@ class ShieldPass_REST {
 
         $settings                      = ShieldPass_Storage::get_settings();
         $settings['last_heartbeat_at'] = gmdate( 'c' );
+        if ( is_array( $params ) ) {
+            ShieldPass_Storage::apply_remote_branding( $settings, $params );
+        }
         ShieldPass_Storage::save_settings( $settings );
 
         if ( is_array( $params ) && ! empty( $params['wp_security_policy'] ) && is_array( $params['wp_security_policy'] ) ) {

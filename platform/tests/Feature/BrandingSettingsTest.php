@@ -340,5 +340,21 @@ class BrandingSettingsTest extends TestCase
         $this->get($resolvedBoth['logo_dark_url'])
             ->assertOk()
             ->assertHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+
+        // Connector branding payload used by WP plugin & connectors reflects uploaded branding dynamically
+        $this->actingAs($superAdmin)->put('/settings', [
+            'platform_name' => 'ShieldPax',
+            'organisation_name' => 'ShieldPax Security',
+            'brand_tagline' => 'One Click. Every Website. Securely',
+            'enforce_2fa_all' => false,
+            'enforce_2fa_admins' => false,
+            'audit_retention_days' => 90,
+        ])->assertRedirect();
+
+        $connectorBrand = app(BrandingService::class)->connectorBranding();
+        $this->assertSame('ShieldPax', $connectorBrand['platform_name']);
+        $this->assertSame('One Click. Every Website. Securely', $connectorBrand['brand_tagline']);
+        $this->assertStringContainsString('/brand/asset/logo_dark', $connectorBrand['platform_logo_url']);
+        $this->assertStringContainsString('/brand/asset/icon', $connectorBrand['platform_icon_url']);
     }
 }

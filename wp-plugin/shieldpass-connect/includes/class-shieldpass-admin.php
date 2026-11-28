@@ -266,7 +266,7 @@ class ShieldPass_Admin {
         $settings                             = ShieldPass_Storage::get_settings();
         $settings['connected']                = true;
         $settings['platform_url']             = esc_url_raw( (string) ( $body['platform_url'] ?? $platform_url ) );
-        $settings['platform_name']            = sanitize_text_field( (string) ( $body['platform_name'] ?? 'ShieldPass' ) );
+        ShieldPass_Storage::apply_remote_branding( $settings, is_array( $body ) ? $body : array() );
         $settings['site_key']                 = sanitize_text_field( (string) $body['site_key'] );
         $settings['confirm_endpoint']         = esc_url_raw( (string) ( $body['confirm_endpoint'] ?? '' ) );
         $settings['default_wp_user_id']       = isset( $body['default_wp_user_id'] ) ? absint( $body['default_wp_user_id'] ) : ( $default_wp_user ? absint( $default_wp_user['id'] ) : 0 );
@@ -945,9 +945,15 @@ class ShieldPass_Admin {
             <div class="sp-shell">
                 <!-- Left Minimalist Navigation Sidebar -->
                 <aside class="sp-sidebar">
+                    <?php
+                    $sp_brand_name = ! empty( $settings['platform_name'] ) ? (string) $settings['platform_name'] : 'ShieldPass';
+                    $sp_logo_url   = ! empty( $settings['platform_logo_url'] )
+                        ? (string) $settings['platform_logo_url']
+                        : ( SHIELDPASS_CONNECT_URL . 'assets/shieldpass-logo-light.svg' );
+                    ?>
                     <div class="sp-brand" style="display:block;padding:18px 18px 14px;">
-                        <img src="<?php echo esc_url( SHIELDPASS_CONNECT_URL . 'assets/shieldpass-logo-light.svg' ); ?>" alt="ShieldPass" style="height:28px;width:auto;display:block;max-width:100%;" />
-                        <div class="sp-brand-sub" style="margin-top:6px;">ShieldPass Connect • v<?php echo esc_html( SHIELDPASS_CONNECT_VERSION ); ?></div>
+                        <img src="<?php echo esc_url( $sp_logo_url ); ?>" alt="<?php echo esc_attr( $sp_brand_name ); ?>" style="height:28px;width:auto;display:block;max-width:100%;object-fit:contain;" />
+                        <div class="sp-brand-sub" style="margin-top:6px;"><?php echo esc_html( $sp_brand_name ); ?> Connect • v<?php echo esc_html( SHIELDPASS_CONNECT_VERSION ); ?></div>
                     </div>
 
                     <div class="sp-status-pill <?php echo $is_connected ? 'is-connected' : 'is-disconnected'; ?>">
