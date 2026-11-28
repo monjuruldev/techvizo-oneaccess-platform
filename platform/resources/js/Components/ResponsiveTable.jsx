@@ -19,9 +19,9 @@ export default function ResponsiveTable({ caption, headers, emptyText = 'No reco
                 </caption>
                 <thead className="bg-slate-50 text-xs font-semibold tracking-wider text-slate-600 uppercase">
                     <tr>
-                        {headers.map((header) => (
+                        {headers.map((header, idx) => (
                             <th
-                                key={header}
+                                key={typeof header === 'string' ? header : `col-${idx}`}
                                 scope="col"
                                 className="border-b border-slate-200 px-4 py-3 text-left whitespace-nowrap"
                             >

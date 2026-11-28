@@ -73,6 +73,9 @@ export default function CompaniesIndex({
     const [rotatingCompany, setRotatingCompany] = useState(null);
     const [deletingCompany, setDeletingCompany] = useState(null);
     const [deleting, setDeleting] = useState(false);
+    const [selectedIds, setSelectedIds] = useState([]);
+    const [showBulkDelete, setShowBulkDelete] = useState(false);
+    const [bulkDeleting, setBulkDeleting] = useState(false);
     const [copiedId, setCopiedId] = useState(null);
 
     const { values: f, isFiltering, updateInstant, updateDebounced, reset, dispatch } = useLiveFilter('/companies', {
@@ -236,13 +239,50 @@ export default function CompaniesIndex({
 
     const handleDelete = () => {
         if (!deletingCompany || deleting) return;
-        router.delete(`/companies/${deletingCompany.id}`, {
+        const targetId = deletingCompany.id;
+        router.delete(`/companies/${targetId}`, {
+            data: { force: true },
             preserveScroll: true,
             onStart: () => setDeleting(true),
-            onSuccess: () => setDeletingCompany(null),
+            onSuccess: () => {
+                setDeletingCompany(null);
+                setSelectedIds((prev) => prev.filter((id) => id !== targetId));
+            },
             onFinish: () => setDeleting(false),
         });
     };
+
+    const companyRows = companies?.data || [];
+    const visibleIds = companyRows.map((c) => c.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+
+    const toggleSelectAll = () => {
+        if (allSelected) {
+            setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+        } else {
+            setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+        }
+    };
+
+    const toggleSelectOne = (id) => {
+        setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    };
+
+    const handleBulkDelete = () => {
+        if (bulkDeleting || selectedIds.length === 0) return;
+        router.delete('/companies/bulk', {
+            data: { ids: selectedIds, force: true },
+            preserveScroll: true,
+            onStart: () => setBulkDeleting(true),
+            onSuccess: () => {
+                setShowBulkDelete(false);
+                setSelectedIds([]);
+            },
+            onFinish: () => setBulkDeleting(false),
+        });
+    };
+
+    const selectedCompanies = companyRows.filter((c) => selectedIds.includes(c.id));
 
     const copyApiKey = async (company) => {
         if (!company?.api_key) return;
@@ -285,6 +325,16 @@ export default function CompaniesIndex({
             actions={
                 canManageCompanies && (
                     <div className="flex flex-wrap items-center justify-end gap-2">
+                        {selectedIds.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setShowBulkDelete(true)}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-rose-600 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-700"
+                            >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Delete Selected ({selectedIds.length})</span>
+                            </button>
+                        )}
                         <button
                             type="button"
                             onClick={() => setShowCsvImport(true)}
@@ -703,10 +753,47 @@ export default function CompaniesIndex({
                 </div>
             </FilterDrawer>
 
+            {canManageCompanies && selectedIds.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50/80 px-4 py-2.5 text-xs text-rose-950">
+                    <span className="font-semibold">
+                        {selectedIds.length} company workspace{selectedIds.length === 1 ? '' : 's'} marked for deletion
+                    </span>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setSelectedIds([])}
+                            className="min-h-[32px] rounded-lg border border-zinc-200 bg-white px-3 font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Clear
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setShowBulkDelete(true)}
+                            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-rose-600 px-3 font-semibold text-white hover:bg-rose-700"
+                        >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Delete Selected ({selectedIds.length})</span>
+                        </button>
+                    </div>
+                </div>
+            )}
+
             {/* Companies Table */}
             <ResponsiveTable
                 caption="Registered tenant companies"
                 headers={[
+                    ...(canManageCompanies
+                        ? [
+                              <input
+                                  key="select-all-companies"
+                                  type="checkbox"
+                                  aria-label="Select all companies on this page"
+                                  checked={allSelected}
+                                  onChange={toggleSelectAll}
+                                  className="h-4 w-4 rounded border-zinc-300 text-zinc-950 focus:ring-zinc-900"
+                              />,
+                          ]
+                        : []),
                     'Company',
                     'Status',
                     'Resources & Limits',
@@ -714,11 +801,22 @@ export default function CompaniesIndex({
                     'Created',
                     'Actions',
                 ]}
-                isEmpty={(companies?.data || []).length === 0}
+                isEmpty={companyRows.length === 0}
                 emptyText="No companies have been created yet. Click 'New Company' to onboard your first tenant organization."
             >
-                {(companies?.data || []).map((company) => (
-                    <tr key={company.id} className="hover:bg-zinc-50/70">
+                {companyRows.map((company) => (
+                    <tr key={company.id} className={selectedIds.includes(company.id) ? 'bg-sky-50/70' : 'hover:bg-zinc-50/70'}>
+                        {canManageCompanies && (
+                            <td data-label="Select" className="w-10 px-4 py-3.5 align-top">
+                                <input
+                                    type="checkbox"
+                                    aria-label={`Select ${company.name}`}
+                                    checked={selectedIds.includes(company.id)}
+                                    onChange={() => toggleSelectOne(company.id)}
+                                    className="mt-1 h-4 w-4 rounded border-zinc-300 text-zinc-950 focus:ring-zinc-900"
+                                />
+                            </td>
+                        )}
                         <td data-label="Company" className="px-4 py-3.5 align-top">
                             <div className="flex items-start gap-3">
                                 <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-200/80 bg-sky-50 text-sky-700">
@@ -1501,7 +1599,7 @@ export default function CompaniesIndex({
                 open={Boolean(deletingCompany)}
                 onClose={() => setDeletingCompany(null)}
                 title={`Delete ${deletingCompany?.name || 'Company'}?`}
-                description="Companies can only be deleted once all branches, users, projects, and websites have been removed or reassigned."
+                description="Deleting permanently removes this company and its exclusive branches, tenant-only users, projects, and websites."
                 maxWidth="max-w-md"
             >
                 <div className="space-y-4">
@@ -1510,10 +1608,10 @@ export default function CompaniesIndex({
                         deletingCompany?.projects_count > 0 ||
                         deletingCompany?.websites_count > 0) && (
                         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                            This company still holds <strong>{deletingCompany.branches_count} branch(es)</strong>,{' '}
-                            <strong>{deletingCompany.users_count} user(s)</strong>,{' '}
-                            <strong>{deletingCompany.projects_count} project(s)</strong>, and{' '}
-                            <strong>{deletingCompany.websites_count} website(s)</strong>.
+                            This will also remove <strong>{deletingCompany.branches_count} branch(es)</strong>,{' '}
+                            <strong>{deletingCompany.projects_count} project(s)</strong>,{' '}
+                            <strong>{deletingCompany.websites_count} website(s)</strong>, and exclusive users across{' '}
+                            <strong>{deletingCompany.users_count} assigned account(s)</strong>. Shared multi-company accounts remain active.
                         </div>
                     )}
                     <div className="flex justify-end gap-2">
@@ -1532,6 +1630,45 @@ export default function CompaniesIndex({
                             className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                         >
                             {deleting ? 'Deleting…' : 'Delete Company'}
+                        </button>
+                    </div>
+                </div>
+            </ModalDialog>
+
+            {/* Bulk Delete Selected Companies Modal */}
+            <ModalDialog
+                open={showBulkDelete}
+                onClose={() => setShowBulkDelete(false)}
+                title={`Delete ${selectedIds.length} Selected Compan${selectedIds.length === 1 ? 'y' : 'ies'}?`}
+                description="This permanently removes all marked companies along with their exclusive branches, tenant-only users, projects, and websites."
+                maxWidth="max-w-md"
+            >
+                <div className="space-y-4">
+                    {selectedCompanies.length > 0 && (
+                        <div className="max-h-44 overflow-y-auto rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
+                            {selectedCompanies.map((c) => (
+                                <p key={c.id}>
+                                    <strong>{c.name}</strong> ({c.code}) — {c.branches_count} branch(es), {c.users_count} user(s), {c.websites_count} website(s)
+                                </p>
+                            ))}
+                        </div>
+                    )}
+                    <div className="flex justify-end gap-2">
+                        <button
+                            type="button"
+                            autoFocus
+                            onClick={() => setShowBulkDelete(false)}
+                            className="min-h-[38px] rounded-xl border border-zinc-200 bg-white px-4 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            disabled={bulkDeleting}
+                            onClick={handleBulkDelete}
+                            className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                        >
+                            {bulkDeleting ? 'Deleting…' : `Delete Selected (${selectedIds.length})`}
                         </button>
                     </div>
                 </div>

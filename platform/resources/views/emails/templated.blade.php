@@ -26,7 +26,7 @@
                         <table role="presentation" cellspacing="0" cellpadding="0">
                             <tr>
                                 <td style="padding-right:10px;vertical-align:middle;">
-                                    <img src="{{ $branding['email_icon_url'] ?? url('/brand/shieldpax-icon-256.png') }}" alt="{{ $emailName }}" width="34" height="34" style="display:block;width:34px;height:34px;max-width:34px;max-height:34px;border-radius:8px;border:0;object-fit:contain;">
+                                    <img src="{{ $branding['email_icon_url'] ?? url('/brand/shieldpax-icon-email.png') }}" alt="{{ $emailName }}" width="34" height="34" style="display:block;width:34px;height:34px;max-width:34px;max-height:34px;border-radius:8px;border:0;">
                                 </td>
                                 <td style="vertical-align:middle;line-height:1.15;">
                                     <div style="font-family:'Outfit','Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:19px;font-weight:800;letter-spacing:-0.03em;color:#ffffff;">

@@ -2326,6 +2326,45 @@ class ShieldPaxPlatformTest extends TestCase
             ->assertRedirect()
             ->assertSessionHas('success');
         $this->assertNull(Company::query()->find($emptyCo->id));
+
+        // 5. Force delete removes a populated company & its branches/users cleanly, and bulk delete removes multiple
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->delete("/companies/{$acme->id}", ['force' => true])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $this->assertNull(Company::query()->find($acme->id));
+        $this->assertNull(Branch::query()->find($acmeBranch->id));
+        $this->assertNotNull(User::query()->find($superAdmin->id));
+
+        $bulkA = Company::query()->create([
+            'name' => 'Bulk One',
+            'code' => 'BULK-ONE',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        $bulkB = Company::query()->create([
+            'name' => 'Bulk Two',
+            'code' => 'BULK-TWO',
+            'status' => Company::STATUS_ACTIVE,
+            'registration_key' => 'sp_creg_'.bin2hex(random_bytes(16)),
+        ]);
+        Branch::query()->create([
+            'company_id' => $bulkB->id,
+            'name' => 'Bulk Branch',
+            'code' => 'BULK-BR',
+            'status' => Branch::STATUS_ACTIVE,
+            'registration_key' => 'sp_breg_'.bin2hex(random_bytes(16)),
+        ]);
+
+        $this->actingAs($superAdmin)->withSession(['shieldpass_2fa_verified' => true])
+            ->delete('/companies/bulk', [
+                'ids' => [$bulkA->id, $bulkB->id],
+                'force' => true,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $this->assertNull(Company::query()->find($bulkA->id));
+        $this->assertNull(Company::query()->find($bulkB->id));
     }
 
     public function test_strict_cross_company_data_isolation_between_companies_and_server_filtering(): void

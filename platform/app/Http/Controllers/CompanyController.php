@@ -7,8 +7,12 @@ use App\Models\Branch;
 use App\Models\Company;
 use App\Models\CompanyRegistration;
 use App\Models\Project;
+use App\Models\SiteUnlockTombstone;
+use App\Models\SupportTicket;
 use App\Models\User;
+use App\Models\UserWorkspaceMembership;
 use App\Models\Website;
+use App\Models\WorkspaceInvitation;
 use App\Services\AuditLogger;
 use App\Services\CodeUniquenessService;
 use App\Services\WpSecurityPolicyService;
@@ -657,27 +661,217 @@ class CompanyController extends Controller
         $actor = $request->user();
         abort_unless($actor->hasPermission('companies.manage') && $actor->hasGlobalCompanyScope(), 403);
 
+        $force = $request->boolean('force');
+        $result = $this->deleteCompanyWithRelations($company, $actor, $force);
+
+        if (! $result['deleted']) {
+            return back()->with('error', $result['error'] ?? "Could not delete company '{$company->name}'.");
+        }
+
+        $summary = $result['summary'];
+        $this->audit->log(
+            'company',
+            'company.deleted',
+            "Deleted company {$summary['name']} ({$summary['code']}).",
+            [
+                'actor_id' => $actor->id,
+                'metadata' => $summary,
+            ],
+            'warning',
+            'success',
+            $request
+        );
+
+        return redirect()->route('companies.index')->with('success', "Company '{$summary['name']}' deleted.");
+    }
+
+    public function bulkDestroy(Request $request): RedirectResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->hasPermission('companies.manage') && $actor->hasGlobalCompanyScope(), 403);
+
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'exists:companies,id'],
+            'force' => ['sometimes', 'boolean'],
+        ]);
+
+        $force = array_key_exists('force', $validated) ? (bool) $validated['force'] : true;
+        $companies = Company::query()->whereIn('id', array_unique($validated['ids']))->get();
+
+        $deletedCount = 0;
+        $deletedNames = [];
+        $blockedErrors = [];
+
+        foreach ($companies as $company) {
+            $result = $this->deleteCompanyWithRelations($company, $actor, $force);
+            if ($result['deleted']) {
+                $deletedCount++;
+                $deletedNames[] = $result['summary']['name'];
+            } elseif (! empty($result['error'])) {
+                $blockedErrors[] = $result['error'];
+            }
+        }
+
+        if ($deletedCount > 0) {
+            $this->audit->log(
+                'company',
+                'company.bulk_deleted',
+                "Deleted {$deletedCount} company workspace(s): ".implode(', ', array_slice($deletedNames, 0, 10)).'.',
+                [
+                    'actor_id' => $actor->id,
+                    'metadata' => [
+                        'deleted_count' => $deletedCount,
+                        'deleted_names' => $deletedNames,
+                    ],
+                ],
+                'warning',
+                'success',
+                $request
+            );
+        }
+
+        if ($deletedCount === 0 && $blockedErrors !== []) {
+            return back()->with('error', $blockedErrors[0]);
+        }
+
+        $message = "Deleted {$deletedCount} company workspace(s).";
+        if ($blockedErrors !== []) {
+            $message .= ' '.implode(' ', $blockedErrors);
+        }
+
+        return redirect()->route('companies.index')->with($blockedErrors === [] ? 'success' : 'warning', $message);
+    }
+
+    /**
+     * Delete a company safely; when $force is true, atomically removes its exclusive branches,
+     * tenant-only users, projects, websites, invitations, and memberships while preserving shared/server accounts.
+     *
+     * @return array{deleted: bool, error: ?string, summary: array<string, int|string>}
+     */
+    private function deleteCompanyWithRelations(Company $company, User $actor, bool $force): array
+    {
         $branchesCount = $company->branches()->count();
         $usersCount = $company->users()->count();
         $projectsCount = $company->projects()->count();
         $websitesCount = $company->websites()->count();
 
-        if ($branchesCount > 0 || $usersCount > 0 || $projectsCount > 0 || $websitesCount > 0) {
-            return back()->with(
-                'error',
-                "Cannot delete company '{$company->name}' while it still has {$branchesCount} branch(es), {$usersCount} user(s), {$projectsCount} project(s), and {$websitesCount} website(s). Reassign or remove them first."
-            );
+        if (! $force && ($branchesCount > 0 || $usersCount > 0 || $projectsCount > 0 || $websitesCount > 0)) {
+            return [
+                'deleted' => false,
+                'error' => "Cannot delete company '{$company->name}' while it still has {$branchesCount} branch(es), {$usersCount} user(s), {$projectsCount} project(s), and {$websitesCount} website(s). Reassign or remove them first.",
+                'summary' => [],
+            ];
         }
 
         $name = $company->name;
         $code = $company->code;
-        $company->delete();
 
-        $this->audit->log('company', 'company.deleted', "Deleted empty company {$name} ({$code}).", [
-            'actor_id' => $actor->id,
-        ], 'warning', 'success', $request);
+        DB::transaction(function () use ($company, $actor): void {
+            $companyId = $company->id;
 
-        return redirect()->route('companies.index')->with('success', "Company '{$name}' deleted.");
+            // 1. Terminate active DB sessions for users exclusively tied to this company
+            if (config('session.driver') === 'database') {
+                $companyUserIds = User::query()
+                    ->where('company_id', $companyId)
+                    ->where('id', '!=', $actor->id)
+                    ->pluck('id');
+                if ($companyUserIds->isNotEmpty()) {
+                    DB::table(config('session.table', 'sessions'))
+                        ->whereIn('user_id', $companyUserIds)
+                        ->delete();
+                }
+            }
+
+            // 2. Preserve WP unlock tombstones and remove websites scoped to this company
+            $websites = Website::query()->where('company_id', $companyId)->get();
+            foreach ($websites as $website) {
+                try {
+                    $secret = $website->site_secret;
+                    if (is_string($website->site_key) && $website->site_key !== '' && is_string($secret) && $secret !== '') {
+                        SiteUnlockTombstone::query()->updateOrCreate(
+                            ['site_key' => $website->site_key],
+                            ['site_secret' => $secret, 'expires_at' => now()->addDays(90)]
+                        );
+                    }
+                } catch (\Throwable) {
+                    // Best-effort tombstone persistence
+                }
+                $website->delete();
+            }
+
+            // 3. Remove workspace invitations & memberships tied to this company
+            if (Schema::hasTable('workspace_invitations')) {
+                WorkspaceInvitation::query()->where('company_id', $companyId)->delete();
+            }
+            if (Schema::hasTable('user_workspace_memberships')) {
+                UserWorkspaceMembership::query()->where('company_id', $companyId)->delete();
+            }
+
+            // 4. Clean up or re-home users whose primary company_id points here
+            $primaryUsers = User::query()->where('company_id', $companyId)->get();
+            foreach ($primaryUsers as $user) {
+                if ($user->id === $actor->id || $user->isServerScoped()) {
+                    $user->forceFill(['company_id' => null, 'branch_id' => null])->save();
+
+                    continue;
+                }
+
+                $alternateMembership = Schema::hasTable('user_workspace_memberships')
+                    ? UserWorkspaceMembership::query()
+                        ->where('user_id', $user->id)
+                        ->where('is_active', true)
+                        ->where('company_id', '!=', $companyId)
+                        ->orderBy('id')
+                        ->first()
+                    : null;
+
+                if ($alternateMembership) {
+                    $user->forceFill([
+                        'company_id' => $alternateMembership->company_id,
+                        'branch_id' => $alternateMembership->branch_id,
+                        'role' => $alternateMembership->role ?: $user->role,
+                    ])->save();
+                } else {
+                    $user->delete();
+                }
+            }
+
+            // Also detach any user whose branch_id belongs to a branch of this company
+            $branchIds = Branch::query()->where('company_id', $companyId)->pluck('id');
+            if ($branchIds->isNotEmpty()) {
+                User::query()->whereIn('branch_id', $branchIds)->update(['branch_id' => null]);
+            }
+
+            // 5. Preserve audit logs & support tickets while detaching deleted tenant references
+            ActivityLog::query()->where('company_id', $companyId)->update([
+                'company_id' => null,
+                'branch_id' => null,
+                'project_id' => null,
+            ]);
+            if (Schema::hasTable('support_tickets')) {
+                SupportTicket::query()->where('company_id', $companyId)->update(['company_id' => null]);
+            }
+
+            // 6. Remove projects, branches, and the company record
+            Project::query()->where('company_id', $companyId)->delete();
+            Branch::query()->where('company_id', $companyId)->delete();
+            $company->delete();
+        });
+
+        return [
+            'deleted' => true,
+            'error' => null,
+            'summary' => [
+                'name' => $name,
+                'code' => $code,
+                'branches_removed' => $branchesCount,
+                'users_affected' => $usersCount,
+                'projects_removed' => $projectsCount,
+                'websites_removed' => $websitesCount,
+            ],
+        ];
     }
 
     private function terminateCompanySessions(Company $company): int

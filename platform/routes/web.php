@@ -114,6 +114,7 @@ Route::middleware(['auth', 'active', 'two_factor'])->group(function (): void {
         Route::post('/companies/{company}/suspend', [CompanyController::class, 'suspend'])->name('companies.suspend');
         Route::post('/companies/{company}/activate', [CompanyController::class, 'activate'])->name('companies.activate');
         Route::post('/companies/{company}/rotate-key', [CompanyController::class, 'rotateApiKey'])->name('companies.rotate-key');
+        Route::delete('/companies/bulk', [CompanyController::class, 'bulkDestroy'])->name('companies.bulk-destroy');
         Route::delete('/companies/{company}', [CompanyController::class, 'destroy'])->name('companies.destroy');
     });
 

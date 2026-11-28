@@ -1429,15 +1429,15 @@ export default function CompaniesShow({
                 open={showDelete}
                 onClose={() => setShowDelete(false)}
                 title={`Delete ${company.name}?`}
-                description="A company can only be deleted once all of its branches, users, projects, and websites have been reassigned or removed."
+                description="Deleting permanently removes this company and its exclusive branches, tenant-only users, projects, and websites."
                 maxWidth="max-w-md"
             >
                 <div className="space-y-4">
                     {isNonEmpty && (
                         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                            This company currently holds <strong>{company.branches_count} branch(es)</strong>,{' '}
-                            <strong>{company.users_count} user(s)</strong>, <strong>{company.projects_count} project(s)</strong>, and{' '}
-                            <strong>{company.websites_count} website(s)</strong>. Reassign or remove them before deleting.
+                            This will also remove <strong>{company.branches_count} branch(es)</strong>,{' '}
+                            <strong>{company.projects_count} project(s)</strong>, <strong>{company.websites_count} website(s)</strong>, and{' '}
+                            exclusive users in <strong>{company.users_count} assigned account(s)</strong>. Shared multi-company accounts remain active.
                         </div>
                     )}
                     <div className="flex justify-end gap-2">
@@ -1450,13 +1450,14 @@ export default function CompaniesShow({
                             onClick={() => {
                                 if (deleting) return;
                                 router.delete(`/companies/${company.id}`, {
+                                    data: { force: true },
                                     onStart: () => setDeleting(true),
                                     onFinish: () => setDeleting(false),
                                 });
                             }}
                             className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
                         >
-                            {deleting ? 'Deleting…' : 'Delete Company'}
+                            {deleting ? 'Deleting…' : isNonEmpty ? 'Delete Company & Data' : 'Delete Company'}
                         </button>
                     </div>
                 </div>

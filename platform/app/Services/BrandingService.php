@@ -165,6 +165,10 @@ class BrandingService
         $defaultFaviconUrl = $isShieldPax ? $defaultIconUrl : $this->baseUrl('/favicon.svg');
         $defaultLogoLightUrl = $this->baseUrl('/brand/shieldpax-logo-light.svg');
         $defaultLogoDarkUrl = $this->baseUrl('/brand/shieldpax-logo-dark.svg');
+        $iconMime = $this->assetMimeType(self::SLOT_ICON, 'image/svg+xml');
+        $emailIconUrl = ($customIcon !== null && $iconMime !== 'image/svg+xml')
+            ? url($customIcon)
+            : $this->versionedPublicAssetUrl('/brand/shieldpax-icon-email.png');
 
         return [
             'platform_name' => $platformName,
@@ -179,15 +183,24 @@ class BrandingService
             'has_builtin_lockup' => ! $useTextLogo && $isShieldPax,
             'icon_url' => $customIcon ?? $defaultIconUrl,
             'favicon_url' => $customIcon ?? $defaultFaviconUrl,
-            'favicon_mime' => $this->assetMimeType(self::SLOT_ICON, 'image/svg+xml'),
+            'favicon_mime' => $iconMime,
             'apple_touch_url' => $customIcon ?? ($isShieldPax ? $this->baseUrl('/brand/shieldpax-icon-256.png') : $this->baseUrl('/apple-touch-icon.png')),
             'logo_light_url' => $customLogoLight ?? $defaultLogoLightUrl,
             'logo_dark_url' => $customLogoDark ?? $customLogoLight ?? $defaultLogoDarkUrl,
             'raw_logo_dark_url' => $customLogoDark ?? $defaultLogoDarkUrl,
             'email_logo_light_url' => url($customLogoLight ?? $customLogoDark ?? '/brand/shieldpax-logo-light.png'),
             'email_logo_dark_url' => url($customLogoDark ?? $customLogoLight ?? '/brand/shieldpax-logo-dark.png'),
-            'email_icon_url' => url($customIcon ?? '/brand/shieldpax-icon-256.png'),
+            'email_icon_url' => $emailIconUrl,
         ];
+    }
+
+    private function versionedPublicAssetUrl(string $relativePath): string
+    {
+        $clean = '/'.ltrim($relativePath, '/');
+        $fullPath = public_path(ltrim($relativePath, '/'));
+        $hash = is_file($fullPath) ? substr((string) @md5_file($fullPath), 0, 8) : '1';
+
+        return url($clean.'?v='.$hash);
     }
 
     /**

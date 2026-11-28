@@ -459,5 +459,20 @@ class BrandingSettingsTest extends TestCase
         $restored = app(BrandingService::class)->resolve();
         $this->assertFalse($restored['use_text_logo']);
         $this->assertTrue($restored['has_builtin_lockup']);
+        $this->assertStringContainsString('/brand/shieldpax-icon-email.png?v=', $restored['email_icon_url']);
+
+        // Even when a custom SVG icon is uploaded, email_icon_url serves a full raster PNG icon for email clients
+        $svgIcon = UploadedFile::fake()->createWithContent(
+            'custom-icon.svg',
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="28" fill="#09090b"/></svg>'
+        );
+        $this->actingAs($superAdmin)->post('/settings/brand-asset', [
+            'slot' => BrandingService::SLOT_ICON,
+            'file' => $svgIcon,
+        ])->assertRedirect();
+
+        $withSvgIcon = app(BrandingService::class)->resolve();
+        $this->assertTrue($withSvgIcon['has_custom_icon']);
+        $this->assertStringContainsString('/brand/shieldpax-icon-email.png?v=', $withSvgIcon['email_icon_url']);
     }
 }
