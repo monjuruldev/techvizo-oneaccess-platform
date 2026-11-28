@@ -133,15 +133,16 @@ class ShieldPass_Storage {
      *
      * @return array<int, array<string, mixed>>
      */
-    public static function unsynced_logs( $after_id = 0, $limit = 50 ) {
+    public static function unsynced_logs( $after_id = 0, $limit = 50, $through_id = PHP_INT_MAX ) {
         global $wpdb;
         $table = self::logs_table();
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery
         $rows = $wpdb->get_results(
             $wpdb->prepare(
-                "SELECT * FROM {$table} WHERE id > %d ORDER BY id ASC LIMIT %d",
+                "SELECT * FROM {$table} WHERE id > %d AND id <= %d ORDER BY id ASC LIMIT %d",
                 absint( $after_id ),
+                absint( $through_id ),
                 max( 1, min( 100, absint( $limit ) ) )
             )
         );
@@ -284,6 +285,23 @@ class ShieldPass_Storage {
                 "SELECT COUNT(*) FROM {$table} WHERE status = 'failure' AND created_at >= %s",
                 $cutoff
             )
+        );
+    }
+
+    public static function sync_log_window() {
+        global $wpdb;
+        $table = self::logs_table();
+        $settings = self::get_settings();
+        $after = absint( $settings['last_synced_log_id'] ?? 0 );
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+        $window = $wpdb->get_row( $wpdb->prepare(
+            "SELECT COUNT(*) AS log_count, MAX(id) AS last_id FROM {$table} WHERE id > %d",
+            $after
+        ), ARRAY_A );
+
+        return array(
+            'count' => (int) ( $window['log_count'] ?? 0 ),
+            'last_id' => (int) ( $window['last_id'] ?? $after ),
         );
     }
 

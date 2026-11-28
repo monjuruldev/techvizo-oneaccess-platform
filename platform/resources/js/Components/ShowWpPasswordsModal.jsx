@@ -414,6 +414,9 @@ export default function ShowWpPasswordsModal({ open, onClose, website, wpRoles =
                                             {row.has_password ? (
                                                 <div>
                                                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+                                                        <span className="rounded bg-zinc-100 px-2 py-0.5 font-mono font-semibold tracking-widest text-zinc-800" aria-label="Stored password hidden">
+                                                            **
+                                                        </span>
                                                         {row.rotated_at && <span>Last rotated: {formatDateTime(row.rotated_at)}</span>}
                                                         {row.rotation_reason && (
                                                             <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-medium text-zinc-600">

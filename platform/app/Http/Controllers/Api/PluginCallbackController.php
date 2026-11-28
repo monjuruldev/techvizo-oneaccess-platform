@@ -15,6 +15,7 @@ use App\Services\AuditLogger;
 use App\Services\SigningService;
 use App\Services\SuperAdminAuthorizer;
 use App\Services\WordPressConnectorService;
+use App\Services\WordPressPluginArchive;
 use App\Services\WpSecurityPolicyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -716,29 +717,37 @@ class PluginCallbackController extends Controller
             ]);
         }
 
-        $updateAvailable = version_compare($currentVersion, $release->version, '<');
-        $expires = time() + 600; // 10-minute signed download URL
-        $sigPayload = "download\n{$release->id}\n{$website->site_key}\n{$expires}";
-        $sig = hash_hmac('sha256', $sigPayload, $website->site_secret);
+        $currentLayout = $request->input('plugin_basename') === WordPressPluginArchive::CURRENT;
+        $entry = $currentLayout ? WordPressPluginArchive::CURRENT : WordPressPluginArchive::LEGACY;
+        $path = WordPressPluginArchive::forEntry($release->absoluteFilePath(), $entry);
+        if ($path === null) {
+            return response()->json(['message' => 'Plugin release is unavailable for this installation.'], 503);
+        }
 
-        $downloadUrl = rtrim((string) config('app.url'), '/')."/api/v1/plugin/update/download/{$release->id}?"
-            .http_build_query([
-                'site_key' => $website->site_key,
-                'expires' => $expires,
-                'sig' => $sig,
-            ]);
+        $updateAvailable = version_compare($currentVersion, $release->version, '<');
+        $expires = time() + 600;
+        $sig = $this->updateDownloadSignature($release, $website, (string) $expires, $currentLayout);
+        $query = [
+            'site_key' => $website->site_key,
+            'expires' => $expires,
+            'sig' => $sig,
+        ];
+        if ($currentLayout) {
+            $query['layout'] = 'shieldpax';
+        }
+        $downloadUrl = rtrim((string) config('app.url'), '/')."/api/v1/plugin/update/download/{$release->id}?".http_build_query($query);
 
         $appBase = rtrim((string) config('app.url'), '/');
 
         return response()->json([
-            'slug' => 'shieldpass-connect',
-            'plugin' => 'shieldpass-connect/shieldpass-connect.php',
+            'slug' => dirname($entry),
+            'plugin' => $entry,
             'name' => 'ShieldPax Connect',
             'version' => $release->version,
             'current_version' => $currentVersion,
             'update_available' => $updateAvailable,
             'download_url' => $downloadUrl,
-            'sha256' => $release->sha256,
+            'sha256' => hash_file('sha256', $path),
             'requires' => $release->requires_wp,
             'tested' => $release->tested_up_to,
             'requires_php' => $release->requires_php,
@@ -771,7 +780,12 @@ class PluginCallbackController extends Controller
             return response()->json(['message' => 'Unknown or inactive website.'], 403);
         }
 
-        $expected = hash_hmac('sha256', "download\n{$release->id}\n{$website->site_key}\n{$expires}", $website->site_secret);
+        $layout = $request->query('layout');
+        if ($layout !== null && $layout !== 'shieldpax') {
+            return response()->json(['message' => 'Invalid download layout.'], 403);
+        }
+        $currentLayout = $layout === 'shieldpax';
+        $expected = $this->updateDownloadSignature($release, $website, $expires, $currentLayout);
         if (! hash_equals($expected, $sig)) {
             $this->audit->log('security', 'plugin.update_download_rejected', "Rejected invalid update download signature for {$website->name}.", [
                 'website_id' => $website->id,
@@ -780,8 +794,9 @@ class PluginCallbackController extends Controller
             return response()->json(['message' => 'Invalid download signature.'], 403);
         }
 
-        $path = $release->absoluteFilePath();
-        if (! is_file($path)) {
+        $entry = $currentLayout ? WordPressPluginArchive::CURRENT : WordPressPluginArchive::LEGACY;
+        $path = WordPressPluginArchive::forEntry($release->absoluteFilePath(), $entry);
+        if ($path === null) {
             return response()->json(['message' => 'Release archive missing on server.'], 404);
         }
 
@@ -796,6 +811,16 @@ class PluginCallbackController extends Controller
         return response()->download($path, "shieldpax-connect-{$release->version}.zip", [
             'Content-Type' => 'application/zip',
         ]);
+    }
+
+    private function updateDownloadSignature(PluginRelease $release, Website $website, string $expires, bool $currentLayout): string
+    {
+        $payload = "download\n{$release->id}\n{$website->site_key}\n{$expires}";
+        if ($currentLayout) {
+            $payload .= "\nshieldpax";
+        }
+
+        return hash_hmac('sha256', $payload, $website->site_secret);
     }
 
     private function resolveWebsiteOrUnlock(Request $request, string $path): Website|JsonResponse

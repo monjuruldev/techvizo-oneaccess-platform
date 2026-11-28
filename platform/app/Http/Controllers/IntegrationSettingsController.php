@@ -9,6 +9,7 @@ use App\Models\Website;
 use App\Services\AuditLogger;
 use App\Services\ShopifyConnectorService;
 use App\Services\SuperAdminAuthorizer;
+use App\Services\WordPressPluginArchive;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
@@ -213,19 +214,12 @@ class IntegrationSettingsController extends Controller
             return back()->withErrors(['plugin_zip' => 'Uploaded file is not a valid ZIP archive.']);
         }
 
-        $hasMainPluginFile = false;
-        for ($i = 0; $i < $zip->numFiles; $i++) {
-            $entry = (string) $zip->getNameIndex($i);
-            if ($entry === 'shieldpass-connect/shieldpass-connect.php') {
-                $hasMainPluginFile = true;
-                break;
-            }
-        }
+        $entry = WordPressPluginArchive::entry($zip);
         $zip->close();
 
-        if (! $hasMainPluginFile) {
+        if ($entry === null) {
             return back()->withErrors([
-                'plugin_zip' => 'ZIP archive must contain shieldpass-connect/shieldpass-connect.php as its top-level plugin folder.',
+                'plugin_zip' => 'The ZIP must contain one ShieldPax Connect plugin entry point.',
             ]);
         }
 
@@ -349,7 +343,8 @@ class IntegrationSettingsController extends Controller
             ? $active->absoluteFilePath()
             : (is_file($bundledPath) ? $bundledPath : config('shieldpax.plugin_zip_path'));
 
-        if (! is_file($pluginPath)) {
+        $pluginPath = WordPressPluginArchive::forEntry((string) $pluginPath, WordPressPluginArchive::CURRENT);
+        if ($pluginPath === null) {
             return back()->with('error', 'WordPress connector plugin archive has not been packaged yet. Run scripts/build-wp-plugin.sh.');
         }
 
@@ -392,15 +387,7 @@ class IntegrationSettingsController extends Controller
 
     private function registerBundledZip(string $sourceZip, ?int $userId): PluginRelease
     {
-        $version = (string) config('shieldpax.plugin_version', '1.1.1');
-        $zip = new ZipArchive();
-        if ($zip->open($sourceZip) === true) {
-            $mainFile = $zip->getFromName('shieldpass-connect/shieldpass-connect.php');
-            if (is_string($mainFile) && preg_match('/^\s*\*\s*Version:\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)/m', $mainFile, $m)) {
-                $version = $m[1];
-            }
-            $zip->close();
-        }
+        $version = WordPressPluginArchive::version($sourceZip) ?? (string) config('shieldpax.plugin_version', '1.1.1');
         $relativePath = "plugins/releases/shieldpax-connect-{$version}.zip";
         $targetPath = storage_path('app/'.$relativePath);
 

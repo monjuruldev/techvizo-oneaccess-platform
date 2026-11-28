@@ -9,6 +9,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\ShopifyConnectorService;
+use App\Services\WordPressPluginArchive;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -277,7 +278,8 @@ class WpPluginController extends Controller
         $user = $request->user();
 
         $active = PluginRelease::syncBundledReleaseIfNewer();
-        if ($active && is_file($active->absoluteFilePath())) {
+        $activePath = $active ? WordPressPluginArchive::forEntry($active->absoluteFilePath(), WordPressPluginArchive::CURRENT) : null;
+        if ($active && $activePath !== null) {
             $active->increment('download_count');
 
             $this->audit->log('website', 'plugin.downloaded', "{$user->email} downloaded ShieldPax Connect v{$active->version}.", [
@@ -285,15 +287,17 @@ class WpPluginController extends Controller
                 'metadata' => ['version' => $active->version, 'source' => 'wp_plugin_page'],
             ], 'info', 'success', $request);
 
-            return response()->download($active->absoluteFilePath(), "shieldpax-connect-{$active->version}.zip", [
+            return response()->download($activePath, "shieldpax-connect-{$active->version}.zip", [
                 'Content-Type' => 'application/zip',
             ]);
         }
 
         $bundledPath = (string) config('shieldpax.bundled_plugin_zip_path', resource_path('plugins/shieldpax-connect.zip'));
-        $fallbackPath = is_file($bundledPath) ? $bundledPath : (string) config('shieldpax.plugin_zip_path');
-
-        if (! is_file($fallbackPath)) {
+        $fallbackPath = WordPressPluginArchive::forEntry(
+            is_file($bundledPath) ? $bundledPath : (string) config('shieldpax.plugin_zip_path'),
+            WordPressPluginArchive::CURRENT,
+        );
+        if ($fallbackPath === null) {
             return back()->with('error', 'WordPress plugin archive is not currently available on this server.');
         }
 

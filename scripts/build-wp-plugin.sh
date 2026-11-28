@@ -16,12 +16,10 @@ STAGE="$(mktemp -d "$DIST_DIR/.stage-wordpress.XXXXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 
 echo "==> Packaging $ZIP_NAME..."
-# WordPress upgrades identify an installed plugin by its directory and entry file.
-cp -R "$PLUGIN_DIR" "$STAGE/shieldpass-connect"
-mv "$STAGE/shieldpass-connect/shieldpax-connect.php" "$STAGE/shieldpass-connect/shieldpass-connect.php"
+cp -R "$PLUGIN_DIR" "$STAGE/shieldpax-connect"
 (
     cd "$STAGE"
-    zip -rq "$ZIP_NAME" "shieldpass-connect" -x "*.DS_Store" "*__MACOSX*"
+    zip -rq "$ZIP_NAME" "shieldpax-connect" -x "*.DS_Store" "*__MACOSX*"
 )
 unzip -tq "$STAGE/$ZIP_NAME"
 mv "$STAGE/$ZIP_NAME" "$DIST_DIR/$ZIP_NAME"

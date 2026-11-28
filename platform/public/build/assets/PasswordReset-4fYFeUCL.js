@@ -1,0 +1,1 @@
+import{t as e}from"./AuthPortal-Zuo0oKae.js";import{t}from"./app-BnbO-gNV.js";var n=t();function r({token:t=``,email:r=``}){return(0,n.jsx)(e,{initialMode:t?`reset`:`forgot`,resetToken:t,resetEmail:r})}export{r as default};

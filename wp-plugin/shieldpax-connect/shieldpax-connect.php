@@ -3,7 +3,7 @@
  * Plugin Name:       ShieldPax Connect
  * Plugin URI:        https://shieldpass.app
  * Description:       Official WordPress & WooCommerce connector plugin for ShieldPax. Provides passwordless single-use HMAC-SHA256 one-click SSO, Direct wp-login.php Shield, scheduled password rotation, ephemeral sessions, WordPress user management lock, live activity syncing, instant remote session revocation, and signed native auto-updates.
- * Version:           1.3.2
+ * Version:           1.3.3
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            ShieldPax
@@ -11,13 +11,14 @@
  * Text Domain:       shieldpass-connect
  */
 
-if ( ! defined( 'ABSPATH' ) ) {
+if ( ! defined( 'ABSPATH' ) || defined( 'SHIELDPASS_CONNECT_VERSION' ) ) {
     exit;
 }
 
-define( 'SHIELDPASS_CONNECT_VERSION', '1.3.2' );
+define( 'SHIELDPASS_CONNECT_VERSION', '1.3.3' );
 define( 'SHIELDPASS_CONNECT_FILE', __FILE__ );
 define( 'SHIELDPASS_CONNECT_BASENAME', plugin_basename( __FILE__ ) );
+define( 'SHIELDPASS_CONNECT_SLUG', dirname( SHIELDPASS_CONNECT_BASENAME ) );
 define( 'SHIELDPASS_CONNECT_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SHIELDPASS_CONNECT_URL', plugin_dir_url( __FILE__ ) );
 define( 'SHIELDPASS_CONNECT_OPTION_KEY', 'shieldpass_connect_settings' );
@@ -29,6 +30,9 @@ require_once SHIELDPASS_CONNECT_DIR . 'includes/class-shieldpax-sso.php';
 require_once SHIELDPASS_CONNECT_DIR . 'includes/class-shieldpax-rest.php';
 require_once SHIELDPASS_CONNECT_DIR . 'includes/class-shieldpax-updater.php';
 require_once SHIELDPASS_CONNECT_DIR . 'includes/class-shieldpax-admin.php';
+require_once SHIELDPASS_CONNECT_DIR . 'includes/class-shieldpax-diagnostics.php';
+require_once SHIELDPASS_CONNECT_DIR . 'includes/class-shieldpax-login.php';
+require_once SHIELDPASS_CONNECT_DIR . 'includes/class-shieldpax-folder.php';
 
 /**
  * Register a 15-minute WP-Cron recurrence for password rotation checks.
@@ -94,5 +98,8 @@ function shieldpass_connect_init() {
     $rest->register();
     $updater->register();
     $admin->register();
+    ShieldPax_Diagnostics::register();
+    ShieldPax_Login::register();
+    ShieldPax_Folder::register();
 }
 add_action( 'plugins_loaded', 'shieldpass_connect_init' );

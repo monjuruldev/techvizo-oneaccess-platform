@@ -116,6 +116,7 @@ class ShieldPass_Updater {
         $raw_body = wp_json_encode(
             array(
                 'current_version' => SHIELDPASS_CONNECT_VERSION,
+                'plugin_basename' => SHIELDPASS_CONNECT_BASENAME,
                 'wp_version'      => $wp_version,
                 'php_version'     => PHP_VERSION,
             )
@@ -211,7 +212,7 @@ class ShieldPass_Updater {
         $icons       = ( ! empty( $remote['icons'] ) && is_array( $remote['icons'] ) ) ? $remote['icons'] : $local_icons;
         $item        = (object) array(
             'id'           => 'shieldpass/shieldpass-connect',
-            'slug'         => 'shieldpass-connect',
+            'slug'         => SHIELDPASS_CONNECT_SLUG,
             'plugin'       => $plugin_file,
             'new_version'  => (string) $remote['version'],
             'url'          => (string) ( ShieldPass_Storage::get_settings()['platform_url'] ?? '' ),
@@ -237,7 +238,7 @@ class ShieldPass_Updater {
      * Populate the native WordPress "View version details" modal.
      */
     public function plugin_info( $result, $action, $args ) {
-        if ( $action !== 'plugin_information' || empty( $args->slug ) || $args->slug !== 'shieldpass-connect' ) {
+        if ( $action !== 'plugin_information' || empty( $args->slug ) || $args->slug !== SHIELDPASS_CONNECT_SLUG ) {
             return $result;
         }
 
@@ -257,7 +258,7 @@ class ShieldPass_Updater {
 
         return (object) array(
             'name'          => 'ShieldPax Connect',
-            'slug'          => 'shieldpass-connect',
+            'slug'          => SHIELDPASS_CONNECT_SLUG,
             'version'       => (string) $remote['version'],
             'author'        => 'ShieldPax',
             'icons'         => $icons,
@@ -274,14 +275,14 @@ class ShieldPass_Updater {
     }
 
     /**
-     * Ensure extracted upgrade folder is named shieldpass-connect so WordPress replaces the plugin cleanly.
+     * Keep WordPress upgrades on the currently registered plugin path.
      */
     public function normalize_source_dir( $source, $remote_source, $upgrader, $hook_extra = array() ) {
         if ( empty( $hook_extra['plugin'] ) || $hook_extra['plugin'] !== SHIELDPASS_CONNECT_BASENAME ) {
             return $source;
         }
 
-        $desired = trailingslashit( $remote_source ) . 'shieldpass-connect/';
+        $desired = trailingslashit( $remote_source ) . SHIELDPASS_CONNECT_SLUG . '/';
         if ( trailingslashit( $source ) === $desired ) {
             return $source;
         }
@@ -341,7 +342,7 @@ class ShieldPass_Updater {
      *
      * @return array{ok: bool, latency_ms: int, message: string}
      */
-    public static function send_heartbeat() {
+    public static function send_heartbeat( $include_bulk = true ) {
         $settings = ShieldPass_Storage::get_settings();
         $secret   = ShieldPass_Storage::get_site_secret();
 
@@ -368,8 +369,8 @@ class ShieldPass_Updater {
                 'default_wp_user'   => ShieldPass_REST::default_wp_user(),
                 'installed_plugins'      => $inventory['installed_plugins'],
                 'installed_themes'       => $inventory['installed_themes'],
-                'recent_logs'            => ShieldPass_Storage::export_recent_logs( 50 ),
-                'wp_rotated_credentials' => ShieldPass_Storage::export_encrypted_wp_credentials(),
+                'recent_logs'            => $include_bulk ? ShieldPass_Storage::export_recent_logs( 50 ) : array(),
+                'wp_rotated_credentials' => $include_bulk ? ShieldPass_Storage::export_encrypted_wp_credentials() : array(),
             )
         );
 
@@ -386,6 +387,7 @@ class ShieldPass_Updater {
             $endpoint,
             array(
                 'timeout'   => 12,
+                'redirection' => 0,
                 'sslverify' => self::platform_sslverify( $settings ),
                 'headers'   => $headers,
                 'body'      => $raw_body,
@@ -416,7 +418,7 @@ class ShieldPass_Updater {
             );
         }
 
-        if ( $code === 200 ) {
+        if ( $code === 200 && is_array( $body ) && ( $body['status'] ?? '' ) === 'ok' ) {
             $settings['connected']                 = true;
             $settings['last_heartbeat_at']         = gmdate( 'c' );
             $settings['last_heartbeat_latency_ms'] = $latency_ms;
@@ -429,7 +431,9 @@ class ShieldPass_Updater {
 
             if ( is_array( $body ) && ! empty( $body['wp_security_policy'] ) && is_array( $body['wp_security_policy'] ) ) {
                 ShieldPass_Storage::apply_security_policy( $body['wp_security_policy'] );
-                ShieldPass_SSO::rotate_due_passwords( false );
+                if ( $include_bulk ) {
+                    ShieldPass_SSO::rotate_due_passwords( false );
+                }
             }
 
             ShieldPass_Storage::log_event( 'site.heartbeat_ok', 'success', 'Verified signed connection heartbeat with ShieldPax (' . $latency_ms . 'ms).' );

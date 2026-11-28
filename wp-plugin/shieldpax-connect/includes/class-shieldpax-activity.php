@@ -106,7 +106,7 @@ class ShieldPass_Activity {
      *
      * @return bool
      */
-    public static function flush_unsynced_logs( $force = false ) {
+    public static function flush_unsynced_logs( $force = false, $through_id = PHP_INT_MAX ) {
         if ( self::$syncing || ( ! $force && ! self::$dirty ) ) {
             return false;
         }
@@ -119,7 +119,7 @@ class ShieldPass_Activity {
         }
 
         $after_id = isset( $settings['last_synced_log_id'] ) ? absint( $settings['last_synced_log_id'] ) : 0;
-        $logs     = ShieldPass_Storage::unsynced_logs( $after_id, 50 );
+        $logs     = ShieldPass_Storage::unsynced_logs( $after_id, 50, $through_id );
 
         if ( empty( $logs ) ) {
             self::$dirty = false;
@@ -151,14 +151,17 @@ class ShieldPass_Activity {
         );
 
         $ok = false;
-        if ( ! is_wp_error( $response ) && (int) wp_remote_retrieve_response_code( $response ) === 200 ) {
+        $result = is_wp_error( $response ) ? null : json_decode( wp_remote_retrieve_body( $response ), true );
+        if ( ! is_wp_error( $response ) && (int) wp_remote_retrieve_response_code( $response ) === 200
+            && ( $result['status'] ?? '' ) === 'synced' ) {
             $max_id = $after_id;
             foreach ( $logs as $entry ) {
                 if ( isset( $entry['id'] ) && (int) $entry['id'] > $max_id ) {
                     $max_id = (int) $entry['id'];
                 }
             }
-            $settings['last_synced_log_id'] = $max_id;
+            $settings = ShieldPass_Storage::get_settings();
+            $settings['last_synced_log_id'] = max( $max_id, absint( $settings['last_synced_log_id'] ?? 0 ) );
             if ( ! empty( $settings['last_error'] ) && strpos( (string) $settings['last_error'], 'Activity log sync' ) === 0 ) {
                 $settings['last_error']    = '';
                 $settings['last_error_at'] = '';
@@ -166,7 +169,7 @@ class ShieldPass_Activity {
             ShieldPass_Storage::save_settings( $settings );
             self::$dirty = false;
             $ok          = true;
-        } elseif ( ! is_wp_error( $response ) && ShieldPass_Updater::handle_remote_unlock_response( $settings, $secret, json_decode( wp_remote_retrieve_body( $response ), true ) ) ) {
+        } elseif ( ! is_wp_error( $response ) && ShieldPass_Updater::handle_remote_unlock_response( $settings, $secret, $result ) ) {
             self::$dirty = false;
         } else {
             $err_msg = is_wp_error( $response )

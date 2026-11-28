@@ -24,6 +24,7 @@ use App\Models\WebsitePermission;
 use App\Models\WorkspaceInvitation;
 use App\Services\SigningService;
 use App\Services\TotpService;
+use App\Services\WordPressPluginArchive;
 use App\Services\WordPressConnectorService;
 use App\Services\WpSecurityPolicyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -493,11 +494,13 @@ class ShieldPaxPlatformTest extends TestCase
         $admin = $this->createUser(User::ROLE_SUPER_ADMIN);
         $site = $this->createWebsite(['plugin_version' => '1.0.0']);
 
-        // Build a valid test ZIP archive containing the required entrypoint
+        // A freshly packaged release uses the ShieldPax folder.
         $tmpZip = sys_get_temp_dir().'/shieldpass_test_release_'.uniqid().'.zip';
         $zip = new ZipArchive();
         $zip->open($tmpZip, ZipArchive::CREATE);
-        $zip->addFromString('shieldpass-connect/shieldpass-connect.php', "<?php\n/* Version: 1.2.0 */\n");
+        $zip->addEmptyDir('shieldpax-connect');
+        $zip->addFromString(WordPressPluginArchive::CURRENT, "<?php\n/* Version: 1.2.0 */\n");
+        $zip->addFromString('shieldpax-connect/assets/login.css', 'body { color: #18243a; }');
         $zip->close();
 
         $upload = new UploadedFile($tmpZip, 'shieldpax-connect.zip', 'application/zip', null, true);
@@ -518,35 +521,48 @@ class ShieldPaxPlatformTest extends TestCase
         $release = PluginRelease::query()->where('version', '1.2.0')->firstOrFail();
         $this->assertTrue($release->is_active);
 
-        // Signed WordPress update check receives new version & signed download URL
         $signer = app(SigningService::class);
-        $body = json_encode(['current_version' => '1.0.0', 'wp_version' => '6.7', 'php_version' => '8.3']);
-        $headers = $signer->buildRequestHeaders($site->site_key, $site->site_secret, 'POST', '/api/v1/plugin/update/check', $body);
+        $checkPath = '/api/v1/plugin/update/check';
+        foreach ([WordPressPluginArchive::LEGACY, WordPressPluginArchive::CURRENT] as $entry) {
+            $params = ['current_version' => '1.0.0', 'wp_version' => '6.7', 'php_version' => '8.3'];
+            if ($entry === WordPressPluginArchive::CURRENT) {
+                $params['plugin_basename'] = $entry;
+            }
+            $body = json_encode($params);
+            $headers = $signer->buildRequestHeaders($site->site_key, $site->site_secret, 'POST', $checkPath, $body);
+            $checkResp = $this->call(
+                'POST',
+                $checkPath,
+                [],
+                [],
+                [],
+                $this->transformHeadersToServerVars(array_merge($headers, ['Content-Type' => 'application/json', 'Accept' => 'application/json'])),
+                $body,
+            )->assertOk()
+                ->assertJsonPath('update_available', true)
+                ->assertJsonPath('version', '1.2.0')
+                ->assertJsonPath('plugin', $entry)
+                ->assertJsonPath('slug', dirname($entry));
 
-        $checkResp = $this->call(
-            'POST',
-            '/api/v1/plugin/update/check',
-            [],
-            [],
-            [],
-            $this->transformHeadersToServerVars(array_merge($headers, ['Content-Type' => 'application/json', 'Accept' => 'application/json'])),
-            $body
-        );
+            $url = parse_url($checkResp->json('download_url'));
+            $download = $this->get($url['path'].'?'.$url['query'])->assertOk();
+            $archive = $download->baseResponse->getFile()->getPathname();
+            $this->assertSame(hash_file('sha256', $archive), $checkResp->json('sha256'));
+            $this->assertTrue($zip->open($archive));
+            $this->assertSame($entry, WordPressPluginArchive::entry($zip));
+            $this->assertSame('body { color: #18243a; }', $zip->getFromName(dirname($entry).'/assets/login.css'));
+            $zip->close();
 
-        $checkResp->assertOk();
-        $checkResp->assertJsonPath('update_available', true);
-        $checkResp->assertJsonPath('version', '1.2.0');
-        $downloadUrl = $checkResp->json('download_url');
-        $this->assertNotEmpty($downloadUrl);
-
-        // Valid signed download succeeds and increments download_count
-        $parsed = parse_url($downloadUrl);
-        $dlResp = $this->get($parsed['path'].'?'.$parsed['query']);
-        $dlResp->assertOk();
-        $this->assertSame(1, $release->fresh()->download_count);
-
-        // Tampered signature is rejected (403)
-        $this->get($parsed['path'].'?'.$parsed['query'].'x')->assertStatus(403);
+            parse_str($url['query'], $query);
+            $otherLayout = $query;
+            if ($entry === WordPressPluginArchive::CURRENT) {
+                unset($otherLayout['layout']);
+            } else {
+                $otherLayout['layout'] = 'shieldpax';
+            }
+            $this->get($url['path'].'?'.http_build_query($otherLayout))->assertForbidden();
+        }
+        $this->assertSame(2, $release->fresh()->download_count);
 
         // Cleanup temporary test zip files
         @unlink($tmpZip);

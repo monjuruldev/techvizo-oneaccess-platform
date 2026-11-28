@@ -1085,10 +1085,7 @@ class ShieldPass_Admin {
         if ( $is_connected ) {
             $unsynced = ShieldPass_Storage::unsynced_count();
             if ( $unsynced > 0 ) {
-                $sync_btn  = '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin:0;">';
-                $sync_btn .= '<input type="hidden" name="action" value="shieldpass_test_connection">';
-                $sync_btn .= wp_nonce_field( 'shieldpass_test_conn_action', 'shieldpass_test_conn_nonce', true, false );
-                $sync_btn .= '<button type="submit" class="sp-btn sp-btn-secondary sp-btn-sm">Sync Now</button></form>';
+                $sync_btn = '<a class="sp-btn sp-btn-secondary sp-btn-sm" href="' . esc_url( add_query_arg( 'tab', 'connection', $base_url ) . '#sp-diagnostics' ) . '">Open Sync All</a>';
 
                 $alerts[] = array(
                     'type'    => 'warning',
@@ -1146,11 +1143,6 @@ class ShieldPass_Admin {
             </div>
             <?php if ( $has_secret ) : ?>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                    <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
-                        <input type="hidden" name="action" value="shieldpass_test_connection">
-                        <?php wp_nonce_field( 'shieldpass_test_conn_action', 'shieldpass_test_conn_nonce' ); ?>
-                        <button type="submit" class="sp-btn sp-btn-primary">Sync Inventory, Logs &amp; Check Lock Status</button>
-                    </form>
                     <?php if ( $is_connected ) : ?>
                         <button
                             type="button"
@@ -1164,6 +1156,12 @@ class ShieldPass_Admin {
                 </div>
             <?php endif; ?>
         </div>
+
+        <?php if ( $is_connected && $has_secret ) {
+            ShieldPax_Diagnostics::render();
+        }
+        ShieldPax_Folder::render();
+        ?>
 
         <?php if ( ! $is_connected ) : ?>
             <div class="sp-card sp-card-dark-accent">

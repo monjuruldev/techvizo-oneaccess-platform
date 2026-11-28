@@ -1,0 +1,106 @@
+body.shieldpax-login {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    min-height: 100svh;
+    height: auto;
+    margin: 0;
+    color: #18243a;
+    background: radial-gradient(ellipse at 50% 0%, #dcecfb 0, transparent 58%), #f1f5fb;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.shieldpax-login #login {
+    box-sizing: border-box;
+    width: min(100% - 3rem, 29rem);
+    margin: 2.5rem auto;
+    padding: clamp(1.45rem, 4vw, 3.15rem);
+    border: 1px solid #dae3f1;
+    border-radius: 1.55rem;
+    background: #fff;
+    box-shadow: 0 22px 62px -33px rgba(19, 47, 92, .46);
+}
+
+.shieldpax-login #login > h1:first-child a,
+.shieldpax-login #login .wp-login-logo a {
+    width: min(100%, 15rem);
+    height: 3rem;
+    margin: 0 0 1.3rem;
+    background: url("shieldpax-logo-light.svg") left center / contain no-repeat;
+}
+
+[dir="rtl"] .shieldpax-login #login .wp-login-logo a {
+    background-position: right center;
+}
+
+.shieldpax-login #login form {
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    box-shadow: none;
+}
+
+.shieldpax-login #login form label {
+    margin-bottom: .35rem;
+    font-weight: 600;
+    color: #22324a;
+}
+
+.shieldpax-login #login .input,
+.shieldpax-login #login input[type="text"],
+.shieldpax-login #login input[type="password"] {
+    min-height: 2.875rem;
+    margin-bottom: 1rem;
+    padding-inline: .85rem;
+    background: #f8fafc;
+    border: 1px solid #cbd7e6;
+    border-radius: .7rem;
+    font-size: 1rem;
+}
+
+.shieldpax-login #login .button-primary {
+    width: 100%;
+    min-height: 2.9rem;
+    margin-top: .85rem;
+    border: 1px solid #18395d;
+    border-radius: .7rem;
+    background: #163454;
+    box-shadow: none;
+    text-shadow: none;
+    font-weight: 650;
+}
+
+.shieldpax-login #login .button-primary:hover {
+    background: #215583;
+}
+
+.shieldpax-login #login p.submit {
+    clear: both;
+}
+
+.shieldpax-login #login :focus-visible {
+    outline: 2px solid #1578b6;
+    outline-offset: 2px;
+}
+
+.shieldpax-login #login .input:focus-visible {
+    box-shadow: none;
+}
+
+.shieldpax-login #login #nav,
+.shieldpax-login #login #backtoblog {
+    padding-inline: 0;
+}
+
+.shieldpax-login #login #nav {
+    margin-top: 1rem;
+}
+
+@media (max-width: 760px) {
+    .shieldpax-login #login {
+        margin-block: 1.5rem;
+    }
+}

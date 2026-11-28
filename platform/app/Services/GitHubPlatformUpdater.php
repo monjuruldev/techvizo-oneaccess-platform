@@ -547,11 +547,7 @@ class GitHubPlatformUpdater
         $files = File::allFiles($pluginDir);
         foreach ($files as $file) {
             $relativePath = str_replace('\\', '/', $file->getRelativePathname());
-            // Preserve the registered plugin path for existing WordPress sites.
-            if ($relativePath === 'shieldpax-connect.php') {
-                $relativePath = 'shieldpass-connect.php';
-            }
-            $zip->addFile($file->getPathname(), 'shieldpass-connect/'.$relativePath);
+            $zip->addFile($file->getPathname(), 'shieldpax-connect/'.$relativePath);
         }
         $zip->close();
 

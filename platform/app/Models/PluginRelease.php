@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\WordPressPluginArchive;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\File;
@@ -59,6 +60,7 @@ class PluginRelease extends Model
     public static function bundledChangelogFor(string $version): string
     {
         $catalog = [
+            '1.3.3' => "Bundled platform release v1.3.3 of ShieldPax Connect:\n- Install under the ShieldPax folder.\n- Run connection diagnostics and full sync with progress.\n- Style the WordPress login and recovery screens.",
             '1.3.2' => "Bundled platform release v1.3.2 of ShieldPax Connect:\n- Update the product name, logo and download filename to ShieldPax.\n- Keep the registered WordPress plugin path for in-place upgrades.",
             '1.3.0' => implode("\n", [
                 'Production release v1.3.0 of ShieldPax Connect (full ShieldPax rebrand):',
@@ -136,7 +138,7 @@ class PluginRelease extends Model
             if (! is_file($path)) {
                 continue;
             }
-            $version = self::extractVersionFromZip($path);
+            $version = WordPressPluginArchive::version($path);
             if (! $version) {
                 continue;
             }
@@ -151,22 +153,6 @@ class PluginRelease extends Model
         }
 
         return $best;
-    }
-
-    private static function extractVersionFromZip(string $zipPath): ?string
-    {
-        $zip = new ZipArchive();
-        if ($zip->open($zipPath) !== true) {
-            return null;
-        }
-        $version = null;
-        $mainFile = $zip->getFromName('shieldpass-connect/shieldpass-connect.php');
-        if (is_string($mainFile) && preg_match('/^\s*\*\s*Version:\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)/m', $mainFile, $m)) {
-            $version = $m[1];
-        }
-        $zip->close();
-
-        return $version;
     }
 
     /**
